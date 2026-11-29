@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
-import type { BackendStore, CustomerAccountRecord, InquiryRecord } from '../db/types.js';
+import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord } from '../db/types.js';
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
@@ -10,6 +10,8 @@ import {
   cleanText,
   isValidEmail,
   isValidId,
+  isValidPhPhone,
+  isSafeText,
   validateInquiryPayload,
   validateServiceOrderFieldAnswers,
   validateReplyPayload,
@@ -37,6 +39,34 @@ function sanitizeAvatarUrl(raw: unknown): string | undefined {
     return trimmed;
   }
   return undefined;
+}
+
+function validateCustomerAddress(raw: unknown): { value?: CustomerAddressInput; error?: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Enter a valid address.' };
+  const body = raw as Record<string, unknown>;
+  const label = cleanText(body.label);
+  const address = cleanText(body.address);
+  const phoneNumber = cleanText(body.phoneNumber);
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (label.length < 1 || label.length > 60 || !isSafeText(label)) return { error: 'Address label must be 1–60 safe characters.' };
+  if (address.length < 3 || address.length > 500 || !isSafeText(address)) return { error: 'Enter a valid address (3–500 characters).' };
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return { error: 'Select a valid map location.' };
+  }
+  if (!isValidPhPhone(phoneNumber)) return { error: 'Enter a valid 11-digit Philippine mobile number starting with 09.' };
+  return { value: { label, address, latitude, longitude, phoneNumber: phoneNumber.replace(/\D/g, '') } };
+}
+
+function validateCustomerAddressList(raw: unknown): { value?: CustomerAddressInput[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length > 5) return { error: 'At most five saved addresses can be imported.' };
+  const addresses: CustomerAddressInput[] = [];
+  for (const candidate of raw) {
+    const validated = validateCustomerAddress(candidate);
+    if (!validated.value) return { error: validated.error };
+    addresses.push(validated.value);
+  }
+  return { value: addresses };
 }
 
 function sanitizeInquiryAttachment(raw: unknown, serviceId: string): string | undefined {
@@ -532,6 +562,93 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     res.json({ customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl } });
+  });
+
+  router.get('/auth/customer/addresses', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    try {
+      const addresses = await store.listCustomerAddresses(account.id);
+      res.json({ addresses: addresses.map(({ id, label, address, latitude, longitude, phoneNumber }) => ({
+        id, label, address, latitude, longitude, phoneNumber,
+      })) });
+    } catch {
+      res.status(503).json({ error: 'Unable to load saved addresses. Please try again.' });
+    }
+  });
+
+  router.post('/auth/customer/addresses', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    const validated = validateCustomerAddress(req.body);
+    if (!validated.value) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    try {
+      const address = await store.createCustomerAddress(account.id, validated.value);
+      res.status(201).json({ address: {
+        id: address.id, label: address.label, address: address.address,
+        latitude: address.latitude, longitude: address.longitude, phoneNumber: address.phoneNumber,
+      } });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const isLimit = /five addresses|maximum of five/i.test(message);
+      res.status(isLimit ? 409 : 503).json({ error: isLimit ? 'You can save up to five addresses.' : 'Unable to save this address. Please try again.' });
+    }
+  });
+
+  router.post('/auth/customer/addresses/import', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    const validated = validateCustomerAddressList((req.body as Record<string, unknown> | undefined)?.addresses);
+    if (!validated.value) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    try {
+      const result = await store.importCustomerAddresses(account.id, validated.value);
+      res.json({
+        imported: result.imported,
+        addresses: result.addresses.map(({ id, label, address, latitude, longitude, phoneNumber }) => ({
+          id, label, address, latitude, longitude, phoneNumber,
+        })),
+      });
+    } catch {
+      res.status(503).json({ error: 'Unable to migrate saved addresses. Your browser copy is still available.' });
+    }
+  });
+
+  router.delete('/auth/customer/addresses/:addressId', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    const addressId = cleanText(req.params.addressId);
+    if (!isValidId(addressId)) {
+      res.status(400).json({ error: 'Invalid address.' });
+      return;
+    }
+    try {
+      const deleted = await store.deleteCustomerAddress(account.id, addressId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Saved address not found.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ error: 'Unable to remove this address. Please try again.' });
+    }
   });
 
   router.post('/auth/customer/logout', async (req, res) => {

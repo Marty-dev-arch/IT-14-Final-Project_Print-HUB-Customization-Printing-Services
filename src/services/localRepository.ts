@@ -20,6 +20,7 @@ import type {
   AdminProfile,
   AdminSession,
   ClientDraft,
+  CustomerAddress,
   Customer,
   CustomerSession,
   Inquiry,
@@ -871,6 +872,7 @@ export const localAuthService: AuthService = {
 
 const CUSTOMER_PROFILES_KEY = 'rjhub_customer_profiles_v1';
 const LAST_SAVED_ACCOUNT_KEY = 'rjhub_last_saved_account_v1';
+const pendingLegacyCustomerAddresses = new Map<string, CustomerAddress[]>();
 
 function readCustomerProfilesMap(): Record<string, Partial<CustomerSession>> {
   try {
@@ -884,13 +886,16 @@ function readCustomerProfilesMap(): Record<string, Partial<CustomerSession>> {
 function saveCustomerProfileEntry(session: CustomerSession) {
   try {
     const map = readCustomerProfilesMap();
-    map[session.email.toLowerCase()] = {
+    const cleanEmail = session.email.toLowerCase();
+    const legacyAddresses = map[cleanEmail]?.addresses ?? pendingLegacyCustomerAddresses.get(cleanEmail);
+    map[cleanEmail] = {
+      ...map[cleanEmail],
+      ...(legacyAddresses ? { addresses: legacyAddresses } : {}),
       id: session.id,
       fullName: session.fullName,
       email: session.email,
       avatarDataUrl: session.avatarDataUrl,
       phoneNumber: session.phoneNumber,
-      addresses: session.addresses,
       roleTitle: session.roleTitle,
       defaultServiceId: session.defaultServiceId,
     };
@@ -914,7 +919,6 @@ function saveCustomerSession(
     email: cleanEmail,
     avatarDataUrl: avatarDataUrl ?? saved?.avatarDataUrl,
     phoneNumber: saved?.phoneNumber,
-    addresses: saved?.addresses,
     roleTitle: saved?.roleTitle,
     defaultServiceId: saved?.defaultServiceId,
     provider,
@@ -962,7 +966,8 @@ export const localCustomerPrefsService: CustomerPrefsService = {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<CustomerSession>;
       if (!parsed.id || !parsed.fullName || !parsed.email) return null;
-      return parsed as CustomerSession;
+      const { addresses: _addresses, ...session } = parsed;
+      return session as CustomerSession;
     } catch {
       return null;
     }
@@ -974,9 +979,79 @@ export const localCustomerPrefsService: CustomerPrefsService = {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<CustomerSession>;
       if (!parsed.id || !parsed.fullName || !parsed.email) return null;
-      return parsed as CustomerSession;
+      const { addresses: _addresses, ...session } = parsed;
+      return session as CustomerSession;
     } catch {
       return null;
+    }
+  },
+
+  getLegacyCustomerAddresses(email: string): CustomerAddress[] {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return [];
+    const pending = pendingLegacyCustomerAddresses.get(cleanEmail);
+    if (pending) return pending;
+    const profiles = readCustomerProfilesMap();
+    const savedAddresses = profiles[cleanEmail]?.addresses;
+    let rawAddresses = Array.isArray(savedAddresses) && savedAddresses.length ? savedAddresses : undefined;
+    if (!rawAddresses) {
+      for (const key of [CUSTOMER_SESSION_STORAGE_KEY, LAST_SAVED_ACCOUNT_KEY]) {
+        try {
+          const raw = window.localStorage.getItem(key);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw) as Partial<CustomerSession>;
+          if (parsed.email?.trim().toLowerCase() === cleanEmail && Array.isArray(parsed.addresses)) {
+            rawAddresses = parsed.addresses;
+            break;
+          }
+        } catch {
+          // Skip malformed older browser cache entries.
+        }
+      }
+    }
+    if (!Array.isArray(rawAddresses)) return [];
+    return rawAddresses.flatMap((raw): CustomerAddress[] => {
+      if (!raw || typeof raw !== 'object') return [];
+      const item = raw as Partial<CustomerAddress>;
+      if (
+        typeof item.label !== 'string' || !item.label.trim() ||
+        typeof item.address !== 'string' || !item.address.trim() ||
+        typeof item.latitude !== 'number' || !Number.isFinite(item.latitude) ||
+        typeof item.longitude !== 'number' || !Number.isFinite(item.longitude) ||
+        typeof item.phoneNumber !== 'string' || !item.phoneNumber.trim()
+      ) return [];
+      return [{
+        id: typeof item.id === 'string' ? item.id : '',
+        label: item.label.trim(),
+        address: item.address.trim(),
+        latitude: item.latitude,
+        longitude: item.longitude,
+        phoneNumber: item.phoneNumber.trim(),
+      }];
+    }).slice(0, 5);
+  },
+
+  clearLegacyCustomerAddresses(email: string): void {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return;
+    pendingLegacyCustomerAddresses.delete(cleanEmail);
+    try {
+      const profiles = readCustomerProfilesMap();
+      if (profiles[cleanEmail]) {
+        const { addresses: _addresses, ...profile } = profiles[cleanEmail]!;
+        profiles[cleanEmail] = profile;
+        window.localStorage.setItem(CUSTOMER_PROFILES_KEY, JSON.stringify(profiles));
+      }
+      for (const key of [CUSTOMER_SESSION_STORAGE_KEY, LAST_SAVED_ACCOUNT_KEY]) {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as Partial<CustomerSession>;
+        if (parsed.email?.trim().toLowerCase() !== cleanEmail || !('addresses' in parsed)) continue;
+        const { addresses: _addresses, ...session } = parsed;
+        window.localStorage.setItem(key, JSON.stringify(session));
+      }
+    } catch {
+      // Preserve the server copy even if browser cleanup is temporarily unavailable.
     }
   },
 
@@ -988,6 +1063,8 @@ export const localCustomerPrefsService: CustomerPrefsService = {
     const cleanName = fullName.trim() || 'Google Customer';
     const cleanEmail = email.trim().toLowerCase() ||
       `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}@gmail.com`;
+    const legacyAddresses = this.getLegacyCustomerAddresses(cleanEmail);
+    if (legacyAddresses.length > 0) pendingLegacyCustomerAddresses.set(cleanEmail, legacyAddresses);
     return saveCustomerSession(cleanName, cleanEmail, avatarDataUrl, 'google');
   },
 
@@ -996,6 +1073,9 @@ export const localCustomerPrefsService: CustomerPrefsService = {
     email = '',
     avatarDataUrl?: string,
   ): CustomerSession {
+    const cleanEmail = email.trim().toLowerCase();
+    const legacyAddresses = this.getLegacyCustomerAddresses(cleanEmail);
+    if (legacyAddresses.length > 0) pendingLegacyCustomerAddresses.set(cleanEmail, legacyAddresses);
     return saveCustomerSession(fullName, email, avatarDataUrl, 'email');
   },
 
@@ -1015,7 +1095,6 @@ export const localCustomerPrefsService: CustomerPrefsService = {
         patch.phoneNumber !== undefined
           ? patch.phoneNumber.trim() || undefined
           : existing.phoneNumber,
-      addresses: patch.addresses !== undefined ? patch.addresses : existing.addresses,
       roleTitle: patch.roleTitle !== undefined ? patch.roleTitle.trim() : existing.roleTitle,
       defaultServiceId:
         patch.defaultServiceId !== undefined ? patch.defaultServiceId : existing.defaultServiceId,

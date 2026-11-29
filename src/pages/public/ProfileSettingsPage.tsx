@@ -19,6 +19,8 @@ export function ProfileSettingsPage() {
     customerSession,
     session,
     updateProfile,
+    saveCustomerAddress,
+    removeCustomerAddress,
     signOutCustomer,
     signOut,
   } = useAppStore();
@@ -108,25 +110,38 @@ export function ProfileSettingsPage() {
     setEditingField(null);
   }
 
-  function handleSaveAddress(address: CustomerAddress) {
+  async function handleSaveAddress(address: CustomerAddress) {
     if (!customerSession) return;
     const addresses = customerSession.addresses ?? [];
     if (addresses.length >= 5) {
       setStatusMessage('You can save up to five addresses.');
       return;
     }
-    updateProfile({ addresses: [...addresses, address] });
-    setAddressPickerOpen(false);
-    setStatusMessage('Address saved.');
+    try {
+      await saveCustomerAddress(address);
+      setAddressPickerOpen(false);
+      setStatusMessage('Address saved.');
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Unable to save this address. Please try again.');
+      throw error;
+    }
   }
 
-  function confirmRemoveAddress(indexToRemove: number) {
+  async function confirmRemoveAddress(indexToRemove: number) {
     if (!customerSession) return;
-    updateProfile({
-      addresses: (customerSession.addresses ?? []).filter((_, index) => index !== indexToRemove),
-    });
-    setStatusMessage('Address removed.');
-    setAddressPendingDelete(null);
+    const address = (customerSession.addresses ?? [])[indexToRemove];
+    if (!address || typeof address === 'string') {
+      setStatusMessage('This saved address is unavailable. Refresh the page and try again.');
+      setAddressPendingDelete(null);
+      return;
+    }
+    try {
+      await removeCustomerAddress(address.id);
+      setStatusMessage('Address removed.');
+      setAddressPendingDelete(null);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Unable to remove this address. Please try again.');
+    }
   }
 
   function handleAvatarUpload(event: ChangeEvent<HTMLInputElement>) {

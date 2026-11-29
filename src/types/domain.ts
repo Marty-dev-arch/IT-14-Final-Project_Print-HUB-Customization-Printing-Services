@@ -144,7 +144,6 @@ export interface ProfileUpdateDraft {
   fullName?: string;
   email?: string;
   phoneNumber?: string;
-  addresses?: Array<CustomerAddress | string>;
   avatarDataUrl?: string | null;
   roleTitle?: string;
   defaultServiceId?: string;

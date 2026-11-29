@@ -9,6 +9,9 @@ import type {
   BackendStore,
   ClientOrderStatus,
   CustomerAccountRecord,
+  CustomerAddressInput,
+  CustomerAddressRecord,
+  CustomerAddressImportResult,
   CustomerSessionRecord,
   CustomerEmailOtpRecord,
   CustomerRecord,
@@ -286,6 +289,7 @@ interface LocalSnapshot {
   sessions: AdminSessionRecord[];
   customerSessions: CustomerSessionRecord[];
   customerAccounts: CustomerAccountRecord[];
+  customerAddresses: CustomerAddressRecord[];
   customerEmailOtps: Record<string, CustomerEmailOtpRecord>;
   customers: CustomerRecord[];
   inquiries: InquiryRecord[];
@@ -302,6 +306,7 @@ const EMPTY_SNAPSHOT: LocalSnapshot = {
   sessions: [],
   customerSessions: [],
   customerAccounts: [],
+  customerAddresses: [],
   customerEmailOtps: {},
   customers: [],
   inquiries: [],
@@ -548,6 +553,53 @@ export class LocalFileStore implements BackendStore {
 
   async findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null> {
     return this.data.customerAccounts.find((account) => account.id === id) ?? null;
+  }
+
+  async listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]> {
+    return this.data.customerAddresses
+      .filter((address) => address.customerAccountId === customerAccountId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async createCustomerAddress(customerAccountId: string, input: CustomerAddressInput): Promise<CustomerAddressRecord> {
+    const existing = this.data.customerAddresses.filter((address) => address.customerAccountId === customerAccountId);
+    if (existing.length >= 5) throw new Error('You can save up to five addresses.');
+    const address: CustomerAddressRecord = {
+      ...input,
+      id: crypto.randomUUID(),
+      customerAccountId,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.customerAddresses.push(address);
+    this.persist();
+    return address;
+  }
+
+  async deleteCustomerAddress(customerAccountId: string, addressId: string): Promise<boolean> {
+    const index = this.data.customerAddresses.findIndex(
+      (address) => address.customerAccountId === customerAccountId && address.id === addressId,
+    );
+    if (index < 0) return false;
+    this.data.customerAddresses.splice(index, 1);
+    this.persist();
+    return true;
+  }
+
+  async importCustomerAddresses(
+    customerAccountId: string,
+    addresses: CustomerAddressInput[],
+  ): Promise<CustomerAddressImportResult> {
+    const existing = this.data.customerAddresses.filter((address) => address.customerAccountId === customerAccountId);
+    if (existing.length > 0 || addresses.length === 0) return { addresses: existing, imported: false };
+    const imported = addresses.slice(0, 5).map((input): CustomerAddressRecord => ({
+      ...input,
+      id: crypto.randomUUID(),
+      customerAccountId,
+      createdAt: new Date().toISOString(),
+    }));
+    this.data.customerAddresses.push(...imported);
+    this.persist();
+    return { addresses: imported, imported: true };
   }
 
   async createCustomerSession(
@@ -1753,6 +1805,19 @@ function mapCustomerSessionRow(row: Record<string, unknown>): CustomerSessionRec
   };
 }
 
+function mapCustomerAddressRow(row: Record<string, unknown>): CustomerAddressRecord {
+  return {
+    id: String(row.id),
+    customerAccountId: String(row.customer_account_id),
+    label: String(row.label),
+    address: String(row.address),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    phoneNumber: String(row.phone_number),
+    createdAt: String(row.created_at),
+  };
+}
+
 function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseRecord[]): InquiryRecord {
   return {
     id: String(row.id),
@@ -1994,6 +2059,60 @@ export class SupabaseStore implements BackendStore {
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
       lastLoginAt: String(data.last_login_at ?? data.created_at),
       createdAt: String(data.created_at),
+    };
+  }
+
+  async listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]> {
+    const { data, error } = await this.db
+      .from('customer_addresses')
+      .select('*')
+      .eq('customer_account_id', customerAccountId)
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message || 'Unable to load saved addresses.');
+    return (data ?? []).map(mapCustomerAddressRow);
+  }
+
+  async createCustomerAddress(customerAccountId: string, input: CustomerAddressInput): Promise<CustomerAddressRecord> {
+    const { data, error } = await this.db
+      .from('customer_addresses')
+      .insert({
+        customer_account_id: customerAccountId,
+        label: input.label,
+        address: input.address,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        phone_number: input.phoneNumber,
+      })
+      .select('*')
+      .single();
+    if (error || !data) throw new Error(error?.message || 'Unable to save this address.');
+    return mapCustomerAddressRow(data);
+  }
+
+  async deleteCustomerAddress(customerAccountId: string, addressId: string): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('customer_addresses')
+      .delete()
+      .eq('customer_account_id', customerAccountId)
+      .eq('id', addressId)
+      .select('id');
+    if (error) throw new Error(error.message || 'Unable to remove this address.');
+    return Boolean(data?.length);
+  }
+
+  async importCustomerAddresses(
+    customerAccountId: string,
+    addresses: CustomerAddressInput[],
+  ): Promise<CustomerAddressImportResult> {
+    const { data, error } = await this.db.rpc('import_customer_addresses', {
+      p_customer_account_id: customerAccountId,
+      p_addresses: addresses,
+    });
+    if (error) throw new Error(error.message || 'Unable to migrate saved addresses.');
+    const result = data as { addresses?: Record<string, unknown>[]; imported?: boolean } | null;
+    return {
+      addresses: (result?.addresses ?? []).map(mapCustomerAddressRow),
+      imported: Boolean(result?.imported),
     };
   }
 

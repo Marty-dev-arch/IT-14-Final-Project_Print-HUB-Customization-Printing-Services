@@ -123,7 +123,7 @@ export function InquiryForm({
   onCancelEdit,
 }: InquiryFormProps) {
   const { t } = useLanguage();
-  const { services, customerSession, createInquiry, updateInquiry, updateProfile } = useAppStore();
+  const { services, customerSession, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
   const isContact = mode === 'contact';
   const hideContactFields = showAddressControl && Boolean(customerSession);
   const customerAddresses = customerSession?.addresses ?? [];
@@ -524,14 +524,19 @@ export function InquiryForm({
     onMugPackagingChange?.(packaging);
   }
 
-  function handleSaveDeliveryAddress(address: CustomerAddress) {
+  async function handleSaveDeliveryAddress(address: CustomerAddress) {
     if (!customerSession) return;
     const addresses = customerSession.addresses ?? [];
     if (addresses.length >= 5) return;
-    updateProfile({ addresses: [...addresses, address] });
-    setSelectedAddressIndex(addresses.length);
-    setAddingAddress(false);
-    setAddressChooserOpen(false);
+    try {
+      await saveCustomerAddress(address);
+      setSelectedAddressIndex(addresses.length);
+      setAddingAddress(false);
+      setAddressChooserOpen(false);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Unable to save this address. Please try again.');
+      throw error;
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {

@@ -8,7 +8,7 @@ import type { CustomerAddress } from '../types/domain';
 
 interface CustomerAddressMapPickerProps {
   initialPhoneNumber?: string;
-  onSave: (address: CustomerAddress) => void;
+  onSave: (address: CustomerAddress) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -126,6 +126,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
   const [selectedAddress, setSelectedAddress] = useState('');
   const [addressStatus, setAddressStatus] = useState('');
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [failedTileKeys, setFailedTileKeys] = useState<Set<string>>(() => new Set());
   const [tileRetryVersion, setTileRetryVersion] = useState(0);
 
@@ -359,7 +360,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
     setDragOffset({ x: 0, y: 0 });
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanLabel = label.trim();
     if (!cleanLabel) {
@@ -371,14 +372,22 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
       setFormError('Enter a valid 11-digit Philippine mobile number starting with 09 (e.g., 09171234567).');
       return;
     }
-    onSave({
-      id: createAddressId(),
-      label: cleanLabel,
-      address: selectedAddress || `${formatCoordinate(point.latitude)}, ${formatCoordinate(point.longitude)}`,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      phoneNumber: cleanPhoneNumber,
-    });
+    setSaving(true);
+    setFormError('');
+    try {
+      await onSave({
+        id: createAddressId(),
+        label: cleanLabel,
+        address: selectedAddress || `${formatCoordinate(point.latitude)}, ${formatCoordinate(point.longitude)}`,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        phoneNumber: cleanPhoneNumber,
+      });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to save this address. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   const coordinateText = `${formatCoordinate(point.latitude)}, ${formatCoordinate(point.longitude)}`;
@@ -594,9 +603,10 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
           {formError && <p className="text-xs font-medium text-[#A3003D]" role="alert">{t(formError)}</p>}
           <button
             type="submit"
-            className="flex h-12 w-full items-center justify-center rounded-full bg-[#38BDF8] px-5 text-base font-semibold text-[#063344] transition-colors hover:bg-[#0EA5E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
+            disabled={saving}
+            className="flex h-12 w-full items-center justify-center rounded-full bg-[#38BDF8] px-5 text-base font-semibold text-[#063344] transition-colors hover:bg-[#0EA5E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] disabled:cursor-wait disabled:opacity-65"
           >
-            {t('Select')}
+            {t(saving ? 'Saving…' : 'Select')}
           </button>
         </form>
       </section>

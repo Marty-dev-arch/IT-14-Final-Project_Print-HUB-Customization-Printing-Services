@@ -78,6 +78,30 @@ export interface CustomerSessionRecord {
   createdAt: string;
 }
 
+export interface CustomerAddressRecord {
+  id: string;
+  customerAccountId: string;
+  label: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phoneNumber: string;
+  createdAt: string;
+}
+
+export interface CustomerAddressInput {
+  label: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phoneNumber: string;
+}
+
+export interface CustomerAddressImportResult {
+  addresses: CustomerAddressRecord[];
+  imported: boolean;
+}
+
 export interface CustomerEmailOtpRecord {
   email: string;
   codeHash: string;
@@ -219,6 +243,10 @@ export interface BackendStore {
     avatarUrl?: string;
   }): Promise<CustomerAccountRecord>;
   findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null>;
+  listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]>;
+  createCustomerAddress(customerAccountId: string, input: CustomerAddressInput): Promise<CustomerAddressRecord>;
+  deleteCustomerAddress(customerAccountId: string, addressId: string): Promise<boolean>;
+  importCustomerAddresses(customerAccountId: string, addresses: CustomerAddressInput[]): Promise<CustomerAddressImportResult>;
   createCustomerSession(session: Omit<CustomerSessionRecord, 'id' | 'createdAt'>): Promise<CustomerSessionRecord>;
   findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null>;
   updateCustomerSession(id: string, patch: Partial<CustomerSessionRecord>): Promise<CustomerSessionRecord | null>;

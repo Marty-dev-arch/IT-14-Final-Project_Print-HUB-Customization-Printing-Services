@@ -3,6 +3,7 @@ import type {
   AdminLoginDraft,
   AdminSession,
   ClientDraft,
+  CustomerAddress,
   Customer,
   CustomerSession,
   Inquiry,
@@ -123,6 +124,8 @@ export interface CustomerPrefsService {
   toggleFavorite(serviceId: string): string[];
   getCustomerSession(): CustomerSession | null;
   getLastSavedCustomerAccount(): CustomerSession | null;
+  getLegacyCustomerAddresses(email: string): CustomerAddress[];
+  clearLegacyCustomerAddresses(email: string): void;
   signInWithGoogle(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
   signInWithEmail(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
   updateCustomerProfile(patch: ProfileUpdateDraft): CustomerSession;

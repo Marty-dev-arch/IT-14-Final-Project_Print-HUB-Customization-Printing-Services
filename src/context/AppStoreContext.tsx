@@ -13,6 +13,7 @@ import type {
   ChatDraftPayload,
   ClientDraft,
   Customer,
+  CustomerAddress,
   CustomerSession,
   Inquiry,
   InquiryDraft,
@@ -85,6 +86,8 @@ interface AppStoreContextValue {
   signInCustomerWithGoogle: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
   signInCustomerWithEmail: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
   updateProfile: (patch: ProfileUpdateDraft) => void;
+  saveCustomerAddress: (address: CustomerAddress) => Promise<CustomerAddress>;
+  removeCustomerAddress: (addressId: string) => Promise<void>;
   signOutCustomer: () => void;
 }
 
@@ -141,6 +144,40 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return snapshot.inquiries.reduce((sum, i) => sum + 1 + i.responses.filter((r) => r.senderRole === 'customer').length, 0);
   });
 
+  const syncCustomerAddresses = useCallback(async (email: string) => {
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return;
+    const legacyAddresses = localCustomerPrefsService.getLegacyCustomerAddresses(cleanEmail);
+    if (legacyAddresses.length > 0) {
+      try {
+        const migration = await fetch('/api/auth/customer/addresses/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ addresses: legacyAddresses }),
+        });
+        if (migration.ok) {
+          const result = (await migration.json()) as { imported?: boolean };
+          if (result.imported) localCustomerPrefsService.clearLegacyCustomerAddresses(cleanEmail);
+        }
+      } catch {
+        // Keep the old browser copy until the server confirms a successful migration.
+      }
+    }
+    try {
+      const response = await fetch('/api/auth/customer/addresses', { credentials: 'include' });
+      if (!response.ok) return;
+      const data = (await response.json()) as { addresses?: CustomerAddress[] };
+      if (!Array.isArray(data.addresses)) return;
+      setCustomerSession((current) => current?.email.trim().toLowerCase() === cleanEmail
+        ? { ...current, addresses: data.addresses }
+        : current);
+    } catch {
+      // Keep the current in-memory address list if the server is temporarily unavailable.
+    }
+  }, []);
+
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
     fetch('/api/health', { credentials: 'include' })
@@ -182,10 +219,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           data.customer.avatarUrl,
         );
         setCustomerSession(hydrated);
+        void syncCustomerAddresses(serverEmail);
       })
       .catch(() => undefined);
     return () => { active = false; };
-  }, []);
+  }, [syncCustomerAddresses]);
 
   useEffect(() => {
     if (!customerSession || IS_JSDOM_ENV || typeof fetch !== 'function') return;
@@ -601,11 +639,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (customerSession && customerSession.email.toLowerCase() !== nextSession.email.toLowerCase()) {
         setActiveChatInquiryId(null);
       }
-      setCustomerSession(nextSession);
+      setCustomerSession({ ...nextSession, addresses: [] });
+      void syncCustomerAddresses(nextSession.email);
       setSignInPromptOpen(false);
       return nextSession;
     },
-    [customerSession, setActiveChatInquiryId],
+    [customerSession, setActiveChatInquiryId, syncCustomerAddresses],
   );
 
   const signInCustomerWithEmail = useCallback(
@@ -614,11 +653,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (customerSession && customerSession.email.toLowerCase() !== nextSession.email.toLowerCase()) {
         setActiveChatInquiryId(null);
       }
-      setCustomerSession(nextSession);
+      setCustomerSession({ ...nextSession, addresses: [] });
+      void syncCustomerAddresses(nextSession.email);
       setSignInPromptOpen(false);
       return nextSession;
     },
-    [customerSession, setActiveChatInquiryId],
+    [customerSession, setActiveChatInquiryId, syncCustomerAddresses],
   );
 
   const updateProfile = useCallback(
@@ -667,6 +707,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [session, setActiveChatInquiryId]);
 
+  const saveCustomerAddress = useCallback(async (address: CustomerAddress): Promise<CustomerAddress> => {
+    if (!customerSession) throw new Error('Sign in to save an address.');
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address saving is unavailable right now.');
+    const response = await fetch('/api/auth/customer/addresses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        label: address.label,
+        address: address.address,
+        latitude: address.latitude,
+        longitude: address.longitude,
+        phoneNumber: address.phoneNumber,
+      }),
+    });
+    const data = await response.json() as { address?: CustomerAddress; error?: string };
+    if (!response.ok || !data.address) throw new Error(data.error || 'Unable to save this address.');
+    const savedAddress = data.address;
+    setCustomerSession((current) => current?.email.trim().toLowerCase() === customerSession.email.trim().toLowerCase()
+      ? { ...current, addresses: [...(current.addresses ?? []), savedAddress] }
+      : current);
+    return savedAddress;
+  }, [customerSession]);
+
+  const removeCustomerAddress = useCallback(async (addressId: string): Promise<void> => {
+    if (!customerSession) throw new Error('Sign in to manage saved addresses.');
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address management is unavailable right now.');
+    const response = await fetch(`/api/auth/customer/addresses/${encodeURIComponent(addressId)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(data.error || 'Unable to remove this address.');
+    setCustomerSession((current) => current?.email.trim().toLowerCase() === customerSession.email.trim().toLowerCase()
+      ? { ...current, addresses: (current.addresses ?? []).filter((address) => typeof address !== 'string' && address.id !== addressId) }
+      : current);
+  }, [customerSession]);
+
   const value = useMemo<AppStoreContextValue>(
     () => ({
       services,
@@ -713,6 +791,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      saveCustomerAddress,
+      removeCustomerAddress,
       signOutCustomer,
     }),
     [
@@ -760,6 +840,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      saveCustomerAddress,
+      removeCustomerAddress,
       signOutCustomer,
     ],
   );
