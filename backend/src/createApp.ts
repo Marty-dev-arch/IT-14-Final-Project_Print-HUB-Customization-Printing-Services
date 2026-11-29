@@ -8,8 +8,7 @@ import { createAdminOpsRouter } from './routes/adminOps.js';
 import { createPublicRouter } from './routes/public.js';
 import { securityHeadersMiddleware } from './security/headers.js';
 
-export function createApp(customStore?: BackendStore): Express {
-  const app = express();
+export function createApp(customStore?: BackendStore, app: Express = express()): Express {
   const store = customStore ?? createStore();
 
   const allowedOrigins = new Set(
