@@ -43,6 +43,11 @@ export function createApp(customStore?: BackendStore): Express {
   app.use('/api/admin', createAdminOpsRouter(store));
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[backend] Request failed', {
+      name: err.name,
+      message: err.message,
+      stack: err.stack,
+    });
     if (err.message.includes('CORS')) {
       res.status(403).json({ error: 'CORS policy rejected request origin.' });
       return;
