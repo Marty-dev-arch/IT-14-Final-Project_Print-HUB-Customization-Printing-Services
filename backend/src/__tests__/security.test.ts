@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../app.js';
+import { createApp } from '../createApp.js';
 import { LocalFileStore } from '../db/store.js';
 import {
   decryptSecret,

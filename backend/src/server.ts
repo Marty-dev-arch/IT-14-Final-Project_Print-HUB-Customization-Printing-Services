@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createApp } from './app.js';
+import { createApp } from './createApp.js';
 
 const envPath = path.resolve(process.cwd(), '.env');
 if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
