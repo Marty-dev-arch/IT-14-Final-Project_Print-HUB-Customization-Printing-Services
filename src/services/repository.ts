@@ -10,6 +10,7 @@ import type {
   InquiryFilters,
   InquiryResponse,
   InquiryStatus,
+  ServiceOrderFieldAnswer,
   ProfileUpdateDraft,
   ServiceItem,
 } from '../types/domain';
@@ -83,6 +84,7 @@ export interface DataRepository {
     serviceId: string;
     orderItem?: string;
     message: string;
+    orderFieldAnswers?: Record<string, ServiceOrderFieldAnswer[]>;
     status: InquiryStatus;
     adminSeenAt?: string | null;
     quantity?: number;
@@ -122,6 +124,7 @@ export interface CustomerPrefsService {
   getCustomerSession(): CustomerSession | null;
   getLastSavedCustomerAccount(): CustomerSession | null;
   signInWithGoogle(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
+  signInWithEmail(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
   updateCustomerProfile(patch: ProfileUpdateDraft): CustomerSession;
   signOutCustomer(): void;
 }

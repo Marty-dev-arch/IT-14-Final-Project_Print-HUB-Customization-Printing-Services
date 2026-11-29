@@ -1,7 +1,10 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowRight,
   ClipboardCheck,
   Coffee,
+  Clock3,
   FileText,
   Gift,
   Layers,
@@ -11,11 +14,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
-import { PrintSpotlightCircle } from '../../components/PrintSpotlightCircle';
+import { HomeProductCarousel } from '../../components/HomeProductCarousel';
 import { ReviewSlider } from '../../components/ReviewSlider';
 import { ScrollReveal } from '../../components/ScrollReveal';
-import { PrintulaServiceCard } from '../../components/ServiceArtwork';
+import { ServiceCatalogCard } from '../../components/ServiceCatalogCard';
 import { useAppStore } from '../../context/AppStoreContext';
+import { useLanguage } from '../../context/LanguageContext';
+import './services-page.css';
 
 const MARQUEE_ICONS = {
   lamination: Layers,
@@ -26,45 +31,105 @@ const MARQUEE_ICONS = {
   'mug-customization': Coffee,
 } as const;
 
+const FEATURED_SERVICE_ORDER = [
+  'document-printing',
+  'sintra-board',
+  'mug-customization',
+  'custom-keychains',
+];
+
+function isShopOpenNow() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? 0);
+  return hour >= 7 && hour < 20;
+}
+
 export function HomePage() {
-  const { services, openInquiryChat, publicInquiryCount } = useAppStore();
+  const { t } = useLanguage();
+  const { services, openInquiryChat, publicInquiryCount, customerSession, session } = useAppStore();
+  const navigate = useNavigate();
+  const [shopOpen, setShopOpen] = useState(isShopOpenNow);
+  const isSignedIn = Boolean(customerSession || session);
+
+  useEffect(() => {
+    const updateShopStatus = () => setShopOpen(isShopOpenNow());
+    const intervalId = window.setInterval(updateShopStatus, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
   const reversedServices = [...services.slice(3), ...services.slice(0, 3)];
+  const featuredServices = [...services].sort((first, second) => {
+    const firstRank = FEATURED_SERVICE_ORDER.indexOf(first.id);
+    const secondRank = FEATURED_SERVICE_ORDER.indexOf(second.id);
+    return (firstRank < 0 ? Number.MAX_SAFE_INTEGER : firstRank)
+      - (secondRank < 0 ? Number.MAX_SAFE_INTEGER : secondRank);
+  }).slice(0, 8);
+
+  const openServiceRequest = (serviceId: string) => {
+    const service = services.find((item) => item.id === serviceId);
+    if (!service) return;
+    navigate('/request', {
+      state: {
+        serviceId: service.id,
+        draft: {
+          text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
+          quantity: 1,
+          serviceNames: [service.serviceName],
+        },
+      },
+    });
+  };
 
   return (
     <div>
       {/* Hero */}
-      <section className="bg-[var(--paper)] py-14 sm:py-16 lg:py-[4.375rem]">
-        <div className="mx-auto grid max-w-[75rem] gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:items-center lg:gap-16">
-          <div className="lg:col-span-6">
-            <h1 className="heading-style-h1 printula-rise">
-              Your ideas, printed your way.
+      <section className="home-hero-section pt-7 pb-14 sm:pt-10 sm:pb-16 lg:pt-12 lg:pb-[4.375rem]">
+        <div className="home-hero-layout mx-auto grid max-w-[102rem] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10">
+          <div className="max-w-[44rem] lg:col-span-6">
+            <div
+              className="mb-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[#d7e8ed] bg-white/75 px-3.5 py-2 text-xs text-[#536d77] shadow-[0_6px_18px_rgba(24,55,69,0.06)] backdrop-blur-sm sm:text-sm"
+              aria-label={`Shop is ${shopOpen ? 'open' : 'closed'}. Hours: Monday to Sunday, 7 AM to 8 PM.`}
+            >
+              <Clock3 size={15} className="text-[#078eaf]" aria-hidden="true" />
+              <span className="font-semibold uppercase tracking-[0.08em] text-[#54727d]">Shop hours</span>
+              <span className="text-[#a2b3b9]" aria-hidden="true">·</span>
+              <span className={`inline-flex items-center gap-1.5 font-semibold ${shopOpen ? 'text-[#16834a]' : 'text-[#a34444]'}`}>
+                <span className={`h-2 w-2 rounded-full ${shopOpen ? 'bg-[#22a45a]' : 'bg-[#d45656]'}`} aria-hidden="true" />
+                {shopOpen ? 'Open now' : 'Closed'}
+              </span>
+              <span className="text-[#a2b3b9]" aria-hidden="true">·</span>
+              <strong className="font-semibold text-[#17242b]">Mon–Sun, 7:00 AM–8:00 PM</strong>
+            </div>
+            <h1 className="heading-style-h1 home-hero-title printula-rise">
+              {t('Your ideas, ')}<span className="home-hero-title__cyan">{t('printed')}</span>{' '}
+              <span className="home-hero-title__magenta">{t('your way.')}</span>
             </h1>
 
-            <p className="text-size-regular printula-rise printula-delay-1 mt-6 max-w-md">
-              Lamination, souvenirs, documents, magnets, laser engraving, and mugs—reviewed directly
-              by inquiry.
+            <p className="text-size-regular home-hero-copy printula-rise printula-delay-1 mt-6 max-w-md">
+              {t('Lamination, souvenirs, documents, magnets, laser engraving, and mugs—reviewed directly by inquiry.')}
             </p>
 
             <div className="printula-rise printula-delay-2 mt-8 flex flex-wrap items-center gap-4">
               <Link id="hero-inquiry-cta" to="/services" className="btn-printula">
-                Get Started
+                {t('Explore Services')}
               </Link>
-              <button
-                type="button"
-                onClick={() => openInquiryChat()}
-                className="btn-printula-soft"
-              >
-                Inquiry Chat
-              </button>
+              <Link to={isSignedIn ? '/requests' : '/login'} className="btn-printula-soft">
+                {t(isSignedIn ? 'View Request' : 'Log In')}
+              </Link>
             </div>
 
             {/* Printula Hero Metrics spaced below CTA like .hero-left-content-wrapper (gap 7.5rem) */}
-            <div className="printula-rise printula-delay-3 mt-16 flex flex-wrap items-stretch gap-12 sm:mt-20 sm:gap-16 lg:mt-28">
+            <div className="printula-rise printula-delay-3 mt-10 flex flex-wrap items-stretch gap-8 sm:mt-20 sm:gap-16 lg:mt-28">
               <div className="flex items-stretch gap-6">
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
                 <div className="py-1.5">
                   <p className="heading-style-h3 tabular-nums">85%</p>
-                  <p className="text-size-regular mt-2.5">Satisfaction Rate</p>
+                  <p className="text-size-regular mt-2.5">{t('Satisfaction Rate')}</p>
                 </div>
               </div>
 
@@ -72,22 +137,22 @@ export function HomePage() {
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
                 <div className="py-1.5">
                   <p className="heading-style-h3 tabular-nums">{publicInquiryCount}</p>
-                  <p className="text-size-regular mt-2.5">Inquiries Received</p>
+                  <p className="text-size-regular mt-2.5">{t('Requests Received')}</p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="printula-scale-in printula-delay-2 flex justify-center lg:col-span-6 lg:justify-end">
-            <PrintSpotlightCircle />
+          <div className="lg:col-span-6">
+            <HomeProductCarousel />
           </div>
         </div>
       </section>
 
       {/* Printula 2-row opposing big-text & icon marquee */}
       <ScrollReveal>
-        <section aria-label="Available printing services" className="bg-[var(--paper)] py-8 sm:py-12">
-        <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
+        <section aria-label="Available printing services" className="home-services-marquee-surrounding px-4 py-8 sm:px-6 sm:py-12">
+        <div className="home-services-marquee-section mx-auto max-w-[75rem] px-4 py-5 sm:px-7 sm:py-6">
           <div className="printula-marquee printula-marquee-mask space-y-6">
             {/* Row 1: left scroll */}
             <div className="printula-marquee-track">
@@ -98,11 +163,11 @@ export function HomePage() {
                     <button
                       key={`r1a-${service.id}`}
                       type="button"
-                      onClick={() => openInquiryChat(service.id)}
+                      onClick={() => openServiceRequest(service.id)}
                       className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555] transition-colors hover:text-black cursor-pointer"
                     >
                       <Icon className="h-6 w-6 shrink-0 text-[#444444]" aria-hidden="true" />
-                      {service.serviceName}
+                      {t(service.serviceName)}
                     </button>
                   );
                 })}
@@ -119,7 +184,7 @@ export function HomePage() {
                       className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555]"
                     >
                       <Icon className="h-6 w-6 shrink-0 text-[#444444]" />
-                      {service.serviceName}
+                      {t(service.serviceName)}
                     </span>
                   );
                 })}
@@ -135,11 +200,11 @@ export function HomePage() {
                     <button
                       key={`r2a-${service.id}`}
                       type="button"
-                      onClick={() => openInquiryChat(service.id)}
+                      onClick={() => openServiceRequest(service.id)}
                       className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555] transition-colors hover:text-black cursor-pointer"
                     >
                       <Icon className="h-6 w-6 shrink-0 text-[#444444]" aria-hidden="true" />
-                      {service.serviceName}
+                      {t(service.serviceName)}
                     </button>
                   );
                 })}
@@ -156,7 +221,7 @@ export function HomePage() {
                       className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555]"
                     >
                       <Icon className="h-6 w-6 shrink-0 text-[#444444]" />
-                      {service.serviceName}
+                      {t(service.serviceName)}
                     </span>
                   );
                 })}
@@ -167,27 +232,35 @@ export function HomePage() {
         </section>
       </ScrollReveal>
 
-      {/* Services Grid (Printula 3-column minimal layout with PHP rates & chat inquiry launch) */}
+      {/* Featured catalog services */}
       <ScrollReveal delayMs={60}>
-        <section className="py-14 sm:py-16 lg:py-[4.375rem]">
-        <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
-          <div className="mx-auto max-w-lg text-center">
-            <h2 className="heading-style-h2">
-              Exceptional services for custom prints
-            </h2>
-          </div>
+        <section className="home-services-showcase py-14 sm:py-16 lg:py-[4.375rem]" aria-labelledby="home-what-we-print-title">
+        <div className="what-we-print-container px-4 sm:px-6">
+          <header className="what-we-print-header">
+            <div className="what-we-print-intro">
+            <p className="what-we-print-eyebrow">{t('WHAT WE PRINT')}</p>
+              <h2 id="home-what-we-print-title">{t('A good idea, in any format.')}</h2>
+              <p className="what-we-print-description">
+                {t('From the page to the perfect little gift, find the print that fits what you have in mind.')}
+              </p>
+            </div>
+            <Link to="/services" className="home-services-showcase__view-all">
+              {t('View all services')}
+              <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </header>
 
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {services.slice(0, 6).map((service, idx) => (
-              <ScrollReveal key={service.id} delayMs={(idx % 3) * 70}>
-                <PrintulaServiceCard service={service} />
+          <div className="what-we-print-grid">
+            {featuredServices.map((service, idx) => (
+              <ScrollReveal key={service.id} delayMs={(idx % 4) * 45} className="what-we-print-grid__item">
+                <ServiceCatalogCard service={service} />
               </ScrollReveal>
             ))}
           </div>
-
-          <div className="mt-10 flex justify-center">
-            <Link to="/services" className="btn-printula">
-              View all services
+          <div className="home-services-showcase__more-wrap">
+            <Link to="/services" className="home-services-showcase__more">
+              {t('More Services')}
+              <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -200,14 +273,14 @@ export function HomePage() {
         <div className="mx-auto grid max-w-[75rem] gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:items-start lg:gap-12">
           <div className="lg:col-span-4">
             <h2 className="heading-style-h2">
-              How inquiries work
+              {t('How inquiries work')}
             </h2>
             <p className="text-size-regular mt-4">
-              Every project is confirmed directly with our shop team before printing begins.
+              {t('Every project is confirmed directly with our shop team before printing begins.')}
             </p>
             <div className="mt-6">
               <button type="button" onClick={() => openInquiryChat()} className="btn-printula">
-                Send an Inquiry
+                {t('Send an Inquiry')}
               </button>
             </div>
           </div>
@@ -218,9 +291,9 @@ export function HomePage() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#FFE73D] text-black">
                   <MessageSquare className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">Send specs</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Send specs')}</h3>
                 <p className="text-size-small mt-2">
-                  Choose a service and share size, quantity, and finish details.
+                  {t('Choose a service and share size, quantity, and finish details.')}
                 </p>
               </div>
             </ScrollReveal>
@@ -230,9 +303,9 @@ export function HomePage() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#8BF2FF] text-black">
                   <ClipboardCheck className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">Direct reply</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Direct reply')}</h3>
                 <p className="text-size-small mt-2">
-                  Our team reviews your message and responds with next steps.
+                  {t('Our team reviews your message and responds with next steps.')}
                 </p>
               </div>
             </ScrollReveal>
@@ -242,9 +315,9 @@ export function HomePage() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#E0F2FE] text-black">
                   <Printer className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">Confirm &amp; print</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Confirm & print')}</h3>
                 <p className="text-size-small mt-2">
-                  Finalize details offline with the owner and start production.
+                  {t('Finalize details offline with the owner and start production.')}
                 </p>
               </div>
             </ScrollReveal>

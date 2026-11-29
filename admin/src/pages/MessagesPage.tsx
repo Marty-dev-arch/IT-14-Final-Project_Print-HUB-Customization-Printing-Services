@@ -8,13 +8,11 @@ import {
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Archive,
-  ArchiveRestore,
-  Ban,
+  ArrowLeft,
   Check,
+  FileText,
   ImagePlus,
   Inbox,
-  MoreVertical,
   Palette,
   Phone,
   Search,
@@ -24,16 +22,10 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientItem, InquiryItem } from '../types';
 
-type InboxTab = 'all' | 'requests' | 'archive' | 'history';
-
-const INBOX_TABS: ReadonlyArray<{ id: InboxTab; label: string; folder: string }> = [
-  { id: 'all', label: 'All Messages', folder: 'active' },
-  { id: 'requests', label: 'Message Requests', folder: 'requests' },
-  { id: 'archive', label: 'Archive', folder: 'archive' },
-  { id: 'history', label: 'Message History', folder: 'history' },
-];
+type InboxTab = 'all' | 'history';
 
 const BUBBLE_THEMES = [
   { id: 'sky', label: 'Sky Blue', bubbleBg: '#E0F2FE', bubbleText: '#0C4A6E', btnBg: '#0EA5E9' },
@@ -49,46 +41,29 @@ const ADMIN_EMOJIS = [0x1f44d, 0x1f60a, 0x1f64f, 0x2705, 0x1f4e6, 0x2728].map((c
 
 const THEME_STORAGE_KEY = 'rjhub_admin_chat_theme_v1';
 
-function countUnreadCustomerMessages(inq: InquiryItem): number {
-  const lastAdminReply = [...inq.responses].reverse().find((r) => r.senderRole === 'admin');
-  const cutoffMs = Math.max(
-    lastAdminReply ? new Date(lastAdminReply.respondedAt).getTime() : 0,
-    inq.adminSeenAt ? new Date(inq.adminSeenAt).getTime() : 0,
-  );
-  const initialCount = new Date(inq.submittedAt).getTime() > cutoffMs ? 1 : 0;
-  const followUpCount = inq.responses.filter(
-    (r) => r.senderRole === 'customer' && new Date(r.respondedAt).getTime() > cutoffMs,
-  ).length;
-  return initialCount + followUpCount;
+function getInquiryAttachmentName(dataUrl: string): string {
+  const mimeType = dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
+  if (mimeType === 'application/pdf') return 'print-document.pdf';
+  if (mimeType === 'application/msword') return 'print-document.doc';
+  if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'print-document.docx';
+  if (mimeType === 'text/plain') return 'print-document.txt';
+  return 'print-attachment';
 }
 
 function isUnreadForAdmin(inq: InquiryItem): boolean {
-  return countUnreadCustomerMessages(inq) > 0;
+  const lastAdminReply = [...inq.responses].reverse().find((r) => r.senderRole === 'admin');
+  const lastCustMsg = [...inq.responses].reverse().find((r) => r.senderRole === 'customer');
+  const latestCustMs = new Date(lastCustMsg ? lastCustMsg.respondedAt : inq.submittedAt).getTime();
+  if (lastAdminReply && new Date(lastAdminReply.respondedAt).getTime() >= latestCustMs) return false;
+  if (inq.adminSeenAt && new Date(inq.adminSeenAt).getTime() >= latestCustMs) return false;
+  return true;
 }
 
-function splitContactParts(
-  inquiry: InquiryItem,
-  clientContact?: string,
-): { email: string; phone: string } {
-  const customerMsgTexts = inquiry.responses
-    .filter((r) => r.senderRole === 'customer')
-    .map((r) => r.responseText)
-    .join(' ');
-  const contactSource = [
-    clientContact ?? '',
-    inquiry.customerContactSnapshot,
-    inquiry.customerEmail ?? '',
-  ].join(' · ');
-  const fullPhoneSource = `${contactSource} · ${inquiry.message} · ${customerMsgTexts}`
-    .replace(/[\s()-]/g, '')
-    .replace(/(?:\+?63)(9\d{9})/g, '0$1');
-
-  const normalizedEmailSource = contactSource.replace(
-    /google\.customer@gmail\.com/gi,
-    'googlecustomer@gmail.com',
-  );
-  const emailMatch = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(normalizedEmailSource);
-  const phoneMatch = /0\d{9,10}/.exec(fullPhoneSource);
+function splitContactParts(rawSnapshot: string, clientContact?: string): { email: string; phone: string } {
+  const source = clientContact ? `${clientContact} · ${rawSnapshot}` : rawSnapshot;
+  const normalized = source.replace(/google\.customer@gmail\.com/gi, 'googlecustomer@gmail.com');
+  const emailMatch = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(normalized);
+  const phoneMatch = /0\d{9,10}/.exec(normalized);
   return {
     email: emailMatch?.[0]?.toLowerCase() ?? '',
     phone: phoneMatch?.[0] ?? '',
@@ -116,10 +91,11 @@ export function MessagesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialId = searchParams.get('id') || '';
 
-  const [tab, setTab] = useState<InboxTab>('all');
+  const [tab, setTab] = useState<InboxTab>(() => searchParams.get('folder') === 'history' ? 'history' : 'all');
   const [search, setSearch] = useState('');
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [mobileConversationOpen, setMobileConversationOpen] = useState(Boolean(initialId));
   const [detail, setDetail] = useState<{
     inquiry: InquiryItem;
     client: ClientItem | null;
@@ -127,7 +103,7 @@ export function MessagesPage() {
   const [replyText, setReplyText] = useState('');
   const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>(undefined);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [themeId, setThemeId] = useState<string>(() => {
     try {
       return window.localStorage.getItem(THEME_STORAGE_KEY) || 'sky';
@@ -137,47 +113,45 @@ export function MessagesPage() {
   });
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [deleteConfirmMode, setDeleteConfirmMode] = useState<'history_all' | 'single' | null>(null);
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
   const [needsPin, setNeedsPin] = useState(false);
   const [reauthPin, setReauthPin] = useState('');
   const [clearError, setClearError] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const menuContainerRef = useRef<HTMLDivElement>(null);
   const activeTheme = BUBBLE_THEMES.find((t) => t.id === themeId) ?? BUBBLE_THEMES[0];
 
   useEffect(() => {
-    if (!settingsMenuOpen) return;
-    function handleOutside(e: MouseEvent) {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
-        setSettingsMenuOpen(false);
-      }
+    const requestedId = searchParams.get('id');
+    if (requestedId) {
+      setSelectedId(requestedId);
+      setMobileConversationOpen(true);
     }
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setSettingsMenuOpen(false);
-    }
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, [settingsMenuOpen]);
+  }, [searchParams]);
 
-  const loadList = useCallback(async () => {
-    const folder = INBOX_TABS.find((t) => t.id === tab)?.folder ?? 'active';
-    const qs = new URLSearchParams();
-    qs.set('folder', folder);
-    if (search.trim()) qs.set('search', search.trim());
-    const data = await apiRequest<{ inquiries: InquiryItem[] }>(`/api/admin/inquiries?${qs.toString()}`);
-    setInquiries(data.inquiries);
-    setSelectedId((prev) => {
-      if (prev && data.inquiries.some((i) => i.id === prev)) return prev;
-      return data.inquiries[0]?.id ?? '';
-    });
+  const loadList = useCallback(async (silent = false) => {
+    if (!silent) setListLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      qs.set('folder', tab === 'history' ? 'history' : 'active');
+      if (search.trim()) qs.set('search', search.trim());
+      const data = await apiRequest<{ inquiries: InquiryItem[] }>(`/api/admin/inquiries?${qs.toString()}`);
+      setInquiries(data.inquiries);
+      setSelectedId((prev) => {
+        if (prev && data.inquiries.some((i) => i.id === prev)) return prev;
+        return data.inquiries[0]?.id ?? '';
+      });
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load customer messages.');
+    } finally {
+      if (!silent) setListLoading(false);
+    }
   }, [tab, search]);
 
   const markSeen = useCallback(async (id: string) => {
@@ -196,22 +170,26 @@ export function MessagesPage() {
   }, []);
 
   const loadDetail = useCallback(
-    async (id: string) => {
+    async (id: string, silent = false) => {
       if (!id) {
         setDetail(null);
         return;
       }
+      if (!silent) setDetailLoading(true);
       try {
         const data = await apiRequest<{
           inquiry: InquiryItem;
           client: ClientItem | null;
         }>(`/api/admin/inquiries/${encodeURIComponent(id)}`);
         setDetail(data);
+        setError(null);
         if (isUnreadForAdmin(data.inquiry)) {
           void markSeen(data.inquiry.id);
         }
-      } catch {
-        setDetail(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load this conversation.');
+      } finally {
+        if (!silent) setDetailLoading(false);
       }
     },
     [markSeen],
@@ -219,24 +197,18 @@ export function MessagesPage() {
 
   useEffect(() => {
     void loadList();
-    const interval = window.setInterval(() => {
-      void loadList();
-    }, 5000);
-    return () => window.clearInterval(interval);
+    return startVisiblePolling(() => loadList(true), 5000);
   }, [loadList]);
 
   useEffect(() => {
     void loadDetail(selectedId);
     if (!selectedId) return;
-    const interval = window.setInterval(() => {
-      void loadDetail(selectedId);
-    }, 5000);
-    return () => window.clearInterval(interval);
+    return startVisiblePolling(() => loadDetail(selectedId, true), 5000);
   }, [selectedId, loadDetail]);
 
   function selectTheme(id: string) {
     setThemeId(id);
-    setSettingsMenuOpen(false);
+    setThemeMenuOpen(false);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, id);
     } catch {
@@ -266,7 +238,6 @@ export function MessagesPage() {
     if (!detail || actionBusy) return;
     setActionBusy(true);
     setError(null);
-    setSettingsMenuOpen(false);
     try {
       await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/accept`, {
         method: 'POST',
@@ -279,51 +250,18 @@ export function MessagesPage() {
     }
   }
 
-  async function handleToggleArchive() {
+  async function handleDeclineInquiry() {
     if (!detail || actionBusy) return;
     setActionBusy(true);
     setError(null);
-    setSettingsMenuOpen(false);
-    const nextArchived = !detail.inquiry.isArchived;
     try {
-      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/archive`, {
+      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/decline`, {
         method: 'POST',
-        body: { archived: nextArchived },
       });
-      if (nextArchived && tab !== 'archive') {
-        setSelectedId('');
-        setDetail(null);
-      } else {
-        await loadDetail(detail.inquiry.id);
-      }
+      setSelectedId('');
       await loadList();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update archive status.');
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
-  async function handleToggleBlock() {
-    if (!detail || actionBusy) return;
-    setActionBusy(true);
-    setError(null);
-    setSettingsMenuOpen(false);
-    const nextBlocked = !detail.inquiry.isBlocked;
-    try {
-      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/block`, {
-        method: 'POST',
-        body: { blocked: nextBlocked },
-      });
-      if (nextBlocked && tab !== 'history') {
-        setSelectedId('');
-        setDetail(null);
-      } else {
-        await loadDetail(detail.inquiry.id);
-      }
-      await loadList();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update block status.');
+      setError(err instanceof Error ? err.message : 'Unable to move message to history.');
     } finally {
       setActionBusy(false);
     }
@@ -354,15 +292,12 @@ export function MessagesPage() {
     }
   }
 
-  async function handleConfirmDeleteMessages(e: FormEvent) {
+  async function handleClearMessageHistory(e: FormEvent) {
     e.preventDefault();
-    if (clearingHistory || !deleteConfirmMode) return;
+    if (clearingHistory) return;
     setClearingHistory(true);
     setClearError(null);
-    const endpoint =
-      deleteConfirmMode === 'single' && detail
-        ? `/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}`
-        : '/api/admin/inquiries/history/all';
+    const endpoint = '/api/admin/inquiries/history/all';
     try {
       try {
         await apiRequest(endpoint, { method: 'DELETE' });
@@ -383,74 +318,73 @@ export function MessagesPage() {
           throw err;
         }
       }
-      setDeleteConfirmMode(null);
+      setClearHistoryOpen(false);
       setNeedsPin(false);
       setReauthPin('');
       setSelectedId('');
       setDetail(null);
       await loadList();
     } catch (err) {
-      setClearError(
-        err instanceof Error
-          ? err.message
-          : deleteConfirmMode === 'single'
-            ? 'Unable to delete message.'
-            : 'Unable to delete message history.',
-      );
+      setClearError(err instanceof Error ? err.message : 'Unable to delete message history.');
     } finally {
       setClearingHistory(false);
     }
   }
 
   const headerContact = detail
-    ? splitContactParts(detail.inquiry, detail.client?.contactInfo)
+    ? splitContactParts(detail.inquiry.customerContactSnapshot, detail.client?.contactInfo)
     : { email: '', phone: '' };
 
   return (
     <div className="flex flex-1 flex-col w-full space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">Message Management</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">Message</h1>
           <p className="mt-1 text-sm text-[#64748B]">Here are your customer messages</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Message views">
-          {INBOX_TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setTab(t.id);
-                  if (t.id === 'all') {
-                    searchParams.delete('status');
-                    setSearchParams(searchParams, { replace: true });
-                  }
-                }}
-                className={`rounded-xl border px-4 py-2 text-xs transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[#38BDF8] bg-[#38BDF8] font-semibold text-[#0F172A]'
-                    : 'border-[#E2E8F0] bg-white font-medium text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7]'
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'all'}
+            onClick={() => {
+              setTab('all');
+              searchParams.delete('status');
+              setSearchParams(searchParams, { replace: true });
+            }}
+            className={`rounded-xl border px-4 py-2 text-xs transition-colors cursor-pointer ${
+              tab === 'all'
+                ? 'border-[#38BDF8] bg-[#38BDF8] font-semibold text-[#0F172A]'
+                : 'border-[#E2E8F0] bg-white font-medium text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7]'
+            }`}
+          >
+            All Messages
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            onClick={() => setTab('history')}
+            className={`rounded-xl border px-4 py-2 text-xs transition-colors cursor-pointer ${
+              tab === 'history'
+                ? 'border-[#38BDF8] bg-[#38BDF8] font-semibold text-[#0F172A]'
+                : 'border-[#E2E8F0] bg-white font-medium text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7]'
+            }`}
+          >
+            Message History
+          </button>
           {tab === 'history' && (
             <button
               type="button"
               disabled={inquiries.length === 0}
               onClick={() => {
-                setDeleteConfirmMode('history_all');
+                setClearHistoryOpen(true);
                 setNeedsPin(false);
                 setReauthPin('');
                 setClearError(null);
               }}
-              className={`btn-admin-danger py-2 px-3.5 text-xs ${deleteConfirmMode === 'history_all' ? 'is-active' : ''}`}
+              className={`btn-admin-danger py-2 px-3.5 text-xs ${clearHistoryOpen ? 'is-active' : ''}`}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Delete All
@@ -459,9 +393,22 @@ export function MessagesPage() {
         </div>
       </div>
 
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => { void loadList(); if (selectedId) void loadDetail(selectedId); }}
+            className="min-h-11 rounded-lg border border-[#FCA5A5] bg-white px-3 font-semibold text-[#991B1B]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Spanned Full-Viewport 2-Column Inbox */}
-      <div className="grid flex-1 min-h-[calc(100vh-11.5rem)] w-full overflow-hidden rounded-2xl border border-[#EAE6DF] bg-white lg:grid-cols-12">
-        <div className="flex flex-col border-b border-[#EAE6DF] lg:col-span-4 lg:border-b-0 lg:border-r">
+      <div className="grid min-h-[calc(100dvh-11.5rem)] w-full min-w-0 flex-1 overflow-hidden rounded-2xl border border-[#EAE6DF] bg-white lg:grid-cols-12">
+        <div className={`${mobileConversationOpen ? 'hidden' : 'flex'} min-w-0 flex-col border-b border-[#EAE6DF] lg:col-span-4 lg:flex lg:border-b-0 lg:border-r`}>
           <div className="border-b border-[#F1F5F9] p-3.5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
@@ -477,24 +424,21 @@ export function MessagesPage() {
           </div>
 
           <div className="flex-1 divide-y divide-[#F1F5F9] overflow-y-auto">
-            {inquiries.length === 0 ? (
+            {listLoading && inquiries.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#64748B]" role="status">Loading customer messages…</div>
+            ) : error && inquiries.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#64748B]">Messages could not be loaded.</div>
+            ) : inquiries.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-12 text-center">
                 <Inbox className="h-6 w-6 text-[#94A3B8]" strokeWidth={1.5} />
                 <p className="mt-2 text-sm font-medium text-[#0F172A]">
-                  {tab === 'history'
-                    ? 'No archived message history yet'
-                    : tab === 'archive'
-                      ? 'No archived conversations yet'
-                      : tab === 'requests'
-                        ? 'No pending message requests'
-                        : 'No active customer messages'}
+                  {tab === 'history' ? 'No archived message history yet' : 'No active customer messages'}
                 </p>
               </div>
             ) : (
               inquiries.map((inq) => {
                 const active = inq.id === selectedId;
-                const unreadCount = countUnreadCustomerMessages(inq);
-                const unread = unreadCount > 0;
+                const unread = isUnreadForAdmin(inq);
                 const lastResp = inq.responses[inq.responses.length - 1];
                 const rawPreview = lastResp
                   ? lastResp.responseText || 'Sent a photo'
@@ -506,8 +450,11 @@ export function MessagesPage() {
                   <button
                     key={inq.id}
                     type="button"
-                    onClick={() => setSelectedId(inq.id)}
-                    className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                    onClick={() => {
+                      setSelectedId(inq.id);
+                      setMobileConversationOpen(true);
+                    }}
+                    className={`flex min-h-[4.5rem] w-full items-start gap-3 px-4 py-3.5 text-left transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#E0F2FE]/65'
                         : 'hover:bg-[#F1F5F9] active:bg-[#E0F2FE]/65'
@@ -532,20 +479,13 @@ export function MessagesPage() {
                           {formatDateTime(inq.updatedAt)}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <p
-                          className={`truncate text-xs ${
-                            unread ? 'font-bold text-[#0A0A0A]' : 'font-normal text-[#64748B]'
-                          }`}
-                        >
-                          {previewText}
-                        </p>
-                        {unreadCount >= 2 && (
-                          <span className="inline-flex shrink-0 items-center rounded-md bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-semibold text-white tabular-nums">
-                            {unreadCount} new messages
-                          </span>
-                        )}
-                      </div>
+                      <p
+                        className={`mt-1 truncate text-xs ${
+                          unread ? 'font-bold text-[#0A0A0A]' : 'font-normal text-[#64748B]'
+                        }`}
+                      >
+                        {previewText}
+                      </p>
                     </div>
                   </button>
                 );
@@ -554,18 +494,32 @@ export function MessagesPage() {
           </div>
         </div>
 
-        <div className="flex flex-col lg:col-span-8">
+        <div className={`${mobileConversationOpen ? 'flex' : 'hidden'} min-w-0 flex-col lg:col-span-8 lg:flex`}>
           {!detail ? (
             <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
-              <p className="text-base font-medium text-[#0F172A]">Select a customer conversation</p>
-              <p className="mt-1 text-sm text-[#64748B]">
-                Messages, photos, customer contact details, and reply controls appear here.
-              </p>
+              <button type="button" onClick={() => setMobileConversationOpen(false)} className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E2E8F0] px-3 text-sm font-medium text-[#475569] lg:hidden">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to messages
+              </button>
+              {detailLoading ? (
+                <p className="text-base font-medium text-[#64748B]" role="status">Loading conversation…</p>
+              ) : error ? (
+                <p className="text-base font-medium text-[#B91C1C]">Conversation could not be loaded.</p>
+              ) : (
+                <>
+                  <p className="text-base font-medium text-[#0F172A]">Select a customer conversation</p>
+                  <p className="mt-1 text-sm text-[#64748B]">
+                    Messages, photos, customer contact details, and reply controls appear here.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F1F5F9] px-6 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F1F5F9] px-4 py-4 sm:px-6">
                 <div className="flex items-center gap-3 min-w-0">
+                  <button type="button" onClick={() => setMobileConversationOpen(false)} aria-label="Back to messages" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] text-[#475569] lg:hidden">
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
                   <CustomerAvatar
                     name={detail.inquiry.customerNameSnapshot}
                     avatarUrl={detail.inquiry.customerAvatarUrl}
@@ -576,159 +530,91 @@ export function MessagesPage() {
                     </h2>
                     <p className="mt-0.5 flex flex-wrap items-center gap-2 truncate text-xs text-[#64748B]">
                       <span>
-                        {detail.inquiry.orderItem ||
-                          SERVICE_NAMES[detail.inquiry.serviceId] ||
-                          detail.inquiry.serviceId}
+                        {detail.inquiry.serviceId === 'General Inquiry'
+                          ? 'Product & shop question'
+                          : detail.inquiry.orderItem ||
+                            SERVICE_NAMES[detail.inquiry.serviceId] ||
+                            detail.inquiry.serviceId}
                       </span>
                       {headerContact.email && <span>{headerContact.email}</span>}
                     </p>
                     {headerContact.phone && (
-                      <a
-                        href={`tel:${headerContact.phone}`}
-                        title={`Call ${headerContact.phone}`}
-                        className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-[#334155] tabular-nums transition-colors hover:text-[#0284C7] hover:underline"
-                      >
+                      <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#334155] tabular-nums">
                         <Phone className="h-3.5 w-3.5 shrink-0 text-[#0F172A]" aria-hidden="true" />
                         <span>({headerContact.phone})</span>
-                      </a>
+                      </p>
                     )}
                   </div>
                 </div>
 
-                {/* Status Badge + 3-Dot Conversation Settings (Message Request + Theme Color) */}
-                <div ref={menuContainerRef} className="relative flex items-center gap-2">
-                  {detail.inquiry.isBlocked && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#DC2626]">
-                      <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                      Blocked
-                    </span>
+                {/* Theme Picker + Check (Accept) / X (Decline to History) */}
+                <div className="relative flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThemeMenuOpen((prev) => !prev)}
+                    aria-label="Customize message theme color"
+                    title="Customize theme color"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
+                  >
+                    <Palette className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  {themeMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Message theme swatches"
+                      className="absolute right-0 top-11 z-20 flex items-center gap-2 rounded-xl border border-[#EAE6DF] bg-white p-2.5 shadow-lg"
+                    >
+                      {BUBBLE_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => selectTheme(t.id)}
+                          aria-label={`Select ${t.label} theme`}
+                          title={t.label}
+                          style={{ backgroundColor: t.btnBg }}
+                          className={`h-11 w-11 rounded-full cursor-pointer transition-transform hover:scale-105 ${
+                            themeId === t.id ? 'ring-2 ring-offset-2 ring-[#0F172A]' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
                   )}
-                  {detail.inquiry.isArchived && !detail.inquiry.isBlocked && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-1 text-xs font-semibold text-[#475569]">
-                      <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                      Archived
-                    </span>
-                  )}
-                  {detail.inquiry.acceptedAt && !detail.inquiry.isBlocked && (
+
+                  {!detail.inquiry.acceptedAt ? (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleAcceptInquiry()}
+                      aria-label="Accept inquiry"
+                      title="Accept inquiry into Customer Records"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#15803D] hover:bg-[#F1F5F9] active:border-[#38BDF8] active:bg-[#E0F2FE] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
+                    </button>
+                  ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       Accepted
                     </span>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setSettingsMenuOpen((prev) => !prev)}
-                    aria-label="Conversation settings"
-                    aria-expanded={settingsMenuOpen}
-                    aria-haspopup="menu"
-                    title="Message settings"
-                    className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-                      settingsMenuOpen
-                        ? 'border-[#38BDF8] bg-[#E0F2FE] text-[#0284C7]'
-                        : 'border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-                    }`}
-                  >
-                    <MoreVertical className="h-4 w-4" aria-hidden="true" />
-                  </button>
-
-                  {settingsMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Conversation settings menu"
-                      className="absolute right-0 top-11 z-30 w-60 overflow-hidden rounded-2xl border border-[#EAE6DF] bg-white p-1.5 shadow-xl"
+                  {!detail.inquiry.archivedToHistory && (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleDeclineInquiry()}
+                      aria-label="Remove message to history"
+                      title="Move to Message History"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#DC2626] hover:bg-[#F1F5F9] active:border-[#38BDF8] active:bg-[#E0F2FE] disabled:opacity-50 cursor-pointer"
                     >
-                      <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                        Message Request
-                      </p>
-
-                      {!detail.inquiry.acceptedAt && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={actionBusy}
-                          onClick={() => void handleAcceptInquiry()}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#15803D] hover:bg-[#F0FDF4] disabled:opacity-50 cursor-pointer"
-                        >
-                          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          Accept
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={actionBusy}
-                        onClick={() => void handleToggleArchive()}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0F172A] disabled:opacity-50 cursor-pointer"
-                      >
-                        {detail.inquiry.isArchived ? (
-                          <ArchiveRestore className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        )}
-                        {detail.inquiry.isArchived ? 'Unarchive' : 'Archive'}
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={actionBusy}
-                        onClick={() => void handleToggleBlock()}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#B45309] hover:bg-[#FFFBEB] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Ban className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        {detail.inquiry.isBlocked ? 'Unblock Customer' : 'Block Customer'}
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={actionBusy}
-                        onClick={() => {
-                          setSettingsMenuOpen(false);
-                          setDeleteConfirmMode('single');
-                          setNeedsPin(false);
-                          setReauthPin('');
-                          setClearError(null);
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        Delete
-                      </button>
-
-                      <div className="my-1.5 border-t border-[#F1F5F9]" />
-
-                      <div className="px-3 py-1.5">
-                        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                          <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-                          Theme Color
-                        </p>
-                        <div className="flex items-center justify-between gap-2">
-                          {BUBBLE_THEMES.map((t) => (
-                            <button
-                              key={t.id}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={themeId === t.id}
-                              onClick={() => selectTheme(t.id)}
-                              aria-label={`Select ${t.label} theme`}
-                              title={t.label}
-                              style={{ backgroundColor: t.btnBg }}
-                              className={`h-6 w-6 rounded-full cursor-pointer transition-transform hover:scale-110 ${
-                                themeId === t.id ? 'ring-2 ring-offset-2 ring-[#0F172A]' : ''
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+                      <X className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
+                    </button>
                   )}
                 </div>
               </div>
 
-              <div className="flex-1 space-y-3 overflow-y-auto bg-[#FAF8F5]/60 p-6">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#FAF8F5]/60 p-4 sm:p-6">
                 <div className="flex flex-col items-start gap-1">
                   <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[#EAE6DF] bg-white px-4 py-3 text-sm text-[#0F172A]">
                     <p className="whitespace-pre-wrap">{detail.inquiry.message}</p>
@@ -738,6 +624,24 @@ export function MessagesPage() {
                   </span>
                 </div>
 
+                {Object.entries(detail.inquiry.orderFieldAnswers ?? {}).map(([serviceId, answers]) => {
+                  const visibleAnswers = answers.filter((answer) => answer.value !== '');
+                  if (!visibleAnswers.length) return null;
+                  return (
+                    <section key={serviceId} aria-label={`${SERVICE_NAMES[serviceId] ?? serviceId} form answers`} className="w-full max-w-2xl rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                      <h3 className="text-sm font-semibold text-[#0F172A]">{SERVICE_NAMES[serviceId] ?? serviceId} order details</h3>
+                      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {visibleAnswers.map((answer) => (
+                          <div key={answer.key} className="min-w-0 rounded-xl bg-[#F8FAFC] p-3">
+                            <dt className="text-xs font-medium text-[#64748B]">{answer.label}</dt>
+                            <dd className="mt-1 break-words whitespace-pre-wrap text-sm text-[#0F172A]">{answer.value === 'true' ? 'Yes' : answer.value === 'false' ? 'No' : answer.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </section>
+                  );
+                })}
+
                 {detail.inquiry.responses.map((resp) => {
                   const isAdmin = resp.senderRole === 'admin';
                   return (
@@ -746,11 +650,22 @@ export function MessagesPage() {
                       className={`flex flex-col gap-1 ${isAdmin ? 'items-end' : 'items-start'}`}
                     >
                       {resp.imageDataUrl && (
-                        <img
-                          src={resp.imageDataUrl}
-                          alt="Message attachment"
-                          className="max-h-56 rounded-xl border border-[#EAE6DF] bg-white object-contain"
-                        />
+                        resp.imageDataUrl.startsWith('data:application/') || resp.imageDataUrl.startsWith('data:text/plain;') ? (
+                          <a
+                            href={resp.imageDataUrl}
+                            download={getInquiryAttachmentName(resp.imageDataUrl)}
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#F0FAFC]"
+                          >
+                            <FileText size={18} aria-hidden="true" />
+                            Download attached file
+                          </a>
+                        ) : (
+                          <img
+                            src={resp.imageDataUrl}
+                            alt="Message attachment"
+                            className="max-h-56 rounded-xl border border-[#EAE6DF] bg-white object-contain"
+                          />
+                        )
                       )}
                       {resp.responseText && (
                         <div
@@ -777,8 +692,6 @@ export function MessagesPage() {
               </div>
 
               <form onSubmit={handleSendReply} className="border-t border-[#F1F5F9] bg-white p-4 space-y-2.5">
-                {error && <p className="text-xs font-medium text-[#DC2626]">{error}</p>}
-
                 {replyImageDataUrl && (
                   <div className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#FAF8F5] p-1.5">
                     <img
@@ -798,13 +711,13 @@ export function MessagesPage() {
                 )}
 
                 {emojiOpen && (
-                  <div className="inline-flex items-center gap-1 rounded-xl border border-[#EAE6DF] bg-[#FAF8F5] px-2.5 py-1.5">
+                  <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[#EAE6DF] bg-[#FAF8F5] px-2.5 py-1.5">
                     {ADMIN_EMOJIS.map((em) => (
                       <button
                         key={em}
                         type="button"
                         onClick={() => setReplyText((prev) => `${prev}${em}`)}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-base hover:bg-white cursor-pointer"
+                        className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-white cursor-pointer"
                       >
                         {em}
                       </button>
@@ -836,7 +749,7 @@ export function MessagesPage() {
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Upload photo"
                       title="Upload photo"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
                     >
                       <ImagePlus className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -846,7 +759,7 @@ export function MessagesPage() {
                       aria-label="Add emoji"
                       aria-expanded={emojiOpen}
                       title="Add emoji"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:border-[#38BDF8] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
                     >
                       <Smile className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -868,27 +781,22 @@ export function MessagesPage() {
         </div>
       </div>
 
-      {deleteConfirmMode && (
+      {clearHistoryOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setDeleteConfirmMode(null)}
+          onClick={() => setClearHistoryOpen(false)}
         >
           <form
-            onSubmit={handleConfirmDeleteMessages}
+            onSubmit={handleClearMessageHistory}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#EAE6DF] bg-white p-6 space-y-4 shadow-xl"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#EAE6DF] bg-white p-4 space-y-4 shadow-xl sm:p-6"
           >
-            <h2 className="text-lg font-bold text-[#0F172A]">
-              {deleteConfirmMode === 'single'
-                ? 'Delete Customer Conversation?'
-                : 'Delete All Message History?'}
-            </h2>
+            <h2 className="text-lg font-bold text-[#0F172A]">Delete All Message History?</h2>
             <p className="text-sm leading-relaxed text-[#64748B]">
-              {deleteConfirmMode === 'single'
-                ? `This permanently deletes the message conversation with ${detail?.inquiry.customerNameSnapshot ?? 'this customer'}.`
-                : 'This permanently clears all archived and replied inquiry conversations from Message History.'}
+              This permanently clears all archived and replied inquiry conversations from Message
+              History.
             </p>
             {clearError && <p className="text-xs font-medium text-[#DC2626]">{clearError}</p>}
             {needsPin && (
@@ -906,7 +814,7 @@ export function MessagesPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDeleteConfirmMode(null)}
+                onClick={() => setClearHistoryOpen(false)}
                 className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-sm text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
               >
                 Cancel
@@ -916,11 +824,7 @@ export function MessagesPage() {
                 disabled={clearingHistory}
                 className="rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
               >
-                {clearingHistory
-                  ? 'Deleting...'
-                  : deleteConfirmMode === 'single'
-                    ? 'Delete'
-                    : 'Delete All'}
+                {clearingHistory ? 'Deleting...' : 'Delete All'}
               </button>
             </div>
           </form>

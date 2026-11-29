@@ -1,17 +1,40 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, CheckCircle2, FileText, MapPin, Minus, Plus, Upload, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CustomerAddressMapPicker } from './CustomerAddressMapPicker';
 import { useAppStore } from '../context/AppStoreContext';
+import { useLanguage } from '../context/LanguageContext';
+import { getInitialServiceOrderValues, getServiceOrderFields } from '../data/serviceOrderFields';
 import {
   hasValidationErrors,
   sanitizePhPhone,
   validateInquiryDraft,
 } from '../lib/validation';
-import type { Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
+import { SHOP_DELIVERY_ORIGIN } from '../data/services';
+import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
 interface InquiryFormProps {
   initialServiceId?: string;
+  initialMessage?: string;
+  initialQuantity?: number;
+  initialImageDataUrl?: string;
+  hideServiceSelect?: boolean;
+  showQuantity?: boolean;
+  messageLabel?: string;
+  submitText?: string;
+  submitClassName?: string;
+  successTitle?: string;
+  successLinkTo?: string;
+  successLinkLabel?: string;
   mode?: 'contact' | 'inquiry';
+  showAddressControl?: boolean;
+  showServiceOrderFields?: boolean;
+  isMugOrder?: boolean;
+  selectedMugPackaging?: 'no-box' | 'with-box';
+  onMugPackagingChange?: (packaging: 'no-box' | 'with-box') => void;
+  onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
   onSubmitted?: (inquiry: Inquiry) => void;
   onCancelEdit?: () => void;
@@ -22,6 +45,39 @@ function splitContactSnapshot(snapshot: string): { phone: string; email: string 
   const phonePart = parts.find((part) => !part.includes('@')) ?? '';
   const emailPart = parts.find((part) => part.includes('@')) ?? '';
   return { phone: sanitizePhPhone(phonePart), email: emailPart };
+}
+
+function formatPhAddressPhone(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  const localNumber = digits.startsWith('63') && digits.length === 12
+    ? `0${digits.slice(2)}`
+    : digits;
+  return /^09\d{9}$/.test(localNumber)
+    ? `+63 ${localNumber.slice(1, 4)} ${localNumber.slice(4, 7)} ${localNumber.slice(7)}`
+    : value;
+}
+
+function getLocalDateInputValue(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function distanceInKilometers(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }): number {
+  const toRadians = (degrees: number) => degrees * (Math.PI / 180);
+  const latitudeDelta = toRadians(to.latitude - from.latitude);
+  const longitudeDelta = toRadians(to.longitude - from.longitude);
+  const haversine = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(toRadians(from.latitude))
+    * Math.cos(toRadians(to.latitude))
+    * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function isAndiliAddress(address?: CustomerAddress | string): boolean {
+  const addressText = typeof address === 'string' ? address : address?.address;
+  return Boolean(addressText && /\bandili\b/i.test(addressText) && /\bmawab\b/i.test(addressText));
 }
 
 function PhilippinesFlagIcon() {
@@ -44,13 +100,33 @@ function PhilippinesFlagIcon() {
 
 export function InquiryForm({
   initialServiceId = '',
+  initialMessage,
+  initialQuantity = 1,
+  initialImageDataUrl,
+  hideServiceSelect = false,
+  showQuantity = false,
+  messageLabel,
+  submitText,
+  submitClassName,
+  successTitle,
+  successLinkTo,
+  successLinkLabel,
   mode = 'inquiry',
+  showAddressControl = false,
+  showServiceOrderFields = false,
+  isMugOrder: initialIsMugOrder = false,
+  selectedMugPackaging,
+  onMugPackagingChange,
+  onServiceChange,
   existingInquiry,
   onSubmitted,
   onCancelEdit,
 }: InquiryFormProps) {
-  const { services, customerSession, createInquiry, updateInquiry } = useAppStore();
+  const { t } = useLanguage();
+  const { services, customerSession, createInquiry, updateInquiry, updateProfile } = useAppStore();
   const isContact = mode === 'contact';
+  const hideContactFields = showAddressControl && Boolean(customerSession);
+  const customerAddresses = customerSession?.addresses ?? [];
   const parsedExistingContact = existingInquiry
     ? splitContactSnapshot(existingInquiry.customerContactSnapshot)
     : { phone: '', email: '' };
@@ -65,37 +141,156 @@ export function InquiryForm({
 
   const [draft, setDraft] = useState<InquiryDraft>({
     customerName: existingInquiry?.customerNameSnapshot ?? customerSession?.fullName ?? '',
-    contactInfo: parsedExistingContact.phone,
+    contactInfo: parsedExistingContact.phone || (showAddressControl ? customerSession?.phoneNumber || customerSession?.email : '') || '',
     email: parsedExistingContact.email || customerSession?.email || '',
     serviceId: resolvedInitialService,
-    message: existingInquiry?.message ?? '',
+    message: existingInquiry?.message ?? (initialIsMugOrder ? '' : initialMessage ?? ''),
+    quantity: existingInquiry?.quantity ?? initialQuantity,
+    imageDataUrl: initialImageDataUrl,
   });
   const [errors, setErrors] = useState<ValidationErrors<InquiryDraft>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewPayload, setReviewPayload] = useState<InquiryDraft | null>(null);
+  const [serviceFieldValues, setServiceFieldValues] = useState<Record<string, Record<string, string>>>(() => {
+    const initialService = services.find((service) => service.id === resolvedInitialService);
+    const existingAnswers = existingInquiry?.orderFieldAnswers?.[resolvedInitialService ?? ''];
+    return resolvedInitialService
+      ? { [resolvedInitialService]: existingAnswers
+          ? Object.fromEntries(existingAnswers.map((answer) => [answer.key, answer.value]))
+          : getInitialServiceOrderValues(initialService, initialMessage) }
+      : {};
+  });
+  const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
+  const [addressChooserOpen, setAddressChooserOpen] = useState(false);
+  const [addingAddress, setAddingAddress] = useState(false);
+  const [localMugPackaging, setLocalMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const mugPackaging = selectedMugPackaging ?? localMugPackaging;
+  const mugPricePerUnit = mugPackaging === 'with-box' ? 150 : 120;
+  const mugQuantity = Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1)));
+  const mugEstimatedTotal = mugPricePerUnit * mugQuantity;
+  const mugOrderCardClass = 'rounded-xl border border-[#e5e7eb] bg-white p-4 shadow-sm';
+  const [paymentMethod, setPaymentMethod] = useState<'cash'>('cash');
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<'delivery' | 'pickup'>(() =>
+    isAndiliAddress(customerAddresses[0]) ? 'delivery' : 'pickup',
+  );
+  const [uploadedDesign, setUploadedDesign] = useState<{ dataUrl: string; name: string } | null>(null);
+  const [activeInitialImageDataUrl, setActiveInitialImageDataUrl] = useState(initialImageDataUrl);
+  const [uploadError, setUploadError] = useState('');
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const documentUploadInputRef = useRef<HTMLInputElement>(null);
+  const [selectedAddressIndex, setSelectedAddressIndex] = useState<number | null>(
+    customerAddresses.length ? 0 : null,
+  );
+  const isMugOrder = showServiceOrderFields && draft.serviceId === 'mug-customization';
+  const isDocumentPrintingOrder = showServiceOrderFields && draft.serviceId === 'document-printing';
+
+  useEffect(() => {
+    if (addressChooserOpen) {
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setAddressChooserOpen(false);
+      };
+      window.addEventListener('keydown', closeOnEscape);
+      return () => window.removeEventListener('keydown', closeOnEscape);
+    }
+  }, [addressChooserOpen]);
+
+  useEffect(() => {
+    if (!reviewOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setReviewOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [reviewOpen]);
+
+  useEffect(() => {
+    if (selectedAddressIndex === null && customerAddresses.length > 0) {
+      setSelectedAddressIndex(0);
+    }
+  }, [customerAddresses.length, selectedAddressIndex]);
+
+  useEffect(() => {
+    if (!showAddressControl || !customerSession) return;
+    setDraft((current) => ({
+      ...current,
+      customerName: current.customerName || customerSession.fullName,
+      contactInfo: current.contactInfo || customerSession.phoneNumber || customerSession.email,
+      email: current.email || customerSession.email,
+    }));
+  }, [showAddressControl, customerSession?.fullName, customerSession?.phoneNumber, customerSession?.email]);
 
   useEffect(() => {
     if (existingInquiry) {
       const nextContact = splitContactSnapshot(existingInquiry.customerContactSnapshot);
+      const existingAnswers = existingInquiry.orderFieldAnswers?.[existingInquiry.serviceId];
+      setServiceFieldValues((current) => ({
+        ...current,
+        [existingInquiry.serviceId]: Object.fromEntries((existingAnswers ?? []).map((answer) => [answer.key, answer.value])),
+      }));
       setDraft({
         customerName: existingInquiry.customerNameSnapshot,
         contactInfo: nextContact.phone,
         email: nextContact.email,
         serviceId: existingInquiry.serviceId,
         message: existingInquiry.message,
+        quantity: existingInquiry.quantity ?? 1,
       });
       return;
     }
     if (isContact) {
       setDraft((prev) => ({ ...prev, serviceId: 'General Inquiry' }));
-    } else if (resolvedInitialService) {
-      setDraft((prev) => ({ ...prev, serviceId: resolvedInitialService }));
+      return;
     }
-  }, [existingInquiry, isContact, resolvedInitialService]);
+    setDraft((prev) => ({
+      ...prev,
+      ...(resolvedInitialService ? { serviceId: resolvedInitialService } : {}),
+      ...(initialMessage !== undefined && resolvedInitialService !== 'mug-customization' ? { message: initialMessage } : {}),
+      ...(initialQuantity !== undefined ? { quantity: initialQuantity } : {}),
+      ...(initialImageDataUrl !== undefined ? { imageDataUrl: initialImageDataUrl } : {}),
+    }));
+  }, [existingInquiry, isContact, resolvedInitialService, initialMessage, initialQuantity, initialImageDataUrl]);
 
   const selectedService = !isContact
     ? services.find((service) => service.id === draft.serviceId)
     : undefined;
+  const serviceOrderFields = showServiceOrderFields
+    ? getServiceOrderFields(selectedService)
+    : [];
+  const hasConfiguredArtworkField = serviceOrderFields.some((field) => field.kind === 'artwork');
+  const documentPrintDetailsField = isDocumentPrintingOrder
+    ? serviceOrderFields.find((field) => field.key === 'artworkDetails')
+    : undefined;
+  const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
+    ?? getInitialServiceOrderValues(selectedService, draft.serviceId === resolvedInitialService ? initialMessage : '');
+  const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
+  const selectedSavedAddress = selectedAddressIndex === null
+    ? undefined
+    : customerAddresses[selectedAddressIndex];
+  const isDeliveryAvailable = isAndiliAddress(selectedSavedAddress);
+  const effectiveFulfillmentMethod = !isDeliveryAvailable ? 'pickup' : fulfillmentMethod;
+  const deliveryDistanceKm = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
+    && Number.isFinite(selectedSavedAddress.latitude)
+    && Number.isFinite(selectedSavedAddress.longitude)
+    ? distanceInKilometers(SHOP_DELIVERY_ORIGIN, selectedSavedAddress)
+    : null;
+  const deliveryBilledKilometers = deliveryDistanceKm === null
+    ? null
+    : Math.max(1, Math.ceil(deliveryDistanceKm));
+  const mugDeliveryFee = Math.max(5, (deliveryBilledKilometers ?? 1) * 5);
+  const mugEstimatedTotalWithDelivery = mugEstimatedTotal
+    + (effectiveFulfillmentMethod === 'delivery' ? mugDeliveryFee : 0);
+  const selectedDeliveryPhone = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
+    ? selectedSavedAddress.phoneNumber || customerSession?.phoneNumber
+    : customerSession?.phoneNumber;
+
+  useEffect(() => {
+    if (!isDeliveryAvailable && fulfillmentMethod === 'delivery') {
+      setFulfillmentMethod('pickup');
+    }
+  }, [isDeliveryAvailable, fulfillmentMethod]);
 
   function handleChange<K extends keyof InquiryDraft>(field: K, value: InquiryDraft[K]) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -103,6 +298,55 @@ export function InquiryForm({
       if (!prev[field]) return prev;
       const next = { ...prev };
       delete next[field];
+      return next;
+    });
+    if (submitError) setSubmitError(null);
+  }
+
+  function handleServiceChange(serviceId: string) {
+    const nextService = services.find((service) => service.id === serviceId);
+    if (!nextService || serviceId === draft.serviceId) return;
+
+    const nextInitialImage = serviceId === resolvedInitialService ? initialImageDataUrl : undefined;
+    setServiceFieldValues((current) => current[serviceId]
+      ? current
+      : {
+          ...current,
+          [serviceId]: getInitialServiceOrderValues(
+            nextService,
+            serviceId === resolvedInitialService ? initialMessage : '',
+          ),
+        });
+    setServiceFieldErrors({});
+    setErrors({});
+    setDraft((current) => ({
+      ...current,
+      serviceId,
+      message: '',
+      imageDataUrl: nextInitialImage,
+    }));
+    setActiveInitialImageDataUrl(nextInitialImage);
+    setUploadedDesign(null);
+    setUploadError('');
+    setServiceFieldErrors({});
+    setSubmitError(null);
+    onServiceChange?.(serviceId);
+  }
+
+  function handleServiceFieldChange(key: string, value: string) {
+    setServiceFieldValues((current) => ({
+      ...current,
+      [draft.serviceId]: {
+        ...(current[draft.serviceId] ?? activeServiceFieldValues),
+        [key]: value,
+        ...(key === 'colorMode' && value !== 'Custom' ? { customColorDetails: '' } : {}),
+      },
+    }));
+    setServiceFieldErrors((current) => {
+      if (!current[key] && !(key === 'colorMode' && value !== 'Custom' && current.customColorDetails)) return current;
+      const next = { ...current };
+      delete next[key];
+      if (key === 'colorMode' && value !== 'Custom') delete next.customColorDetails;
       return next;
     });
     if (submitError) setSubmitError(null);
@@ -175,7 +419,7 @@ export function InquiryForm({
 
   function handleMessageBlur() {
     const trimmed = draft.message.trim();
-    if (trimmed && trimmed.length < 10) {
+    if ((!showServiceOrderFields || isContact) && !isMugOrder && trimmed && trimmed.length < 10) {
       setErrors((prev) => ({
         ...prev,
         message: 'Describe your printing request in at least 10 characters.',
@@ -183,45 +427,287 @@ export function InquiryForm({
     }
   }
 
+  function handleDesignUpload(file?: File, uploadKind: 'image' | 'file' = 'image') {
+    setUploadError('');
+    if (!file) return;
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const imageTypeByExtension: Record<string, string> = {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+      gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp',
+    };
+    const documentTypeByExtension: Record<string, string> = {
+      pdf: 'application/pdf', doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain',
+    };
+    const supportedImageTypes = new Set(Object.values(imageTypeByExtension));
+    const supportedDocumentTypes = new Set(Object.values(documentTypeByExtension));
+    const isSupportedUpload = uploadKind === 'image'
+      ? supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension])
+      : isDocumentPrintingOrder && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
+    if (!isSupportedUpload) {
+      setUploadError(uploadKind === 'image'
+        ? 'Choose a JPG, JPEG, PNG, WEBP, GIF, AVIF, or BMP image.'
+        : 'Choose a PDF, DOC, DOCX, or TXT document.');
+      if (uploadInputRef.current) uploadInputRef.current.value = '';
+      if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError(uploadKind === 'image' ? 'Image must be 5 MB or smaller.' : 'File must be 5 MB or smaller.');
+      if (uploadInputRef.current) uploadInputRef.current.value = '';
+      if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setUploadError(uploadKind === 'image'
+          ? 'Unable to preview this image. Please choose another file.'
+          : 'Unable to read this file. Please choose another one.');
+        return;
+      }
+      const detectedType = uploadKind === 'image'
+        ? (supportedImageTypes.has(file.type) ? file.type : imageTypeByExtension[extension])
+        : (supportedDocumentTypes.has(file.type) ? file.type : documentTypeByExtension[extension]);
+      const dataSeparatorIndex = reader.result.indexOf(',');
+      if (dataSeparatorIndex < 0) {
+        setUploadError(uploadKind === 'image'
+          ? 'Unable to preview this image. Please choose another file.'
+          : 'Unable to read this file. Please choose another one.');
+        return;
+      }
+      const dataUrl = `data:${detectedType};base64,${reader.result.slice(dataSeparatorIndex + 1)}`;
+      setUploadedDesign({ dataUrl, name: file.name });
+      setDraft((current) => ({ ...current, imageDataUrl: dataUrl }));
+      const artworkFields = serviceOrderFields.filter((field) => field.kind === 'artwork');
+      if (artworkFields.length) {
+        setServiceFieldValues((current) => ({
+          ...current,
+          [draft.serviceId]: {
+            ...(current[draft.serviceId] ?? activeServiceFieldValues),
+            ...Object.fromEntries(artworkFields.map((field) => [field.key, file.name])),
+          },
+        }));
+      }
+      setServiceFieldErrors((current) => {
+        const next = { ...current };
+        serviceOrderFields.filter((field) => field.requiredWithoutArtwork || field.kind === 'artwork').forEach((field) => delete next[field.key]);
+        return next;
+      });
+      if (submitError) setSubmitError(null);
+    };
+    reader.onerror = () => setUploadError(uploadKind === 'image'
+      ? 'Unable to preview this image. Please choose another file.'
+      : 'Unable to read this file. Please choose another one.');
+    reader.readAsDataURL(file);
+    if (uploadInputRef.current) uploadInputRef.current.value = '';
+    if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+  }
+
+  function removeUploadedDesign() {
+    setUploadedDesign(null);
+    setUploadError('');
+    setDraft((current) => ({ ...current, imageDataUrl: activeInitialImageDataUrl }));
+    setServiceFieldValues((current) => ({
+      ...current,
+      [draft.serviceId]: {
+        ...(current[draft.serviceId] ?? activeServiceFieldValues),
+        ...Object.fromEntries(serviceOrderFields.filter((field) => field.kind === 'artwork').map((field) => [field.key, ''])),
+      },
+    }));
+  }
+
+  function handleMugPackagingChange(packaging: 'no-box' | 'with-box') {
+    setLocalMugPackaging(packaging);
+    onMugPackagingChange?.(packaging);
+  }
+
+  function handleSaveDeliveryAddress(address: CustomerAddress) {
+    if (!customerSession) return;
+    const addresses = customerSession.addresses ?? [];
+    if (addresses.length >= 5) return;
+    updateProfile({ addresses: [...addresses, address] });
+    setSelectedAddressIndex(addresses.length);
+    setAddingAddress(false);
+    setAddressChooserOpen(false);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const orderFieldAnswers = serviceOrderFields.map((field) => ({
+      key: field.key,
+      label: field.label,
+      value: activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
+    }));
+    if (isMugOrder) {
+      orderFieldAnswers.push({
+        key: 'mugPackaging',
+        label: 'Mug packaging',
+        value: mugPackaging === 'with-box' ? 'With Box' : 'No Box',
+      });
+    }
+    const serviceDetails = serviceOrderFields
+      .map((field) => {
+        const value = activeServiceFieldValues[field.key]?.trim();
+        return value ? `${t(field.label)}: ${value}` : '';
+      })
+      .filter(Boolean);
+    const serviceDetailsText = serviceDetails.length
+      ? `${selectedService?.serviceName ?? t('Service')} details:\n${serviceDetails.map((detail) => `• ${detail}`).join('\n')}`
+      : '';
+    const selectedAddress = selectedAddressIndex === null ? null : customerAddresses[selectedAddressIndex] ?? null;
+    const addressText = showAddressControl && effectiveFulfillmentMethod === 'delivery' && selectedAddress
+      ? typeof selectedAddress === 'string'
+        ? selectedAddress
+        : `${selectedAddress.label}: ${selectedAddress.address}${selectedAddress.phoneNumber ? `\n${t('Phone number')}: ${selectedAddress.phoneNumber}` : ''}`
+      : '';
+    const orderDetails = isMugOrder
+      ? [
+          'Product: Quaff Mug - Customize',
+          'Mug specifications: 8 cm diameter · 9.5 cm tall; 20 × 8 cm curved wrap print area',
+          `Mug packaging: ${mugPackaging === 'no-box' ? 'No Box (₱120 per mug)' : 'With Box (₱150 per mug)'}`,
+          `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
+          `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
+          `Estimated product total: ₱${mugEstimatedTotal}`,
+          ...(effectiveFulfillmentMethod === 'delivery'
+            ? [
+                `Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`,
+                `Estimated total including delivery: ₱${mugEstimatedTotalWithDelivery}`,
+              ]
+            : []),
+        ].join('\n')
+      : showServiceOrderFields ? [
+          serviceDetailsText,
+          ...(isDocumentPrintingOrder && uploadedDesign && /^(data:application\/|data:text\/plain;)/i.test(uploadedDesign.dataUrl)
+            ? [`${t('Attached print file:')} ${uploadedDesign.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)}`]
+            : []),
+          `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
+          `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
+          ...(effectiveFulfillmentMethod === 'delivery'
+            ? [`Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`]
+            : []),
+        ].filter(Boolean).join('\n') : '';
     const payload: InquiryDraft = {
       ...draft,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
+      quantity: Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
+      imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
+      orderFieldAnswers,
+      message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
+        .filter(Boolean)
+        .join('\n\n'),
     };
+
+    if (payload.message.length > 2000) {
+      setSubmitError('Shorten your request so it fits with the selected address.');
+      return;
+    }
+
+    if (showServiceOrderFields) {
+      const hasAttachedArtwork = Boolean(uploadedDesign?.dataUrl || draft.imageDataUrl);
+      const nextFieldErrors: Record<string, string> = {};
+      serviceOrderFields.forEach((field) => {
+        const isConditionalColorDetails = field.key === 'customColorDetails';
+        if (isConditionalColorDetails && activeServiceFieldValues.colorMode !== 'Custom') return;
+        const value = activeServiceFieldValues[field.key]?.trim() ?? '';
+        const isRequired = field.required || (isConditionalColorDetails && activeServiceFieldValues.colorMode === 'Custom');
+        if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasAttachedArtwork : field.kind === 'checkbox' ? value !== 'true' : !value)) {
+          nextFieldErrors[field.key] = 'This field is required.';
+        } else if (value && field.kind === 'number' && !Number.isFinite(Number(value))) {
+          nextFieldErrors[field.key] = 'Enter a valid number.';
+        } else if (isConditionalColorDetails && value && (!/^\d+$/.test(value) || Number(value) < 1)) {
+          nextFieldErrors[field.key] = 'Enter a whole number of color pages.';
+        } else if (value && field.kind === 'select' && !field.options?.includes(value)) {
+          nextFieldErrors[field.key] = 'Choose one of the listed options.';
+        } else if (field.key === 'calendarYear' && value && !/^\d{4}$/.test(value)) {
+          nextFieldErrors[field.key] = 'Enter the calendar year using four digits.';
+        } else if (value && field.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+          nextFieldErrors[field.key] = 'Enter a valid date.';
+        } else if (field.key === 'preferredDate' && value && value < getLocalDateInputValue()) {
+          nextFieldErrors[field.key] = 'Choose today or a future date.';
+        }
+      });
+      setServiceFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length > 0) return;
+    }
 
     const validation = validateInquiryDraft(payload, {
       requireService: !isContact,
       requireEmail: isContact,
-      requirePhPhone: true,
+      requirePhPhone: !hideContactFields,
     });
+    if (hideContactFields && (validation.customerName || validation.contactInfo || validation.email)) {
+      setSubmitError('Please complete your customer account details before submitting your request.');
+      return;
+    }
     if (hasValidationErrors(validation)) {
       setErrors(validation);
       return;
     }
 
+    if (submitText && !isContact && !existingInquiry) {
+      setReviewPayload(payload);
+      setSubmitError(null);
+      setReviewOpen(true);
+      return;
+    }
+
+    void saveInquiry(payload);
+  }
+
+  async function saveInquiry(payload: InquiryDraft) {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSubmitError(null);
     try {
       const saved = existingInquiry
         ? updateInquiry(existingInquiry.id, payload)
-        : createInquiry(payload);
-      if (!existingInquiry) {
-        setSubmittedInquiry(saved);
-      }
+        : await createInquiry(payload);
+      if (!existingInquiry) setSubmittedInquiry(saved);
+      setReviewOpen(false);
       onSubmitted?.(saved);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unable to save inquiry.');
+    } finally {
+      setIsSaving(false);
     }
   }
 
+  function handleConfirmRequest() {
+    if (!reviewPayload) return;
+    void saveInquiry(reviewPayload);
+  }
+
   function handleReset() {
+    const resetServiceId = draft.serviceId || resolvedInitialService;
+    const resetToInitialService = resetServiceId === resolvedInitialService;
     setSubmittedInquiry(null);
     setDraft({
-      customerName: '',
-      contactInfo: '',
-      email: '',
-      serviceId: resolvedInitialService,
-      message: '',
+      customerName: customerSession?.fullName ?? '',
+      contactInfo: showAddressControl ? customerSession?.phoneNumber || customerSession?.email || '' : '',
+      email: customerSession?.email ?? '',
+      serviceId: resetServiceId,
+      message: isMugOrder ? '' : resetToInitialService ? initialMessage ?? '' : '',
+      quantity: initialQuantity,
+      imageDataUrl: resetToInitialService ? initialImageDataUrl : undefined,
     });
+    setActiveInitialImageDataUrl(resetToInitialService ? initialImageDataUrl : undefined);
+    setServiceFieldValues((current) => ({
+      ...current,
+      [resetServiceId]: getInitialServiceOrderValues(
+        selectedService,
+        resetToInitialService ? initialMessage : '',
+      ),
+    }));
+    setServiceFieldErrors({});
+    setLocalMugPackaging('no-box');
+    onMugPackagingChange?.('no-box');
+    setPaymentMethod('cash');
+    setFulfillmentMethod('delivery');
+    setUploadedDesign(null);
+    setUploadError('');
     setErrors({});
     setSubmitError(null);
   }
@@ -243,7 +729,7 @@ export function InquiryForm({
             </span>
             <div>
               <h2 className="heading-style-h6">
-                {isContact ? 'Message Sent' : 'Inquiry Submitted'}
+                {t(successTitle ?? (isContact ? 'Message Sent' : 'Inquiry Submitted'))}
               </h2>
               <p className="font-mono-code text-xs text-[var(--ink-muted)]">
                 {submittedInquiry.referenceCode}
@@ -255,21 +741,28 @@ export function InquiryForm({
 
         <dl className="mt-4 space-y-2 border-t border-[var(--line)] pt-3 text-sm">
           <div className="flex justify-between gap-3">
-            <dt className="text-[var(--ink-muted)]">Client</dt>
+            <dt className="text-[var(--ink-muted)]">{t('Customer')}</dt>
             <dd className="font-medium text-black">{submittedInquiry.customerNameSnapshot}</dd>
           </div>
           {service && (
             <div className="flex justify-between gap-3">
-              <dt className="text-[var(--ink-muted)]">Service</dt>
-              <dd className="font-medium text-black">{service.serviceName}</dd>
+              <dt className="text-[var(--ink-muted)]">{t('Service')}</dt>
+              <dd className="font-medium text-black">{t(service.serviceName)}</dd>
             </div>
           )}
         </dl>
 
         <div className="mt-5">
-          <button type="button" onClick={handleReset} className="btn-lime-clean w-full">
-            {isContact ? 'Send Another Message' : 'New Inquiry'}
-          </button>
+          <div className="space-y-2">
+            {successLinkTo && successLinkLabel && (
+              <Link to={successLinkTo} className="btn-lime-clean flex w-full items-center justify-center">
+                {t(successLinkLabel)}
+              </Link>
+            )}
+            <button type="button" onClick={handleReset} className="btn-lime-clean w-full">
+              {t(successTitle ? 'Start another request' : isContact ? 'Send Another Message' : 'New Inquiry')}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -295,9 +788,26 @@ export function InquiryForm({
           role="alert"
           className="mb-4 rounded-[10px] border border-[#C8004B] bg-[#FFF5F8] px-4 py-2.5 text-sm font-medium text-[#A3003D]"
         >
-          {submitError}
+                {t(submitError)}
         </div>
       )}
+
+      <input
+        ref={uploadInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp"
+        className="sr-only"
+        aria-label={t('Upload Photo / Design')}
+        onChange={(event) => handleDesignUpload(event.target.files?.[0])}
+      />
+      <input
+        ref={documentUploadInputRef}
+        type="file"
+        accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+        className="sr-only"
+        aria-label={t('Upload a document file')}
+        onChange={(event) => handleDesignUpload(event.target.files?.[0], 'file')}
+      />
 
       <div className="space-y-5">
         {onCancelEdit && (
@@ -307,13 +817,13 @@ export function InquiryForm({
             className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-black cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to chat
+            {t('Back to chat')}
           </button>
         )}
 
-        <div className="flex flex-col gap-2">
+        {!hideContactFields && <div className="flex flex-col gap-2">
           <label htmlFor={`inquiry-name-${mode}`} className="text-sm font-medium text-[#222222]">
-            Full name
+            {t('Full name')}
           </label>
           <input
             id={`inquiry-name-${mode}`}
@@ -324,17 +834,17 @@ export function InquiryForm({
             value={draft.customerName}
             onChange={(e) => handleChange('customerName', e.target.value)}
             aria-invalid={Boolean(errors.customerName)}
-            placeholder="Your name"
+            placeholder={t('Your name')}
             className={inputClass(Boolean(errors.customerName))}
           />
           {errors.customerName && (
-            <p className="text-xs font-medium text-[#A3003D]">{errors.customerName}</p>
+            <p className="text-xs font-medium text-[#A3003D]">{t(errors.customerName)}</p>
           )}
-        </div>
+        </div>}
 
-        <div className="flex flex-col gap-2">
+        {!hideContactFields && <div className="flex flex-col gap-2">
           <label htmlFor={`inquiry-phone-${mode}`} className="text-sm font-medium text-[#222222]">
-            Phone number
+            {t('Phone number')}
           </label>
           <div
             data-invalid={errors.contactInfo ? 'true' : 'false'}
@@ -357,18 +867,18 @@ export function InquiryForm({
               onChange={(e) => handlePhoneChange(e.target.value)}
               onBlur={handlePhoneBlur}
               aria-invalid={Boolean(errors.contactInfo)}
-              placeholder="Your phone number"
+              placeholder={t('Your phone number')}
               className="h-full min-w-0 flex-1 border-0 bg-transparent px-3.5 text-sm text-black placeholder:text-[#9CA3AF] tabular-nums focus:outline-none"
             />
           </div>
           {errors.contactInfo && (
-            <p className="text-xs font-medium text-[#A3003D]">{errors.contactInfo}</p>
+            <p className="text-xs font-medium text-[#A3003D]">{t(errors.contactInfo)}</p>
           )}
-        </div>
+        </div>}
 
-        <div className="flex flex-col gap-2">
+        {!hideContactFields && <div className="flex flex-col gap-2">
           <label htmlFor={`inquiry-email-${mode}`} className="text-sm font-medium text-[#222222]">
-            Email Address
+            {t('Email Address')}
           </label>
           <input
             id={`inquiry-email-${mode}`}
@@ -380,40 +890,35 @@ export function InquiryForm({
             onChange={(e) => handleEmailChange(e.target.value)}
             onBlur={handleEmailBlur}
             aria-invalid={Boolean(errors.email)}
-            placeholder="Your email"
+            placeholder={t('Your email')}
             className={inputClass(Boolean(errors.email))}
           />
           {errors.email && (
-            <p className="text-xs font-medium text-[#A3003D]">{errors.email}</p>
+            <p className="text-xs font-medium text-[#A3003D]">{t(errors.email)}</p>
           )}
-        </div>
+        </div>}
 
-        {!isContact && (
+        {!isContact && !hideServiceSelect && (
           <div className="flex flex-col gap-2">
-            <label
-              htmlFor={`inquiry-service-${mode}`}
-              className="text-sm font-medium text-[#222222]"
-            >
-              Service of Interest
+            <label htmlFor={`inquiry-service-${mode}`} className="text-sm font-medium text-[#222222]">
+              {t('Service of Interest')}
             </label>
             <select
               id={`inquiry-service-${mode}`}
               name="serviceId"
               value={draft.serviceId}
-              onChange={(e) => handleChange('serviceId', e.target.value)}
+              onChange={(event) => handleServiceChange(event.target.value)}
               aria-invalid={Boolean(errors.serviceId)}
               className={inputClass(Boolean(errors.serviceId))}
             >
-              <option value="">Select a service...</option>
+              <option value="">{t('Select a service...')}</option>
               {services.map((service) => (
                 <option key={service.id} value={service.id}>
-                  {service.serviceName} ({service.pricePhp})
+                  {t(service.serviceName)} ({service.pricePhp})
                 </option>
               ))}
             </select>
-            {errors.serviceId && (
-              <p className="text-xs font-medium text-[#A3003D]">{errors.serviceId}</p>
-            )}
+            {errors.serviceId && <p className="text-xs font-medium text-[#A3003D]">{t(errors.serviceId)}</p>}
             {selectedService && !errors.serviceId && (
               <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                 {selectedService.pricePhp} · {selectedService.reservationFeePhp}
@@ -422,12 +927,374 @@ export function InquiryForm({
           </div>
         )}
 
-        <div className="flex flex-col gap-2">
+        {isMugOrder && (
+          <section className="space-y-4" aria-label={t('Mug order options')}>
+            <header>
+              <h3 className="text-base font-semibold text-[#222222]">{t('Customize your mug')}</h3>
+              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Choose packaging, add a design, and include any optional instructions.')}</p>
+            </header>
+            <fieldset className={`${mugOrderCardClass} space-y-3`}>
+              <legend className="text-sm font-semibold text-[#222222]">{t('Mug Packaging')}</legend>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {([
+                  { value: 'no-box', title: 'No Box', price: '₱120 per mug', image: '/products/mug-no-box.png' },
+                  { value: 'with-box', title: 'With Box', price: '₱150 per mug', image: '/products/mug-with-box.jpg' },
+                ] as const).map((option) => (
+                  <label key={option.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${mugPackaging === option.value ? 'border-[#0799bf] bg-[#eaf8fd]' : 'border-[#dedede] bg-white hover:border-[#9dcfe0]'}`}>
+                    <img src={option.image} alt="" aria-hidden="true" className="h-14 w-14 shrink-0 rounded-lg border border-[#e7e7e7] bg-white object-contain" />
+                    <input type="radio" name="mugPackaging" value={option.value} checked={mugPackaging === option.value} onChange={() => handleMugPackagingChange(option.value)} className="h-4 w-4 shrink-0 accent-[#0799bf]" />
+                    <span className="min-w-0"><span className="block text-sm font-semibold text-[#333333]">{t(option.title)}</span><span className="mt-1 block text-xs text-[#6b7280]">{option.price}</span></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="space-y-4">
+              {!hasConfiguredArtworkField && <div className={`${mugOrderCardClass} space-y-3`}>
+                <div>
+                  <p className="text-sm font-semibold text-[#222222]">{t('Upload Photo / Design')}</p>
+                  <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t('JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB')}</p>
+                </div>
+                {uploadedDesign ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
+                    <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-24 w-24 rounded-md border border-[#eeeeee] object-contain" />
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p><p className="mt-1 text-xs text-[#6b7280]">{t('Image attached to your request.')}</p></div>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Replace')}</button>
+                      <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Remove')}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>
+                )}
+                {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+              </div>}
+
+              <div className={`${mugOrderCardClass} flex flex-col gap-3`}>
+                <label htmlFor={`inquiry-message-${mode}`} className="block text-sm font-semibold text-[#222222]">
+                  {t(messageLabel ?? 'Instruction (Optional)')}
+                </label>
+                <textarea
+                  id={`inquiry-message-${mode}`}
+                  name="message"
+                  rows={4}
+                  maxLength={2000}
+                  value={draft.message}
+                  onChange={(event) => handleChange('message', event.target.value)}
+                  onBlur={handleMessageBlur}
+                  aria-invalid={Boolean(errors.message)}
+                  placeholder={t('Add a name, message, or design instructions (optional).')}
+                  className={`min-h-32 w-full flex-1 rounded-xl border bg-white px-4 py-3 text-sm leading-6 text-[#333333] placeholder:text-[#9ca3af] transition-colors focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${errors.message ? 'border-[#C8004B]' : 'border-[#dedede]'}`}
+                />
+                {errors.message && <p className="text-xs font-medium text-[#A3003D]">{t(errors.message)}</p>}
+              </div>
+
+              <div className={`${mugOrderCardClass} space-y-3`}>
+                <label htmlFor={`inquiry-quantity-${mode}`} className="block text-sm font-semibold text-[#222222]">
+                  {t('Quantity')}
+                </label>
+                <div className="inline-flex h-11 w-fit overflow-hidden rounded-lg border border-[#dedede] bg-white">
+                  <button
+                    type="button"
+                    aria-label={t('Decrease quantity')}
+                    disabled={(draft.quantity ?? 1) <= 1}
+                    onClick={() => handleChange('quantity', Math.max(1, (draft.quantity ?? 1) - 1))}
+                    className="inline-flex w-11 items-center justify-center text-[#777777] transition-colors hover:bg-[#f7f7f7] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus size={14} aria-hidden="true" />
+                  </button>
+                  <input
+                    id={`inquiry-quantity-${mode}`}
+                    name="quantity"
+                    type="number"
+                    min={1}
+                    max={999}
+                    step={1}
+                    value={draft.quantity ?? 1}
+                    onChange={(event) => handleChange('quantity', Math.max(1, Math.min(999, Math.round(Number(event.target.value) || 1))))}
+                    className="quantity-input h-full w-14 border-x border-[#dedede] bg-transparent text-center text-sm font-medium text-[#333333] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0799bf]"
+                  />
+                  <button
+                    type="button"
+                    aria-label={t('Increase quantity')}
+                    disabled={(draft.quantity ?? 1) >= 999}
+                    onClick={() => handleChange('quantity', Math.min(999, (draft.quantity ?? 1) + 1))}
+                    className="inline-flex w-11 items-center justify-center text-[#777777] transition-colors hover:bg-[#f7f7f7] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className={`${mugOrderCardClass} space-y-2`}>
+              <label htmlFor={`mug-payment-${mode}`} className="block text-sm font-semibold text-[#222222]">{t('Payment method')}</label>
+              <select
+                id={`mug-payment-${mode}`}
+                name="mugPayment"
+                value={paymentMethod}
+                onChange={(event) => setPaymentMethod(event.target.value as 'cash')}
+                className="h-11 w-full rounded-lg border border-[#dedede] bg-white px-3 text-sm text-[#333333] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20"
+              >
+                <option value="cash">{t('Cash')}</option>
+              </select>
+            </div>
+
+            <div className={`${mugOrderCardClass} space-y-2`}>
+              <label htmlFor={`mug-fulfillment-${mode}`} className="block text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
+              <select
+                id={`mug-fulfillment-${mode}`}
+                name="fulfillmentMethod"
+                value={effectiveFulfillmentMethod}
+                onChange={(event) => setFulfillmentMethod(event.target.value as 'delivery' | 'pickup')}
+                className="h-11 w-full rounded-lg border border-[#dedede] bg-white px-3 text-sm text-[#333333] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20"
+              >
+                {isDeliveryAvailable && <option value="delivery">{t('Delivery')}</option>}
+                <option value="pickup">{t('Pick-up')}</option>
+              </select>
+              {!isDeliveryAvailable && (
+                <p className="text-xs font-medium leading-5 text-[#b42318]">
+                  {selectedSavedAddress
+                    ? t('Delivery is available only in Andili, Mawab. This address can only use pick-up.')
+                    : t('Choose a saved address in Andili, Mawab to enable delivery.')}
+                </p>
+              )}
+            </div>
+
+          </section>
+        )}
+
+        {showServiceOrderFields && selectedService && serviceOrderFields.length > 0 && (
+          <section className={`${mugOrderCardClass} space-y-4`} aria-labelledby={`service-order-fields-title-${mode}`}>
+            <header>
+              <h3 id={`service-order-fields-title-${mode}`} className="text-base font-semibold text-[#222222]">{t('Service options')}</h3>
+              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(selectedService.inquiryGuidance)}</p>
+            </header>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {serviceOrderFields.filter((field) =>
+                !(isDocumentPrintingOrder && field.key === 'artworkDetails')
+                && !(isDocumentPrintingOrder && field.key === 'customColorDetails' && activeServiceFieldValues.colorMode !== 'Custom'),
+              ).map((field) => {
+                const fieldId = `service-order-${mode}-${field.key}`;
+                const fieldValue = activeServiceFieldValues[field.key] ?? '';
+                const fieldError = serviceFieldErrors[field.key];
+                const fieldRequired = field.required || (field.key === 'customColorDetails' && activeServiceFieldValues.colorMode === 'Custom');
+                return (
+                  <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
+                    <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
+                      {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                    </label>
+                    {field.kind === 'artwork' ? (
+                      <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#9CCBD9] bg-white p-3 sm:flex-row sm:items-center">
+                        {uploadedDesign?.dataUrl ? <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-16 w-16 shrink-0 rounded-lg border border-[#e5e7eb] object-contain" /> : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-[#333333]">{(uploadedDesign?.name ?? fieldValue) || t('No artwork selected')}</p>
+                          {field.helperText && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button id={fieldId} type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3.5 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{uploadedDesign ? t('Replace') : t('Choose an image')}</button>
+                          {uploadedDesign && <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3.5 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
+                        </div>
+                      </div>
+                    ) : field.kind === 'checkbox' ? (
+                      <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
+                        <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} className="h-4 w-4 accent-[#0799bf]" />
+                        <span>{t(field.placeholder || 'Yes')}</span>
+                      </label>
+                    ) : field.kind === 'select' ? (
+                      <>
+                        <select
+                          id={fieldId}
+                          name={field.key}
+                          value={fieldValue}
+                          onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
+                          aria-invalid={Boolean(fieldError)}
+                          className={inputClass(Boolean(fieldError))}
+                        >
+                          <option value="">{t('Select an option')}</option>
+                          {field.options?.map((option) => {
+                            const optionLabel = isDocumentPrintingOrder && field.key === 'colorMode'
+                              ? option === 'Black & white' ? 'Black & white — ₱5 per page'
+                                : option === 'Full color' ? 'Full color — ₱10 per page'
+                                  : option
+                              : option;
+                            return <option key={option} value={option}>{t(optionLabel)}</option>;
+                          })}
+                        </select>
+                        {isDocumentPrintingOrder && field.key === 'colorMode' && (
+                          <p className="text-xs leading-5 text-[#6b7280]">
+                            {t(fieldValue === 'Full color'
+                              ? 'Full color printing is ₱10 per page.'
+                              : fieldValue === 'Custom'
+                              ? 'Custom color pages are ₱10 each; black & white pages are ₱5 each.'
+                                : 'Black & white printing is ₱5 per page.')}
+                          </p>
+                        )}
+                      </>
+                    ) : field.kind === 'textarea' ? (
+                      <textarea
+                        id={fieldId}
+                        name={field.key}
+                        rows={3}
+                        maxLength={500}
+                        value={fieldValue}
+                        onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
+                        aria-invalid={Boolean(fieldError)}
+                        placeholder={field.placeholder ? t(field.placeholder) : undefined}
+                        className={`min-h-24 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}
+                      />
+                    ) : (
+                        <input
+                        id={fieldId}
+                        name={field.key}
+                          type={field.key === 'customColorDetails' ? 'text' : field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'}
+                          inputMode={field.key === 'customColorDetails' ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
+                          pattern={field.key === 'customColorDetails' ? '[0-9]*' : undefined}
+                          maxLength={field.key === 'customColorDetails' ? 5 : field.kind === 'date' || field.kind === 'number' ? undefined : 160}
+                          min={field.key === 'preferredDate' ? getLocalDateInputValue() : undefined}
+                          step={field.kind === 'number' && field.key !== 'customColorDetails' ? 'any' : undefined}
+                        value={fieldValue}
+                          onChange={(event) => handleServiceFieldChange(field.key, field.key === 'customColorDetails' ? event.target.value.replace(/\D/g, '').slice(0, 5) : event.target.value)}
+                        aria-invalid={Boolean(fieldError)}
+                        placeholder={field.placeholder ? t(field.placeholder) : undefined}
+                        className={inputClass(Boolean(fieldError))}
+                      />
+                    )}
+                    {field.kind === 'artwork' && uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+                    {field.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
+                    {fieldError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {showServiceOrderFields && !isMugOrder && !hasConfiguredArtworkField && (
+          <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
+            <header>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design')}</h3>
+              <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(isDocumentPrintingOrder ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB' : 'JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB')}</p>
+            </header>
+            {isDocumentPrintingOrder ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
+                {uploadedDesign?.dataUrl.startsWith('data:image/') ? (
+                  <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                ) : uploadedDesign ? (
+                  <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[#e5e7eb] bg-[#f8fafc] text-[#087fa1]">
+                    <FileText size={28} aria-hidden="true" />
+                  </div>
+                ) : draft.imageDataUrl ? (
+                  <img src={draft.imageDataUrl} alt={t('Product preview attached to request')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign?.name ?? (draft.imageDataUrl ? t('Product preview attached to request') : t('No file or image selected'))}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t('Attach a print-ready file or an image.')}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
+                  <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose a file')}</button>
+                  {uploadedDesign && <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
+                </div>
+              </div>
+            ) : uploadedDesign ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
+                <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{t('Image attached to your request.')}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Replace')}</button>
+                  <button type="button" onClick={removeUploadedDesign} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>
+                </div>
+              </div>
+            ) : draft.imageDataUrl ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
+                <img src={draft.imageDataUrl} alt={t('Product preview attached to request')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-[#333333]">{t('Product preview attached to request')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{t('You can attach your original artwork too.')}</p>
+                </div>
+                <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                <Upload size={16} aria-hidden="true" />{t('Choose an image')}
+              </button>
+            )}
+            {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+            {documentPrintDetailsField && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
+                  {t(documentPrintDetailsField.label)}{documentPrintDetailsField.required && <span className="ml-1 text-[#087fa1]">*</span>}
+                </label>
+                <textarea
+                  id={`service-order-${mode}-${documentPrintDetailsField.key}`}
+                  name={documentPrintDetailsField.key}
+                  rows={3}
+                  maxLength={500}
+                  value={activeServiceFieldValues[documentPrintDetailsField.key] ?? ''}
+                  onChange={(event) => handleServiceFieldChange(documentPrintDetailsField.key, event.target.value)}
+                  aria-invalid={Boolean(serviceFieldErrors[documentPrintDetailsField.key])}
+                  placeholder={documentPrintDetailsField.placeholder ? t(documentPrintDetailsField.placeholder) : undefined}
+                  className={`min-h-24 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${serviceFieldErrors[documentPrintDetailsField.key] ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}
+                />
+                {documentPrintDetailsField.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(documentPrintDetailsField.helperText)}</p>}
+                {serviceFieldErrors[documentPrintDetailsField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[documentPrintDetailsField.key] ?? '')}</p>}
+              </div>
+            )}
+          </section>
+        )}
+
+        {showQuantity && !isMugOrder && (
+          <div className={`flex flex-col gap-3 ${showServiceOrderFields ? mugOrderCardClass : ''}`}>
+            <label htmlFor={`inquiry-quantity-${mode}`} className="text-sm font-medium text-[#222222]">
+              {t('Quantity')}
+            </label>
+            <div className="inline-flex h-11 w-fit overflow-hidden rounded-[4px] border border-[#dedede] bg-white">
+              <button
+                type="button"
+                aria-label={t('Decrease quantity')}
+                disabled={(draft.quantity ?? 1) <= 1}
+                onClick={() => handleChange('quantity', Math.max(1, (draft.quantity ?? 1) - 1))}
+                className="inline-flex w-11 items-center justify-center text-[#777777] transition-colors hover:bg-[#f7f7f7] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Minus size={15} aria-hidden="true" />
+              </button>
+              <input
+                id={`inquiry-quantity-${mode}`}
+                name="quantity"
+                type="number"
+                min={1}
+                max={999}
+                step={1}
+                value={draft.quantity ?? 1}
+                onChange={(event) =>
+                  handleChange('quantity', Math.max(1, Math.min(999, Math.round(Number(event.target.value) || 1))))
+                }
+                className="quantity-input h-full w-16 border-x border-[#dedede] text-center text-sm text-[#333333] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#159ac0]"
+              />
+              <button
+                type="button"
+                aria-label={t('Increase quantity')}
+                disabled={(draft.quantity ?? 1) >= 999}
+                onClick={() => handleChange('quantity', Math.min(999, (draft.quantity ?? 1) + 1))}
+                className="inline-flex w-11 items-center justify-center text-[#777777] transition-colors hover:bg-[#f7f7f7] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--ink-muted)]">{t('You can confirm the final quantity with the shop.')}</p>
+          </div>
+        )}
+
+        {!isMugOrder && !showServiceOrderFields && <div className="flex flex-col gap-2">
           <label
             htmlFor={`inquiry-message-${mode}`}
             className="text-sm font-medium text-[#222222]"
           >
-            Leave Us a Message
+            {t(messageLabel ?? 'Leave Us a Message')}
           </label>
           <textarea
             id={`inquiry-message-${mode}`}
@@ -438,22 +1305,448 @@ export function InquiryForm({
             onChange={(e) => handleChange('message', e.target.value)}
             onBlur={handleMessageBlur}
             aria-invalid={Boolean(errors.message)}
-            placeholder="Write Your Message here..."
+            placeholder={t('Write Your Message here...')}
             className={`h-[7.5rem] w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] ${
               errors.message ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
             }`}
           />
           {errors.message && (
-            <p className="text-xs font-medium text-[#A3003D]">{errors.message}</p>
+            <p className="text-xs font-medium text-[#A3003D]">{t(errors.message)}</p>
           )}
-        </div>
+        </div>}
 
-        <div className="pt-1">
-          <button type="submit" className="btn-lime-clean w-full">
-            {existingInquiry ? 'Save changes' : isContact ? 'Send message' : 'Send inquiry'}
+        {showServiceOrderFields && !isMugOrder && (
+          <>
+            <section className={`${mugOrderCardClass} space-y-4`} aria-label={t('Order fulfillment')}>
+              <header>
+                <h3 className="text-base font-semibold text-[#222222]">{t('Order fulfillment')}</h3>
+                <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Choose how you would like to pay and receive your order.')}</p>
+              </header>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-2">
+                  <label htmlFor={`service-payment-${mode}`} className="text-sm font-semibold text-[#222222]">{t('Payment method')}</label>
+                  <select
+                    id={`service-payment-${mode}`}
+                    name="paymentMethod"
+                    value={paymentMethod}
+                    onChange={(event) => setPaymentMethod(event.target.value as 'cash')}
+                    className={inputClass(false)}
+                  >
+                    <option value="cash">{t('Cash')}</option>
+                  </select>
+                  <p className="text-xs leading-5 text-[#6b7280]">{t('No payment is due when you send this request.')}</p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <label htmlFor={`service-fulfillment-${mode}`} className="text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
+                  <select
+                    id={`service-fulfillment-${mode}`}
+                    name="fulfillmentMethod"
+                    value={effectiveFulfillmentMethod}
+                    onChange={(event) => setFulfillmentMethod(event.target.value as 'delivery' | 'pickup')}
+                    className={inputClass(false)}
+                  >
+                    {isDeliveryAvailable && <option value="delivery">{t('Delivery')}</option>}
+                    <option value="pickup">{t('Pick-up')}</option>
+                  </select>
+                  {!isDeliveryAvailable && (
+                    <p className="text-xs font-medium leading-5 text-[#b42318]">
+                      {selectedSavedAddress
+                        ? t('Delivery is available only in Andili, Mawab. This address can only use pick-up.')
+                        : t('Choose a saved address in Andili, Mawab to enable delivery.')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+            {effectiveFulfillmentMethod === 'delivery' && (
+              <div className={`${mugOrderCardClass} flex items-center justify-between gap-4`}>
+                <div>
+                  <p className="text-sm font-semibold text-[#222222]">{t('Estimated delivery fee')}</p>
+                  <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t('₱5 per kilometer · minimum ₱5')}{deliveryBilledKilometers !== null ? ` · ${deliveryDistanceKm?.toFixed(1)} km (${deliveryBilledKilometers} km billed)` : ''}</p>
+                </div>
+                <span className="shrink-0 text-base font-semibold tabular-nums text-[#087fa1]">₱{mugDeliveryFee.toLocaleString('en-PH')}</span>
+              </div>
+            )}
+          </>
+        )}
+
+        {showAddressControl && (!isMugOrder || effectiveFulfillmentMethod === 'delivery' || !isDeliveryAvailable) && (
+          <div className="flex flex-col gap-2">
+            <p className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ink-strong)]">
+              <MapPin className="h-4 w-4 text-[#1683a2]" aria-hidden="true" />
+              {t('Delivery Address')}
+            </p>
+            <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              {selectedSavedAddress ? (
+                <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[var(--ink-strong)]">
+                      {draft.customerName || customerSession?.fullName || t('Customer')}
+                    </p>
+                    {selectedDeliveryPhone && (
+                      <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                        {formatPhAddressPhone(selectedDeliveryPhone)}
+                      </p>
+                    )}
+                  </div>
+                  <p className="min-w-0 break-words text-sm leading-5 text-[var(--ink-strong)]">
+                    {typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}
+                  </p>
+                  {selectedAddressIndex === 0 && (
+                    <span className="w-fit rounded-md border border-[#1683a2]/30 bg-[#38BDF8]/15 px-2 py-1 text-xs font-semibold text-[#087da5]">
+                      {t('Default')}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
+              )}
+              {customerAddresses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAddressChooserOpen(true)}
+                  className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10"
+                >
+                  {t('Change')}
+                </button>
+              )}
+            </div>
+            {!customerSession && <p className="text-xs text-[var(--ink-muted)]">{t('Sign in to save addresses.')}</p>}
+          </div>
+        )}
+
+        {isMugOrder && (
+          <div className="space-y-3 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] px-4 py-4 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="font-medium text-[#555555]">{t('Estimated product total')}</p>
+                <p className="mt-1 text-xs text-[#6b7280]">{mugQuantity} × ₱{mugPricePerUnit}</p>
+              </div>
+              <span className="font-semibold tabular-nums text-[#087fa1]">₱{mugEstimatedTotal.toLocaleString('en-PH')}</span>
+            </div>
+            {effectiveFulfillmentMethod === 'delivery' && (
+              <div className="flex items-center justify-between gap-4 border-t border-[#e5e7eb] pt-3">
+                <div>
+                  <p className="font-medium text-[#333333]">{t('Shipping fee')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{t('₱5 per kilometer · minimum ₱5')}</p>
+                  {deliveryBilledKilometers !== null && (
+                    <p className="mt-1 text-xs text-[#6b7280]">{t('Straight-line distance')}: {deliveryDistanceKm?.toFixed(1)} km ({deliveryBilledKilometers} km billed)</p>
+                  )}
+                  {deliveryBilledKilometers === null && (
+                    <p className="mt-1 text-xs text-[#6b7280]">{t('Minimum fee applied')}</p>
+                  )}
+                </div>
+                <span className="font-semibold tabular-nums text-[#333333]">₱{mugDeliveryFee.toLocaleString('en-PH')}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-4 border-t border-[#d7e1e7] pt-3">
+              <span className="font-semibold text-[#222222]">{t('Estimated total')}</span>
+              <span className="text-base font-bold tabular-nums text-[#087fa1]">₱{mugEstimatedTotalWithDelivery.toLocaleString('en-PH')}</span>
+            </div>
+          </div>
+        )}
+
+        <div className={`pt-1 ${submitText && !isContact ? 'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between' : ''}`}>
+          {submitText && !isContact && (
+            <div className="flex min-w-0 flex-1 items-center gap-3 text-sm leading-5 text-[var(--ink-muted)]">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#eaf8fd] text-[#087fa1]">
+                <FileText size={20} aria-hidden="true" />
+              </span>
+              <p>
+                <span className="font-semibold text-[#087fa1]">{t('Next step:')}</span>{' '}
+                {t('Review your order before submitting.')}
+              </p>
+            </div>
+          )}
+          <button type="submit" disabled={isSaving} className={`${submitClassName ?? 'btn-lime-clean w-full'} ${submitText && !isContact ? 'sm:w-1/2' : ''} disabled:cursor-wait disabled:opacity-60`}>
+            {t(isSaving ? 'Saving request…' : existingInquiry ? 'Save changes' : submitText ?? (isContact ? 'Send message' : 'Send inquiry'))}
           </button>
         </div>
       </div>
+      {reviewOpen && reviewPayload && createPortal(
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="request-review-title"
+          onClick={() => setReviewOpen(false)}
+        >
+          <section
+            className="flex max-h-[min(90dvh,52rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-[#e5e7eb] px-5 py-4 sm:px-6">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf8fd] text-[#087fa1]">
+                  <FileText size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 id="request-review-title" className="text-lg font-semibold text-[#222222]">{t('Order summary')}</h2>
+                  <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Review your order details before submitting.')}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewOpen(false)}
+                aria-label={t('Close')}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#6b7280] transition-colors hover:bg-[#f3f4f6] hover:text-[#222222]"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              {submitError && (
+                <p role="alert" className="rounded-lg border border-[#f3b7c3] bg-[#fff5f8] px-3 py-2 text-sm font-medium text-[#A3003D]">
+                  {t(submitError)}
+                </p>
+              )}
+
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                  <dt className="text-xs font-medium text-[#6b7280]">{t('Service')}</dt>
+                  <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(reviewService?.serviceName ?? reviewPayload.serviceId)}</dd>
+                </div>
+                <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                  <dt className="text-xs font-medium text-[#6b7280]">{t('Quantity')}</dt>
+                  <dd className="mt-1 text-sm font-semibold text-[#222222]">{reviewPayload.quantity ?? 1}</dd>
+                </div>
+                {!isContact && (
+                  <>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Full name')}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium text-[#333333]">{reviewPayload.customerName}</dd>
+                    </div>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Phone number')}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium text-[#333333]">{reviewPayload.contactInfo}</dd>
+                    </div>
+                    {reviewPayload.email && (
+                      <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3 sm:col-span-2">
+                        <dt className="text-xs font-medium text-[#6b7280]">{t('Email Address')}</dt>
+                        <dd className="mt-1 break-words text-sm font-medium text-[#333333]">{reviewPayload.email}</dd>
+                      </div>
+                    )}
+                  </>
+                )}
+                {showServiceOrderFields && serviceOrderFields.map((field) => {
+                  const value = reviewPayload?.orderFieldAnswers?.find((answer) => answer.key === field.key)?.value?.trim();
+                  return value ? (
+                    <div key={field.key} className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t(field.label)}</dt>
+                      <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium text-[#333333]">{value}</dd>
+                    </div>
+                  ) : null;
+                })}
+                {showServiceOrderFields && !isMugOrder && (
+                  <>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Payment method')}</dt>
+                      <dd className="mt-1 text-sm font-semibold text-[#222222]">{t('Cash')}</dd>
+                    </div>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Delivery or pick-up')}</dt>
+                      <dd className="mt-1 text-sm font-semibold text-[#222222]">
+                        {t(effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up')}
+                      </dd>
+                    </div>
+                  </>
+                )}
+                {isMugOrder && (
+                  <>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Mug Packaging')}</dt>
+                      <dd className="mt-1 text-sm font-semibold text-[#222222]">
+                        {t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')} · ₱{mugPricePerUnit} {t('per mug')}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Payment method')}</dt>
+                      <dd className="mt-1 text-sm font-semibold text-[#222222]">{t('Cash')}</dd>
+                    </div>
+                    <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3 sm:col-span-2">
+                      <dt className="text-xs font-medium text-[#6b7280]">{t('Delivery or pick-up')}</dt>
+                      <dd className="mt-1 text-sm font-semibold text-[#222222]">
+                        {t(effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up')}
+                      </dd>
+                    </div>
+                  </>
+                )}
+                {showAddressControl && selectedSavedAddress && effectiveFulfillmentMethod === 'delivery' && (
+                  <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3 sm:col-span-2">
+                    <dt className="text-xs font-medium text-[#6b7280]">{t('Delivery Address')}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium text-[#333333]">
+                      {typeof selectedSavedAddress === 'string'
+                        ? selectedSavedAddress
+                        : `${selectedSavedAddress.label} · ${selectedSavedAddress.address}`}
+                    </dd>
+                  </div>
+                )}
+                {!isMugOrder && selectedService && (
+                  <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                    <dt className="text-xs font-medium text-[#6b7280]">{t('Price guide')}</dt>
+                    <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(selectedService.id === 'document-printing' ? '₱5–₱10 per page' : selectedService.pricePhp)}</dd>
+                  </div>
+                )}
+              </dl>
+
+              {isMugOrder && (
+                <div className="rounded-xl border border-[#d7e1e7] bg-white p-4">
+                  <div className="flex items-center justify-between gap-4 text-sm">
+                    <span className="text-[#555555]">{t('Estimated product total')}</span>
+                    <span className="font-semibold tabular-nums text-[#333333]">₱{mugEstimatedTotal.toLocaleString('en-PH')}</span>
+                  </div>
+                  {effectiveFulfillmentMethod === 'delivery' && (
+                    <div className="mt-3 flex items-center justify-between gap-4 border-t border-[#e5e7eb] pt-3 text-sm">
+                      <span className="text-[#555555]">{t('Shipping fee')} · {t('₱5 per kilometer · minimum ₱5')}</span>
+                      <span className="font-semibold tabular-nums text-[#333333]">₱{mugDeliveryFee.toLocaleString('en-PH')}</span>
+                    </div>
+                  )}
+                  <div className="mt-3 flex items-center justify-between gap-4 border-t border-[#d7e1e7] pt-3">
+                    <span className="text-sm font-semibold text-[#222222]">{t('Estimated total')}</span>
+                    <span className="text-base font-bold tabular-nums text-[#087fa1]">₱{mugEstimatedTotalWithDelivery.toLocaleString('en-PH')}</span>
+                  </div>
+                </div>
+              )}
+              {showServiceOrderFields && !isMugOrder && effectiveFulfillmentMethod === 'delivery' && (
+                <div className="rounded-xl border border-[#d7e1e7] bg-white p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-semibold text-[#222222]">{t('Estimated delivery fee')}</p>
+                      <p className="mt-1 text-xs text-[#6b7280]">{t('₱5 per kilometer · minimum ₱5')}{deliveryBilledKilometers !== null ? ` · ${deliveryDistanceKm?.toFixed(1)} km (${deliveryBilledKilometers} km billed)` : ''}</p>
+                    </div>
+                    <span className="text-base font-bold tabular-nums text-[#087fa1]">₱{mugDeliveryFee.toLocaleString('en-PH')}</span>
+                  </div>
+                  <p className="mt-3 border-t border-[#e5e7eb] pt-3 text-xs leading-5 text-[#6b7280]">{t('Product price is confirmed by the shop after reviewing your request.')}</p>
+                </div>
+              )}
+
+              {reviewPayload.imageDataUrl && (
+                <div className="flex items-center gap-3 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                  {/^data:(?:application\/|text\/plain;)/i.test(reviewPayload.imageDataUrl) ? (
+                    <div className="grid h-16 w-16 shrink-0 place-items-center rounded-lg border border-[#e5e7eb] bg-white text-[#087fa1]"><FileText size={24} aria-hidden="true" /></div>
+                  ) : (
+                    <img src={reviewPayload.imageDataUrl} alt={t('Uploaded design preview')} className="h-16 w-16 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                  )}
+                  <div>
+                    <p className="text-sm font-semibold text-[#333333]">{uploadedDesign && !uploadedDesign.dataUrl.startsWith('data:image/') ? uploadedDesign.name : t(isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design')}</p>
+                    <p className="mt-1 text-xs text-[#6b7280]">{t(/^(data:application\/|data:text\/plain;)/i.test(reviewPayload.imageDataUrl) ? 'File attached to your request.' : 'Image attached to your request.')}</p>
+                  </div>
+                </div>
+              )}
+
+              {draft.message.trim() && (
+                <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                  <p className="text-xs font-medium text-[#6b7280]">{t(isMugOrder ? 'Instruction (Optional)' : showServiceOrderFields ? 'Customer message' : messageLabel ?? 'Leave Us a Message')}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-[#333333]">{draft.message.trim()}</p>
+                </div>
+              )}
+            </div>
+
+            <footer className="flex flex-col-reverse gap-2 border-t border-[#e5e7eb] px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                onClick={() => setReviewOpen(false)}
+                className="inline-flex h-11 items-center justify-center rounded-lg border border-[#d1d5db] bg-white px-5 text-sm font-semibold text-[#333333] transition-colors hover:bg-[#f8fafc]"
+              >
+                {t('Back to edit')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRequest}
+                disabled={isSaving}
+                className="inline-flex h-11 items-center justify-center rounded-lg border border-[#0799bf] bg-[#0799bf] px-5 text-sm font-semibold text-white transition-colors hover:border-[#087fa1] hover:bg-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+              >
+                {t(isSaving ? 'Saving request…' : 'Submit Request')}
+              </button>
+            </footer>
+          </section>
+        </div>,
+        document.body,
+      )}
+      {addressChooserOpen && customerAddresses.length > 0 && createPortal(
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('Choose an address')}
+          onClick={() => setAddressChooserOpen(false)}
+        >
+          <div
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-black/5 bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] px-5 py-4 sm:px-6">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--ink-strong)]">{t('Choose an address')}</h2>
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">{t('Choose a saved address')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddressChooserOpen(false)}
+                aria-label={t('Close')}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-soft)] hover:text-[var(--ink-strong)]"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 max-h-[min(55dvh,28rem)] space-y-2 overflow-y-auto p-4 sm:p-5">
+              {customerAddresses.map((address, index) => {
+                const addressId = typeof address === 'string' ? `${index}-${address}` : address.id;
+                const addressLabel = typeof address === 'string' ? t('Saved address') : address.label;
+                const isSelected = selectedAddressIndex === index;
+                return (
+                  <button
+                    key={addressId}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedAddressIndex(index);
+                      setAddressChooserOpen(false);
+                    }}
+                    className={`flex w-full items-start justify-between gap-4 rounded-xl border p-4 text-left transition-colors ${isSelected ? 'border-[#1683a2] bg-[#38BDF8]/10' : 'border-[var(--line)] bg-white hover:bg-[var(--surface-soft)]'}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-[var(--ink-strong)]">{addressLabel}</span>
+                      <span className="mt-1 block text-sm leading-5 text-[var(--ink-muted)]">
+                        {typeof address === 'string' ? address : address.address}
+                      </span>
+                      {typeof address !== 'string' && address.phoneNumber && (
+                        <span className="mt-1 block text-xs text-[var(--ink-muted)]">
+                          {t('Phone number')}: {address.phoneNumber}
+                        </span>
+                      )}
+                    </span>
+                    {isSelected && <CheckCircle2 size={19} className="mt-0.5 shrink-0 text-[#1683a2]" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="border-t border-[var(--line)] px-4 py-3 sm:px-5">
+              {customerSession && customerAddresses.length < 5 ? (
+                <button
+                  type="button"
+                  onClick={() => setAddingAddress(true)}
+                  className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  {t('Add Address')}
+                </button>
+              ) : (
+                <p className="px-3 py-2 text-xs text-[var(--ink-muted)]">{t('You can save up to five addresses.')}</p>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+      {addingAddress && customerSession && (
+        <CustomerAddressMapPicker
+          initialPhoneNumber={selectedDeliveryPhone ?? customerSession.phoneNumber}
+          onSave={handleSaveDeliveryAddress}
+          onCancel={() => setAddingAddress(false)}
+        />
+      )}
     </form>
   );
 }

@@ -5,6 +5,7 @@ import { ScrollReveal } from '../../components/ScrollReveal';
 import { ServiceArtwork } from '../../components/ServiceArtwork';
 import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { PRINT_GUIDES, type GuideCategory, type PrintGuide } from '../../data/guides';
 import { SERVICE_BY_ID } from '../../data/services';
 
@@ -13,6 +14,7 @@ type FilterTab = 'All Blog' | GuideCategory;
 const BLOG_TABS: readonly FilterTab[] = ['All Blog', 'Design', 'Printing', 'Keepsakes'];
 
 export function BlogPage() {
+  const { t } = useLanguage();
   const { openInquiryChat, isAuthenticated, openSignInPrompt } = useAppStore();
   const [activeTab, setActiveTab] = useState<FilterTab>('All Blog');
   const [selectedGuide, setSelectedGuide] = useState<PrintGuide | null>(null);
@@ -40,13 +42,13 @@ export function BlogPage() {
         <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
           <div className="printula-rise mx-auto max-w-xl text-center">
             <h1 className="heading-style-h1">
-              Insights from the print studio
+              {t('Insights from the print studio')}
             </h1>
 
             <div
               className="printula-rise printula-delay-1 mt-7 flex flex-wrap items-center justify-center gap-2"
               role="tablist"
-              aria-label="Filter print guides by topic"
+              aria-label={t('Filter print guides by topic')}
             >
               {BLOG_TABS.map((tab) => {
                 const active = activeTab === tab;
@@ -63,7 +65,7 @@ export function BlogPage() {
                         : 'border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-muted)] hover:border-[#BAE6FD] hover:text-black'
                     }`}
                   >
-                    {tab}
+                    {t(tab)}
                   </button>
                 );
               })}
@@ -86,7 +88,9 @@ export function BlogPage() {
                           {guide.photoSrc ? (
                             <img
                               src={guide.photoSrc}
-                              alt={guide.photoAlt ?? guide.title}
+                              alt={t(guide.photoAlt ?? guide.title)}
+                              loading="lazy"
+                              decoding="async"
                               className="printula-card-media h-full w-full object-cover"
                             />
                           ) : (
@@ -103,11 +107,11 @@ export function BlogPage() {
                           <span className="rounded-md border border-[var(--line)] bg-[var(--surface-soft)] px-2.5 py-1 font-medium text-[var(--ink-muted)] transition-colors group-hover:border-[#BAE6FD] group-hover:bg-[#38BDF8] group-hover:text-black">
                             {guide.category}
                           </span>
-                          <span className="text-[var(--ink-muted)]">{guide.readTime}</span>
+                          <span className="text-[var(--ink-muted)]">{t(guide.readTime)}</span>
                         </div>
 
                         <h2 className="heading-style-h6 mt-3 group-hover:underline">
-                          {guide.title}
+                          {t(guide.title)}
                         </h2>
                       </button>
                     </article>
@@ -127,25 +131,25 @@ export function BlogPage() {
       <StudioModal
         open={Boolean(selectedGuide)}
         onClose={closeGuide}
-        title={selectedGuide?.title ?? 'Print Guide'}
+        title={selectedGuide?.title ? t(selectedGuide.title) : t('Print Guide')}
         variant="drawer"
         widthClass="max-w-[32rem]"
       >
         {selectedGuide && (
           <div className="space-y-5">
             <span className="inline-block text-xs font-medium text-[var(--ink-muted)]">
-              {selectedGuide.category} · {selectedGuide.readTime}
+              {t(selectedGuide.category)} · {t(selectedGuide.readTime)}
             </span>
 
             <p className="text-sm leading-6 text-[var(--ink-muted)]">
-              {selectedGuide.summary}
+              {t(selectedGuide.summary)}
             </p>
 
             <ul className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 text-sm text-black">
               {selectedGuide.points.map((point) => (
                 <li key={point} className="flex items-start gap-2.5 leading-6">
                   <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#38BDF8]" aria-hidden="true" />
-                  <span>{point}</span>
+                  <span>{t(point)}</span>
                 </li>
               ))}
             </ul>
@@ -160,11 +164,11 @@ export function BlogPage() {
                 }}
                 className="btn-lime-clean flex-1"
               >
-                Inquire About {SERVICE_BY_ID[selectedGuide.serviceId]?.serviceName ?? 'Service'}
+                {t('Inquire About ')}{t(SERVICE_BY_ID[selectedGuide.serviceId]?.serviceName ?? 'Service')}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
               <button type="button" onClick={closeGuide} className="btn-printula-soft">
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>

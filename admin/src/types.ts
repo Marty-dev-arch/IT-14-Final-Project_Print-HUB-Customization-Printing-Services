@@ -1,5 +1,5 @@
 export type AdminRole = 'owner' | 'admin' | 'staff';
-export type InquiryStatus = 'Pending' | 'Answered' | 'Completed';
+export type InquiryStatus = 'Pending' | 'Answered' | 'Completed' | 'Cancelled';
 export type ClientOrderStatus = 'Pending' | 'Done' | 'Cancelled';
 export type AuthStage = 'password_ok' | 'pin_ok' | 'mfa_verified';
 
@@ -24,6 +24,12 @@ export interface InquiryResponseItem {
   respondedAt: string;
 }
 
+export interface InquiryOrderFieldAnswer {
+  key: string;
+  label: string;
+  value: string;
+}
+
 export interface InquiryItem {
   id: string;
   referenceCode: string;
@@ -36,6 +42,7 @@ export interface InquiryItem {
   serviceId: string;
   orderItem?: string;
   message: string;
+  orderFieldAnswers?: Record<string, InquiryOrderFieldAnswer[]>;
   quantity?: number;
   totalPrice?: number;
   reservationFee?: number | null;
@@ -109,6 +116,7 @@ export interface DashboardPayload {
     pending: number;
     answered: number;
     completed: number;
+    cancelled: number;
     clients: number;
   };
   dailyVolume: Array<{ date: string; label: string; count: number }>;

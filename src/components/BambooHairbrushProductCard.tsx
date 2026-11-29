@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { ArrowRight, Sparkles } from 'lucide-react';
+import { BambooHairbrushEngravingControls } from './BambooHairbrushEngravingControls';
+import { InteractiveBambooHairbrush } from './InteractiveBambooHairbrush';
+import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
+import type { ChatDraftPayload } from '../types/domain';
+
+interface BambooHairbrushProductCardProps {
+  active: boolean;
+  renderPreview: boolean;
+  onDraggingChange: (dragging: boolean) => void;
+  onAdjustingChange: (adjusting: boolean) => void;
+  onRequest: (draft: ChatDraftPayload) => void;
+}
+
+const INITIAL_ENGRAVING: BambooHairbrushEngraving = {
+  text: '',
+  placement: 'front-handle',
+  fontFamily: 'Arial',
+  fontSize: 440,
+  horizontal: 0,
+  vertical: 0,
+};
+
+const PLACEMENT_LABELS: Record<BambooHairbrushPlacement, string> = {
+  'front-handle': 'Front handle',
+  'back-handle': 'Back handle',
+  'brush-head': 'Brush head',
+};
+
+export function BambooHairbrushProductCard({
+  active,
+  renderPreview,
+  onDraggingChange,
+  onAdjustingChange,
+  onRequest,
+}: BambooHairbrushProductCardProps) {
+  const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
+  const [customizationOpen, setCustomizationOpen] = useState(false);
+  const [isAdjusting, setIsAdjusting] = useState(false);
+
+  const handleAdjustingChange = (adjusting: boolean) => {
+    setIsAdjusting(adjusting);
+    onAdjustingChange(adjusting);
+  };
+
+  const requestHairbrush = () => {
+    onRequest({
+      text: `Custom bamboo hairbrush — ₱150 each\nPersonalized laser engraving · Made to make it yours.\nEngraving text: ${engraving.text.trim() || '(none)'}\nPlacement: ${PLACEMENT_LABELS[engraving.placement]}\nFont family: ${engraving.fontFamily}\nFont size: ${engraving.fontSize} px\nPosition: horizontal ${engraving.horizontal}, vertical ${engraving.vertical}.`,
+      quantity: 1,
+      serviceNames: ['Laser Engraving'],
+    });
+  };
+
+  return (
+    <article className="keychain-product-card bamboo-hairbrush-product-card" aria-label="Custom bamboo hairbrush product card">
+      <div className="keychain-product-card__preview-wrap bamboo-hairbrush-product-card__preview-wrap">
+        <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
+        <span className="mug-product-card__preview-label" aria-hidden="true">
+          <Sparkles size={13} aria-hidden="true" />
+          PERSONALIZED BAMBOO PREVIEW
+        </span>
+        <span className="mug-product-card__drag-hint" aria-hidden="true">Drag to rotate</span>
+
+        <div className="keychain-product-card__details bamboo-hairbrush-product-card__details mug-product-card__details">
+          <div className="mug-product-card__heading-row">
+            <div className="mug-product-card__title-wrap">
+              <p className="mug-product-card__eyebrow">BAMBOO · MADE PERSONAL</p>
+              <h2>Custom bamboo hairbrush.</h2>
+            </div>
+            <p className="mug-product-card__price"><span>Price</span> ₱150</p>
+          </div>
+
+          <p className="keychain-product-card__specs">Personalized laser engraving.</p>
+          <p className="keychain-product-card__specs">Made to make it yours.</p>
+
+          <div className="bamboo-hairbrush-product-card__actions">
+            <BambooHairbrushEngravingControls
+              active={active}
+              isOpen={customizationOpen}
+              engraving={engraving}
+              onOpenChange={setCustomizationOpen}
+              onEngravingChange={setEngraving}
+              onAdjustingChange={handleAdjustingChange}
+            />
+            <button
+              type="button"
+              className="mug-product-card__request"
+              onClick={requestHairbrush}
+              disabled={!active || isAdjusting}
+              aria-label="Request a custom bamboo hairbrush"
+            >
+              <span>Request Now</span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="mug-product-card__preview-note">Engraving placement and text will be confirmed with the shop.</p>
+        </div>
+      </div>
+    </article>
+  );
+}

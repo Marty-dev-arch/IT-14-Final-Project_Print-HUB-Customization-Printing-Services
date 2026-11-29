@@ -15,8 +15,12 @@ function renderAt(initialPath: string) {
 }
 
 function signInCustomerOnPage(name = 'Clarisse Customer') {
-  fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: name } });
-  fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+  fireEvent.click(screen.getByRole('tab', { name: /^sign up$/i }));
+  fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: name } });
+  fireEvent.change(screen.getByLabelText(/email address/i), {
+    target: { value: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@example.com` },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 }
 
 describe('RJ HUB Printing public website (customer-only, zero admin routes or demo records)', () => {

@@ -11,8 +11,6 @@ const SPOTLIGHT_IDS = new Set([
   'mug-customization',
 ]);
 
-const SPOTLIGHT_SERVICES = SERVICES.filter((service) => SPOTLIGHT_IDS.has(service.id));
-
 const CIRCLE_SWATCHES = ['#BAE6FD', '#E0F2FE', '#FFE73D', '#E0F2FE', '#BAE6FD', '#E0F2FE'] as const;
 
 /**
@@ -20,11 +18,12 @@ const CIRCLE_SWATCHES = ['#BAE6FD', '#E0F2FE', '#FFE73D', '#E0F2FE', '#BAE6FD', 
  * crossfades studio product mockups every 1000ms with no text overlay.
  */
 export function PrintSpotlightCircle({ className = '' }: { className?: string }) {
+  const spotlightServices = SERVICES.filter((service) => SPOTLIGHT_IDS.has(service.id));
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (paused || SPOTLIGHT_SERVICES.length === 0) return;
+    if (paused || spotlightServices.length === 0) return;
     if (
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -34,10 +33,10 @@ export function PrintSpotlightCircle({ className = '' }: { className?: string })
     }
 
     const id = window.setInterval(() => {
-      setIndex((prev) => (prev + 1) % SPOTLIGHT_SERVICES.length);
+      setIndex((prev) => (prev + 1) % spotlightServices.length);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [paused]);
+  }, [paused, spotlightServices.length]);
 
   const activeCircleBg = CIRCLE_SWATCHES[index % CIRCLE_SWATCHES.length] ?? '#BAE6FD';
 
@@ -50,7 +49,7 @@ export function PrintSpotlightCircle({ className = '' }: { className?: string })
       aria-label="Animated custom print product showcase"
       role="img"
     >
-      {SPOTLIGHT_SERVICES.map((service, itemIndex) => {
+      {spotlightServices.map((service, itemIndex) => {
         const isActive = itemIndex === index;
         return (
           <div

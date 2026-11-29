@@ -30,6 +30,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "concurrently": "^10.0.7",
     "jsdom": "^26.1.0",
+    "supabase": "^3.4.0",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.8.3",
     "vite": "^6.3.5",

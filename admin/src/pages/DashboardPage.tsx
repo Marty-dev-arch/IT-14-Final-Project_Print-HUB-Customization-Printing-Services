@@ -2,9 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Clock3, Layers, MessageSquare } from 'lucide-react';
 import { apiRequest, SERVICE_NAMES } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { DashboardPayload } from '../types';
 
 type ChartPeriod = 'daily' | 'weekly' | 'monthly';
+
+const STATUS_COLORS = {
+  Completed: '#80B99A',
+  Answered: '#F0A078',
+  Pending: '#EBC65F',
+  Cancelled: '#D88A8A',
+} as const;
 
 export function DashboardPage() {
   const [data, setData] = useState<DashboardPayload | null>(null);
@@ -20,133 +28,137 @@ export function DashboardPage() {
     try {
       const payload = await apiRequest<DashboardPayload>('/api/admin/dashboard');
       setData(payload);
+      setError(null);
     } catch (err) {
-      if (!silent) {
-        setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
-      }
+      setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
-      if (!silent) {
-        setLoading(false);
-      }
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadDashboard(false);
-    const interval = window.setInterval(() => {
-      void loadDashboard(true);
-    }, 5000);
-    return () => window.clearInterval(interval);
+    return startVisiblePolling(() => loadDashboard(true), 5000);
   }, [loadDashboard]);
 
   if (loading && !data) {
-    return <p className="py-16 text-center text-base text-[#64748B]">Loading live dashboard...</p>;
+    return <p className="py-16 text-center text-base text-[#756B60]">Loading live dashboard...</p>;
   }
 
   if (error && !data) {
     return (
-      <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-5 text-sm text-[#DC2626]">
+      <div className="rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] p-5 text-sm text-[#B42318]">
         {error}
       </div>
     );
   }
 
   const todayFormatted = new Date().toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
+    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   });
-
-  const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, clients: 0 };
-  const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({
-    label: d.label,
-    incoming: d.count,
-    resolved: 0,
-  }));
+  const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, cancelled: 0, clients: 0 };
+  const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({ label: d.label, incoming: d.count, resolved: 0 }));
   const activeSeries = data?.chartSeries?.[period] ?? fallbackDaily;
-
   const totalForPeriod = activeSeries.reduce((sum, pt) => sum + pt.incoming, 0);
   const maxBar = Math.max(1, ...activeSeries.map((pt) => pt.incoming));
 
-  const svgW = 580;
-  const svgH = 220;
-  const padX = 24;
+  const chartW = 700;
+  const chartH = 286;
+  const padX = 42;
   const padTop = 22;
-  const padBottom = 34;
-  const plotW = svgW - padX * 2;
-  const plotH = svgH - padTop - padBottom;
-  const slotW = activeSeries.length > 0 ? plotW / activeSeries.length : plotW;
-  const barW = Math.min(40, Math.max(20, slotW * 0.48));
+  const padBottom = 36;
+  const plotW = chartW - padX * 2;
+  const plotH = chartH - padTop - padBottom;
+  const chartPoints = activeSeries.map((pt, idx) => ({
+    label: pt.label,
+    value: pt.incoming,
+    x: activeSeries.length === 1 ? padX + plotW / 2 : padX + (idx / Math.max(1, activeSeries.length - 1)) * plotW,
+    y: padTop + plotH * (1 - pt.incoming / maxBar),
+  }));
+  const linePath = chartPoints.map((point, idx) => `${idx === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+  const baseline = chartH - padBottom;
+  const areaPath = chartPoints.length
+    ? `${linePath} L ${chartPoints[chartPoints.length - 1]!.x} ${baseline} L ${chartPoints[0]!.x} ${baseline} Z`
+    : '';
 
-  const totalForDist = Math.max(1, counts.pending + counts.answered + counts.completed);
   const statusRows = [
-    { label: 'Completed', count: counts.completed, bar: '#4ADE80' },
-    { label: 'Answered', count: counts.answered, bar: '#38BDF8' },
-    { label: 'Pending', count: counts.pending, bar: '#FCA5A5' },
+    { label: 'Completed', count: counts.completed, color: STATUS_COLORS.Completed },
+    { label: 'Cancelled', count: counts.cancelled, color: STATUS_COLORS.Cancelled },
+    { label: 'Answered', count: counts.answered, color: STATUS_COLORS.Answered },
+    { label: 'Pending', count: counts.pending, color: STATUS_COLORS.Pending },
   ];
+  const statusTotal = Math.max(1, statusRows.reduce((sum, row) => sum + row.count, 0));
+  const ringRadius = 46;
+  const ringLength = 2 * Math.PI * ringRadius;
+  let ringOffset = 0;
+  const ringSegments = statusRows.map((row) => {
+    const length = (row.count / statusTotal) * ringLength;
+    const segment = { ...row, length, offset: ringOffset };
+    ringOffset += length;
+    return segment;
+  });
 
   const kpiItems = [
-    { label: 'Total Inquiries', value: counts.total, icon: Layers, to: '/messages' },
-    { label: 'Pending', value: counts.pending, icon: Clock3, to: '/messages?status=Pending' },
-    { label: 'Answered', value: counts.answered, icon: MessageSquare, to: '/messages?status=Answered' },
-    { label: 'Completed', value: counts.completed, icon: CheckCircle2, to: '/logs' },
+    { label: 'Total Inquiries', value: counts.total, note: 'All customer requests', icon: Layers, to: '/messages', card: 'border-[#D9DFC2] bg-[#EBEDD9]', iconColor: 'text-[#506B49]' },
+    { label: 'Pending', value: counts.pending, note: 'Awaiting a reply', icon: Clock3, to: '/messages?status=Pending', card: 'border-[#F4C8B9] bg-[#FBE0D6]', iconColor: 'text-[#B9593D]' },
+    { label: 'Answered', value: counts.answered, note: 'Replied to customers', icon: MessageSquare, to: '/messages?status=Answered', card: 'border-[#F1D89E] bg-[#FCEBC5]', iconColor: 'text-[#A27A18]' },
+    { label: 'Completed', value: counts.completed, note: 'Finished inquiries', icon: CheckCircle2, to: '/logs', card: 'border-[#BDD5E9] bg-[#DCEAF5]', iconColor: 'text-[#477497]' },
   ] as const;
 
   return (
-    <div className="w-full space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">Dashboard</h1>
-        <p className="mt-1 text-sm font-medium text-[#64748B]">{todayFormatted}</p>
-      </div>
+    <div className="w-full space-y-6 pb-2">
+      <section>
+        <h1 className="text-[34px] font-bold leading-tight tracking-[-0.035em] text-[#171512]">Stats</h1>
+        <p className="mt-1 text-xs text-[#958A7E]">{todayFormatted}</p>
+      </section>
 
-      {/* Flat KPI Strip */}
-      <section className="grid grid-cols-2 divide-x divide-y sm:divide-y-0 divide-[#F1F5F9] rounded-2xl border border-[#EAE6DF] bg-white lg:grid-cols-4">
+      {error && data && (
+        <div role="status" className="rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
+          Dashboard refresh failed: {error}. Showing the last successfully loaded data.
+        </div>
+      )}
+
+      <section aria-label="Inquiry summary" className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
         {kpiItems.map((card) => {
           const Icon = card.icon;
           return (
             <Link
               key={card.label}
               to={card.to}
-              className="group flex items-start justify-between gap-3 p-5 sm:p-6 transition-colors hover:bg-[#F8FAFC] active:bg-[#E0F2FE]/60"
+              className={`group min-h-[126px] rounded-[23px] border p-4 shadow-[0_4px_14px_rgba(75,56,35,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_18px_rgba(75,56,35,0.08)] sm:p-5 ${card.card}`}
             >
-              <div>
-                <p className="text-sm font-medium text-[#64748B]">{card.label}</p>
-                <p className="mt-2 text-4xl font-bold tracking-tight text-[#0F172A] tabular-nums">
-                  {card.value}
-                </p>
+              <div className="flex items-center gap-2.5">
+                <Icon className={`h-[19px] w-[19px] stroke-[1.8] ${card.iconColor}`} aria-hidden="true" />
+                <p className="text-[13px] font-medium text-[#403A33]">{card.label}</p>
               </div>
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-[#0F172A]">
-                <Icon className="h-5 w-5 stroke-[1.8]" aria-hidden="true" />
-              </span>
+              <div className="mt-2 flex items-end justify-between gap-2">
+                <p className="text-[34px] font-bold leading-none tracking-tight text-[#171512] tabular-nums">{card.value}</p>
+                <span className="mb-0.5 text-[11px] font-medium text-[#70685F]">View details <span aria-hidden="true">↗</span></span>
+              </div>
+              <p className="mt-2.5 text-xs text-[#70685F]">{card.note}</p>
             </Link>
           );
         })}
       </section>
 
-      {/* Open Analytics Row (No Nested Outer Card Box) */}
-      <section className="grid gap-8 lg:grid-cols-12 border-t border-[#EAE6DF] pt-6">
-        <div className="lg:col-span-8 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg font-bold tracking-tight text-[#0F172A]">Inquiry Chart</h2>
-              <span className="rounded-full bg-[#F0F9FF] px-3 py-1 text-xs font-semibold text-[#0369A1] tabular-nums">
-                {totalForPeriod} Inquiries
-              </span>
+      <section className="grid gap-4 xl:grid-cols-12">
+        <div className="rounded-[24px] border border-[#EEDFCF] bg-[#FFFCF8]/85 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)] sm:p-6 xl:col-span-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-[20px] font-bold tracking-tight text-[#211D18]">Inquiry Activity</h2>
+                <span className="rounded-full bg-[#F8E9D7] px-3 py-1 text-xs font-semibold text-[#8C542A] tabular-nums">{totalForPeriod} inquiries</span>
+              </div>
+              <p className="mt-1 text-sm text-[#70685F]">Customer inquiries over time</p>
             </div>
-
-            <div className="flex items-center gap-1.5" role="group" aria-label="Chart period">
+            <div className="flex items-center gap-1 rounded-full border border-[#EAD8C4] bg-[#FFF9F2] p-1" role="group" aria-label="Chart period">
               {(['daily', 'weekly', 'monthly'] as const).map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setPeriod(key)}
                   aria-pressed={period === key}
-                  className={`rounded-full border px-3.5 py-1 text-xs capitalize transition-colors cursor-pointer ${
-                    period === key
-                      ? 'border-[#38BDF8] bg-[#38BDF8] font-semibold text-[#0F172A]'
-                      : 'border-[#E2E8F0] bg-white font-medium text-[#64748B] hover:border-[#CBD5E1] hover:text-[#0F172A] active:border-[#38BDF8]'
-                  }`}
+                  className={`min-h-11 min-w-11 rounded-full px-3 py-1.5 text-xs capitalize transition-colors ${period === key ? 'bg-[#E9822B] font-semibold text-white shadow-sm' : 'text-[#756B60] hover:bg-white'}`}
                 >
                   {key}
                 </button>
@@ -154,94 +166,66 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="pt-2">
-            <svg
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              className="w-full h-auto overflow-visible"
-              role="img"
-              aria-label="Inquiry volume bar chart"
-            >
-              {[0, 0.5, 1].map((frac) => {
-                const y = padTop + plotH * (1 - frac);
-                return (
-                  <line
-                    key={frac}
-                    x1={padX}
-                    y1={y}
-                    x2={svgW - padX}
-                    y2={y}
-                    stroke="#E2E8F0"
-                    strokeWidth="1"
-                  />
-                );
+          <div className="mt-5 overflow-x-auto overscroll-x-contain" role="region" aria-label="Inquiry activity chart; scroll horizontally on small screens">
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-auto min-w-[520px] w-full overflow-visible sm:min-w-0" role="img" aria-label={`${period} inquiry activity line chart`}>
+              <defs>
+                <linearGradient id="inquiry-area-fill" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="#F49A58" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#F49A58" stopOpacity="0.035" />
+                </linearGradient>
+              </defs>
+              {[0, 0.5, 1].map((fraction) => {
+                const y = padTop + plotH * fraction;
+                return <line key={fraction} x1={padX} y1={y} x2={chartW - padX} y2={y} stroke="#EFE3D5" strokeWidth="1" />;
               })}
-              {activeSeries.map((pt, idx) => {
-                const xCenter = padX + slotW * idx + slotW / 2;
-                const h = Math.max(pt.incoming > 0 ? 14 : 4, (pt.incoming / maxBar) * plotH);
-                const y = padTop + plotH - h;
-                const fill = pt.incoming === 0 ? '#E2E8F0' : idx % 2 === 0 ? '#38BDF8' : '#0EA5E9';
-                return (
-                  <g key={`${period}-${pt.label}`}>
-                    <rect x={xCenter - barW / 2} y={y} width={barW} height={h} rx="6" ry="6" fill={fill}>
-                      <title>{`${pt.label}: ${pt.incoming}`}</title>
-                    </rect>
-                    {pt.incoming > 0 && (
-                      <text
-                        x={xCenter}
-                        y={y - 7}
-                        textAnchor="middle"
-                        fontSize="11.5"
-                        fontWeight="600"
-                        fill="#0369A1"
-                      >
-                        {pt.incoming}
-                      </text>
-                    )}
-                    <text
-                      x={xCenter}
-                      y={svgH - 8}
-                      textAnchor="middle"
-                      fontSize="12"
-                      fontWeight="500"
-                      fill="#64748B"
-                    >
-                      {pt.label}
-                    </text>
-                  </g>
-                );
-              })}
+              {areaPath && <path d={areaPath} fill="url(#inquiry-area-fill)" />}
+              {linePath && <path d={linePath} fill="none" stroke="#E9822B" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />}
+              {chartPoints.map((point) => (
+                <g key={point.label}>
+                  <circle cx={point.x} cy={point.y} r="5" fill="#FFFCF8" stroke="#E9822B" strokeWidth="3" />
+                  <text x={point.x} y={chartH - 9} textAnchor="middle" fontSize="12" fontWeight="500" fill="#756B60">{point.label}</text>
+                  <title>{`${point.label}: ${point.value} inquiries`}</title>
+                </g>
+              ))}
+              {chartPoints.length === 0 && <text x={chartW / 2} y={chartH / 2} textAnchor="middle" fontSize="14" fill="#8A8074">No inquiry activity for this period</text>}
             </svg>
           </div>
         </div>
 
-        <div className="lg:col-span-4 space-y-5">
-          <h2 className="text-lg font-bold tracking-tight text-[#0F172A]">Status Split</h2>
-
-          <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
-            {counts.total > 0 &&
-              statusRows.map((row) => (
-                <div
-                  key={row.label}
-                  style={{
-                    width: `${(row.count / totalForDist) * 100}%`,
-                    backgroundColor: row.bar,
-                  }}
-                />
-              ))}
+        <div className="rounded-[24px] border border-[#EEDFCF] bg-[#FFFCF8]/85 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)] sm:p-6 xl:col-span-4">
+          <div>
+            <h2 className="text-[20px] font-bold tracking-tight text-[#211D18]">Inquiry Status</h2>
+            <p className="mt-1 text-sm text-[#70685F]">Current request breakdown</p>
           </div>
-
-          <div className="space-y-3.5 pt-1">
+          <div className="mt-4 flex items-center justify-center">
+            <div className="relative h-[154px] w-[154px]">
+              <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" role="img" aria-label="Inquiry status distribution">
+                <circle cx="60" cy="60" r={ringRadius} fill="none" stroke="#F1E9DF" strokeWidth="13" />
+                {ringSegments.filter((segment) => segment.count > 0).map((segment) => (
+                  <circle
+                    key={segment.label}
+                    cx="60" cy="60" r={ringRadius} fill="none" stroke={segment.color} strokeWidth="13"
+                    strokeDasharray={`${segment.length} ${ringLength - segment.length}`}
+                    strokeDashoffset={-segment.offset}
+                    strokeLinecap="butt"
+                  />
+                ))}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-[25px] font-bold leading-none tracking-tight text-[#211D18] tabular-nums">{counts.total}</span>
+                <span className="mt-1 text-[11px] text-[#70685F]">Total Inquiries</span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 space-y-3">
             {statusRows.map((row) => {
-              const pct = totalForDist > 0 ? Math.round((row.count / totalForDist) * 100) : 0;
+              const pct = Math.round((row.count / statusTotal) * 100);
               return (
-                <div key={row.label} className="flex items-center justify-between text-[15px]">
-                  <span className="flex items-center gap-2.5 font-medium text-[#0F172A]">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: row.bar }} />
-                    {row.label}
+                <div key={row.label} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="flex items-center gap-2.5 text-[#454039]">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: row.color }} />{row.label}
                   </span>
-                  <span className="font-mono-code text-sm font-semibold text-[#64748B] tabular-nums">
-                    {row.count} ({pct}%)
-                  </span>
+                  <span className="font-semibold text-[#514A42] tabular-nums">{row.count} <span className="font-normal text-[#8B8176]">({pct}%)</span></span>
                 </div>
               );
             })}
@@ -249,33 +233,27 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* Open Recent Customer Messages List (Unseen Only, No Nested Box) */}
-      <section className="space-y-3 border-t border-[#EAE6DF] pt-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight text-[#0F172A]">Recent Customer Messages</h2>
-          <Link to="/messages" className="text-sm font-semibold text-[#0284C7] hover:underline">
-            Open inbox
-          </Link>
+      <section className="rounded-[24px] border border-[#EEDFCF] bg-[#FFFCF8]/85 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)] sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[19px] font-bold tracking-tight text-[#211D18]">Recent Customer Messages</h2>
+            <p className="mt-1 text-sm text-[#70685F]">Latest inquiries that may need your attention</p>
+          </div>
+          <Link to="/messages" className="shrink-0 text-sm font-semibold text-[#28785D] hover:underline">Open inbox <span aria-hidden="true">↗</span></Link>
         </div>
 
         {(data?.recentInquiries.length ?? 0) === 0 ? (
-          <p className="py-6 text-sm text-[#64748B]">
-            All customer messages have been seen or replied to.
-          </p>
+          <p className="py-8 text-sm text-[#756B60]">All customer messages have been seen or replied to.</p>
         ) : (
-          <ul className="divide-y divide-[#EAE6DF]">
+          <ul className="mt-3 divide-y divide-[#EEE2D5]">
             {data!.recentInquiries.map((inq) => (
-              <li key={inq.id} className="flex items-center justify-between gap-4 py-3.5">
+              <li key={inq.id} className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
-                  <p className="truncate text-base font-bold text-[#0A0A0A]">
-                    {inq.customerNameSnapshot}
-                  </p>
-                  <p className="mt-0.5 truncate text-sm font-bold text-[#0A0A0A]">
-                    {inq.orderItem || SERVICE_NAMES[inq.serviceId] || inq.serviceId} · {inq.message}
-                  </p>
+                  <p className="truncate text-sm font-semibold text-[#26221D]">{inq.customerNameSnapshot}</p>
+                  <p className="mt-1 truncate text-sm text-[#70685F]">{inq.orderItem || SERVICE_NAMES[inq.serviceId] || inq.serviceId} · {inq.message}</p>
                 </div>
-                <Link to={`/messages?id=${inq.id}`} className="btn-admin-green shrink-0 text-sm py-1.5 px-4">
-                  Open
+                <Link to={`/messages?id=${inq.id}`} className="shrink-0 rounded-full border border-[#D8E4D9] bg-[#E8F0E5] px-4 py-2 text-xs font-semibold text-[#286047] transition-colors hover:bg-[#D8E9D7]">
+                  Open message
                 </Link>
               </li>
             ))}

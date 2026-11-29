@@ -1,0 +1,280 @@
+import type { ServiceItem, ServiceOrderField } from '../types/domain';
+export type { ServiceOrderField, ServiceOrderFieldKind } from '../types/domain';
+
+const select = (key: string, label: string, options: string[], defaultValue?: string): ServiceOrderField => ({
+  key,
+  label,
+  kind: 'select',
+  options,
+  required: true,
+  defaultValue: defaultValue ?? options[0],
+});
+
+const text = (key: string, label: string, placeholder: string, required = false): ServiceOrderField => ({
+  key,
+  label,
+  kind: 'text',
+  placeholder,
+  required,
+});
+
+const textarea = (key: string, label: string, placeholder: string, required = false): ServiceOrderField => ({
+  key,
+  label,
+  kind: 'textarea',
+  placeholder,
+  required,
+});
+
+const artworkNotes = (label: string, placeholder: string): ServiceOrderField => ({
+  ...textarea('artworkDetails', label, placeholder, true),
+  requiredWithoutArtwork: true,
+  helperText: 'Enter these details or attach a file or image.',
+});
+
+const customColorDetailsField: ServiceOrderField = {
+  key: 'customColorDetails',
+  label: 'How many pages have color?',
+  kind: 'number',
+  placeholder: 'Enter the number of color pages.',
+};
+
+const preferredDateField: ServiceOrderField = {
+  key: 'preferredDate',
+  label: 'Preferred Date',
+  kind: 'date',
+  required: false,
+};
+
+function withPreferredDate(fields: ServiceOrderField[]): ServiceOrderField[] {
+  return fields.some((field) => field.key === preferredDateField.key)
+    ? fields
+    : [...fields, preferredDateField];
+}
+
+function withDocumentPrintColorOptions(fields: ServiceOrderField[]): ServiceOrderField[] {
+  const normalized = fields.filter((field) => field.key !== 'printSides').map((field) =>
+    field.key === 'artworkDetails'
+      ? { ...field, label: 'Instruction (Optional)', required: false, requiredWithoutArtwork: false }
+      : field.key === customColorDetailsField.key
+      ? { ...field, ...customColorDetailsField, required: false }
+      : field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
+        ? { ...field, options: [...(field.options ?? []), 'Custom'] }
+        : field,
+  );
+  if (normalized.some((field) => field.key === customColorDetailsField.key)) return normalized;
+  const colorModeIndex = normalized.findIndex((field) => field.key === 'colorMode');
+  const insertAt = colorModeIndex >= 0 ? colorModeIndex + 1 : normalized.length;
+  return [...normalized.slice(0, insertAt), customColorDetailsField, ...normalized.slice(insertAt)];
+}
+
+function catalogSizes(service: ServiceItem, fallback: string[]) {
+  const sizes = service.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean) ?? [];
+  const usableSizes = sizes.filter((size) => !/custom|ask about|made to|sizes vary/i.test(size));
+  return usableSizes.length ? usableSizes : fallback;
+}
+
+export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
+  if (!service) return [];
+  if (service.orderFields?.length) {
+    return withPreferredDate(service.id === 'document-printing'
+      ? withDocumentPrintColorOptions(service.orderFields)
+      : service.orderFields);
+  }
+  if (service.id === 'mug-customization') return [preferredDateField];
+
+  const fields = ((): ServiceOrderField[] => {
+    switch (service.id) {
+    case 'lamination':
+      return [
+        select('sheetSize', 'Sheet size', catalogSizes(service, ['A4', 'Short', 'ID'])),
+        select('finish', 'Lamination finish', ['Matte', 'Gloss']),
+        artworkNotes('Document or artwork details', 'Describe the document to be laminated, or attach a photo.'),
+      ];
+    case 'photo-copy':
+      return [
+        select('copySize', 'Copy size', catalogSizes(service, ['A4', 'A3', 'Short', 'Legal'])),
+        select('copyColor', 'Copy color', ['Black & white', 'Full color']),
+        select('copySides', 'Copy sides', ['Single-sided', 'Double-sided']),
+        { key: 'copyPageCount', label: 'Number of pages', kind: 'number', placeholder: 'Enter the total number of pages.', required: true },
+      ];
+    case 'document-photo-scan':
+      return [
+        select('scanContent', 'What do you need scanned?', ['Document', 'Photo', 'Both']),
+        select('scanFormat', 'Digital file format', ['PDF', 'JPG', 'PNG']),
+        { key: 'scanCount', label: 'Number of pages or photos', kind: 'number', placeholder: 'Enter the total count.', required: true },
+        textarea('scanNotes', 'Scan instructions (optional)', 'Add any cropping, file naming, or quality notes.'),
+      ];
+    case 't-shirt-logo-printing':
+      return [
+        select('logoPlacement', 'Logo placement', ['Front', 'Back', 'Front and back', 'Confirm with shop']),
+        text('shirtSize', 'T-shirt size', 'Enter the size of the T-shirt you will bring.', true),
+        { key: 'customerProvidesShirt', label: 'I will bring my own T-shirt (shirts are not provided)', kind: 'checkbox', required: true, helperText: 'This service covers logo printing only.' },
+        { ...textarea('artworkDetails', 'Logo or artwork details', 'Describe the logo or attach your design.', true), requiredWithoutArtwork: true, helperText: 'Attach a logo file or describe the artwork.' },
+      ];
+    case 'document-printing':
+      return withDocumentPrintColorOptions([
+        select('printSize', 'Print size', catalogSizes(service, ['A4', 'Short', '2×2', '4×4', '8×8'])),
+        select('colorMode', 'Print color', ['Black & white', 'Full color']),
+        select('paperType', 'Paper type', ['Standard paper', 'Photo paper', 'Confirm with shop']),
+        { ...textarea('artworkDetails', 'Instruction (Optional)', 'Describe any optional details about the pages or photos to print.'), helperText: 'Add any optional notes for your print job.' },
+      ]);
+    case 'sintra-board':
+      return [
+        select('boardSize', 'Board size', catalogSizes(service, ['A4', 'A3', '8×10 in'])),
+        select('orientation', 'Orientation', ['Portrait', 'Landscape']),
+        text('boardThickness', 'Board thickness', 'Enter a thickness or write “Please advise.”', true),
+        select('holographicFinish', 'Holographic finish', ['No', 'Yes']),
+        artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
+      ];
+    case 'laser-engraving':
+      return [
+        select('engravingItem', 'Item to engrave', ['Bamboo hairbrush', 'Bamboo pen', 'Plaque', 'Other']),
+        { ...textarea('engravingText', 'Engraving text or artwork details', 'Enter the exact text, name, or describe the artwork.', true), requiredWithoutArtwork: true, helperText: 'Enter the text or attach a logo/artwork file.' },
+        select('engravingPlacement', 'Engraving placement', ['Front handle', 'Back handle', 'Center', 'Confirm with shop']),
+        select('engravingFont', 'Engraving style', ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop']),
+      ];
+    case 'custom-keychains':
+      return [
+        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
+        text('keychainDimensions', 'Keychain size', `Catalog sizes: ${catalogSizes(service, ['3.2 × 8.2 cm', '4 × 4 cm']).join(' · ')} or enter another size.`, true),
+        select('printSides', 'Printed sides', ['Front only', 'Front and back']),
+        artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),
+      ];
+    case 'a4-calendar':
+      return [
+        select('calendarSize', 'Calendar size', catalogSizes(service, ['A4', 'A3 Wall'])),
+        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true, defaultValue: String(new Date().getFullYear() + 1) },
+        text('calendarHeader', 'Header title or name', 'Name, family title, business name, or event.'),
+        artworkNotes('Photo or calendar design details', 'Describe the photo, header, or theme, or attach a file.'),
+      ];
+    case 'refrigerator-magnets':
+      return [
+        select('magnetStyle', 'Magnet style', ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet']),
+        text('magnetDimensions', 'Magnet size', `Catalog sizes: ${catalogSizes(service, ['2.7 × 3.5 in', '3 × 4 in']).join(' · ')} or enter another size.`, true),
+        select('magnetShape', 'Shape', ['Rectangle', 'Rounded rectangle', 'Custom shape']),
+        artworkNotes('Artwork or personalization details', 'Add names, event details, colors, or design notes.'),
+      ];
+    case 't-shirt-printing':
+      return [
+        text('shirtColor', 'Shirt color', 'Enter preferred shirt color.', true),
+        text('shirtSizes', 'Sizes and quantity per size', 'For example, 2 small, 3 medium, 1 large.', true),
+        select('printPlacement', 'Print placement', ['Front', 'Back', 'Front and back', 'Confirm with shop']),
+        artworkNotes('Artwork or customization details', 'Describe the design, text, or colors to print.'),
+      ];
+    case 'sticker-printing':
+      return [
+        text('stickerDimensions', 'Sticker dimensions', 'For example, 2 × 3 inches.', true),
+        select('stickerShape', 'Cut shape', ['Die-cut', 'Circle', 'Square or rectangle', 'Custom shape']),
+        select('stickerFinish', 'Finish', ['Matte', 'Gloss', 'Waterproof vinyl', 'Confirm with shop']),
+        artworkNotes('Artwork or label details', 'Describe the design, wording, or colors.'),
+      ];
+    case 'id-picture-printing':
+      return [
+        select('idFormat', 'ID format', ['ID picture only', 'Printed ID card', 'ID card with lanyard']),
+        select('photoSize', 'Photo size', ['1 × 1 inch', '2 × 2 inches', 'Passport size', 'Custom size']),
+        text('idDetails', 'Name or ID details', 'Add any card text or layout details.'),
+        artworkNotes('Photo or ID design details', 'Describe the photo, name, or card artwork, or attach a file.'),
+      ];
+    case 'invitation-souvenir-printing':
+      return [
+        select('occasion', 'Occasion', ['Birthday', 'Wedding', 'Baptism', 'Graduation', 'Other']),
+        { key: 'eventDate', label: 'Event date', kind: 'date', required: true },
+        select('itemType', 'What are you ordering?', ['Invitations', 'Souvenirs', 'Both']),
+        textarea('personalization', 'Names, wording, or design details', 'Add names, event wording, theme, or artwork details.', true),
+      ];
+    case 'business-cards-flyers':
+      return [
+        select('printProduct', 'Print product', ['Business cards', 'Flyers', 'Both']),
+        text('printDimensions', 'Dimensions', 'Enter the finished size, or say standard size.', true),
+        select('paperFinish', 'Paper and finish', ['Standard matte', 'Gloss finish', 'Premium cardstock', 'Confirm with shop']),
+        select('printSides', 'Print sides', ['Single-sided', 'Double-sided']),
+        artworkNotes('Artwork or business details', 'Describe your logo, wording, colors, or attach the print file.'),
+      ];
+    case 'souvenir-making':
+      return [
+        select('occasion', 'Occasion', ['Birthday', 'Wedding', 'Baptism', 'Graduation', 'Corporate event', 'Other']),
+        text('souvenirStyle', 'Souvenir or item style', 'For example, ribbon medal, event token, or favor.', true),
+        textarea('personalization', 'Names or personalization details', 'Add names, event date, colors, or artwork notes.', true),
+      ];
+    case 'customized-printing-services':
+      return [
+        text('projectType', 'What would you like printed?', 'Describe the item or print product.', true),
+        text('dimensions', 'Finished dimensions', 'Enter width × height and the unit.', true),
+        text('material', 'Material or paper', 'For example, cardstock, PVC, or photo paper.'),
+        artworkNotes('Artwork or customization details', 'Describe your design, finish, or other requirements.'),
+      ];
+    default:
+      if (service.category === 'engraving-signage') {
+        return [
+          text('itemType', 'Item or material', 'What item should be engraved?', true),
+          textarea('engravingDetails', 'Engraving text or artwork details', 'Enter the exact text or describe your artwork.', true),
+        ];
+      }
+      if (service.category === 'keepsakes-gifts') {
+        return [
+          text('productStyle', 'Product style', 'Describe the item, shape, or style.', true),
+          textarea('personalization', 'Personalization details', 'Add names, text, colors, or design instructions.', true),
+        ];
+      }
+      return [
+        text('dimensions', 'Dimensions or print size', 'Enter the finished size and unit.', true),
+        select('printFinish', 'Print finish', ['Matte', 'Gloss', 'Confirm with shop']),
+      ];
+    }
+  })();
+
+  return withPreferredDate(fields);
+}
+
+export function getInitialServiceOrderValues(service: ServiceItem | undefined, initialMessage = ''): Record<string, string> {
+  const fields = getServiceOrderFields(service);
+  const values: Record<string, string> = {};
+  fields.forEach((field) => {
+    const value = field.defaultValue ?? (field.kind === 'select' ? field.options?.[0] : field.kind === 'checkbox' ? 'false' : undefined);
+    if (value !== undefined) values[field.key] = value;
+  });
+
+  const source = initialMessage.toLowerCase();
+  const findOption = (options: string[] | undefined, matches: string[]) =>
+    options?.find((option) => matches.some((match) =>
+      option.toLowerCase().includes(match.toLowerCase()) && source.includes(match.toLowerCase()),
+    ));
+
+  if (service?.id === 'sintra-board') {
+    const boardSize = findOption(fields.find((field) => field.key === 'boardSize')?.options, ['a4', 'a3', '8×10', '8x10']);
+    const orientation = findOption(fields.find((field) => field.key === 'orientation')?.options, ['landscape', 'portrait']);
+    if (boardSize) values.boardSize = boardSize;
+    if (orientation) values.orientation = orientation;
+    const thickness = initialMessage.match(/\b(3|5)\s*mm\b/i)?.[0];
+    if (thickness) values.boardThickness = thickness;
+    if (/holographic rainbow finish:\s*on/i.test(initialMessage)) values.holographicFinish = 'Yes';
+    if (/holographic rainbow finish:\s*off/i.test(initialMessage)) values.holographicFinish = 'No';
+  }
+
+  if (service?.id === 'laser-engraving') {
+    if (/bamboo hairbrush/i.test(source)) values.engravingItem = 'Bamboo hairbrush';
+    else if (/bamboo pen/i.test(source)) values.engravingItem = 'Bamboo pen';
+    else if (/plaque/i.test(source)) values.engravingItem = 'Plaque';
+    const engravingText = initialMessage.match(/^Engraving text:\s*(.*)$/im)?.[1]?.trim();
+    if (engravingText && engravingText !== '(none)') values.engravingText = engravingText;
+    const placement = initialMessage.match(/^Placement:\s*(.*)$/im)?.[1]?.trim();
+    if (placement) values.engravingPlacement = placement;
+  }
+
+  if (service?.id === 'custom-keychains') {
+    if (/clear acrylic photo keychain/i.test(source)) values.keychainStyle = 'Clear acrylic keychain';
+    else if (/custom photo keychain/i.test(source)) values.keychainStyle = 'Photo keychain';
+    const dimensions = initialMessage.match(/([\d.]+\s*[×x]\s*[\d.]+\s*cm)\s+body/i)?.[1];
+    if (dimensions) values.keychainDimensions = dimensions;
+  }
+
+  if (service?.id === 'refrigerator-magnets') {
+    if (/flexible magnetic sheet/i.test(source)) values.magnetStyle = 'Flexible magnetic sheet';
+    else if (/acrylic magnet/i.test(source)) values.magnetStyle = 'Acrylic magnet';
+    const dimensions = initialMessage.match(/([\d.]+\s*[×x]\s*[\d.]+\s*in)/i)?.[1];
+    if (dimensions) values.magnetDimensions = dimensions;
+  }
+
+  return values;
+}

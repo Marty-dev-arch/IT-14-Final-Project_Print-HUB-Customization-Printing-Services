@@ -42,6 +42,12 @@ export const STATUS_META: Readonly<Record<InquiryStatus, StatusMeta>> = {
     dotClass: 'bg-[#1D7F4B]',
     description: 'Inquiry finalized and closed.',
   },
+  Cancelled: {
+    label: 'Cancelled',
+    badgeClass: 'bg-[#FEF2F2] text-[#9F2525] border-[#F3B4B4]',
+    dotClass: 'bg-[#D44D4D]',
+    description: 'Request was cancelled by the shop.',
+  },
 };
 
 export function createReferenceCode(existingCodes: readonly string[]): string {

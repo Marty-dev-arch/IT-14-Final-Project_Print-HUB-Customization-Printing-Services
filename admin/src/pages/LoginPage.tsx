@@ -98,7 +98,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 py-12">
+    <div className="admin-page-enter min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 py-12">
       <div className="w-full max-w-[430px] rounded-[24px] border border-[#EAEAEA] bg-white p-9 sm:p-11 shadow-[0px_4px_25px_rgba(0,0,0,0.03)]">
         <div className="flex flex-col items-center text-center">
           <h1 className="text-[30px] sm:text-[32px] font-bold leading-tight tracking-tight text-[#0F172A]">

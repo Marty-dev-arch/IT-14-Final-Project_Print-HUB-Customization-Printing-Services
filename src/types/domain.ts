@@ -1,8 +1,28 @@
-export type InquiryStatus = 'Pending' | 'Answered' | 'Completed';
+export type InquiryStatus = 'Pending' | 'Answered' | 'Completed' | 'Cancelled';
 
-export type ServiceCategory = 'print-paper' | 'keepsakes-gifts' | 'engraving-signage';
+export type ServiceCategory = 'print-paper' | 'keepsakes-gifts' | 'engraving-signage' | 'physical-services';
 
 export type ServiceAccent = 'cyan' | 'magenta' | 'yellow';
+
+export type ServiceOrderFieldKind = 'select' | 'text' | 'number' | 'checkbox' | 'date' | 'textarea' | 'artwork';
+
+export interface ServiceOrderField {
+  key: string;
+  label: string;
+  kind: ServiceOrderFieldKind;
+  options?: string[];
+  placeholder?: string;
+  required?: boolean;
+  requiredWithoutArtwork?: boolean;
+  defaultValue?: string;
+  helperText?: string;
+}
+
+export interface ServiceOrderFieldAnswer {
+  key: string;
+  label: string;
+  value: string;
+}
 
 export interface ServiceItem {
   id: string;
@@ -14,12 +34,16 @@ export interface ServiceItem {
   accent: ServiceAccent;
   pastelHex: string;
   pricePhp: string;
+  basePricePhp?: number | null;
   reservationFeePhp: string;
+  reservationFeeAmount?: number | null;
   imageSrc?: string;
   sizeNote?: string;
   description: string;
   inquiryGuidance: string;
+  orderFields?: ServiceOrderField[];
   isActive: boolean;
+  isDeleted?: boolean;
 }
 
 export interface ChatDraftPayload {
@@ -72,6 +96,7 @@ export interface Inquiry {
   serviceId: string;
   orderItem?: string;
   message: string;
+  orderFieldAnswers?: Record<string, ServiceOrderFieldAnswer[]>;
   status: InquiryStatus;
   adminSeenAt?: string | null;
   quantity?: number;
@@ -106,9 +131,11 @@ export interface CustomerSession {
   id: string;
   fullName: string;
   email: string;
-  provider: 'google';
+  provider: 'google' | 'email';
   signedInAt: string;
   avatarDataUrl?: string;
+  phoneNumber?: string;
+  addresses?: Array<CustomerAddress | string>;
   roleTitle?: string;
   defaultServiceId?: string;
 }
@@ -116,9 +143,20 @@ export interface CustomerSession {
 export interface ProfileUpdateDraft {
   fullName?: string;
   email?: string;
+  phoneNumber?: string;
+  addresses?: Array<CustomerAddress | string>;
   avatarDataUrl?: string | null;
   roleTitle?: string;
   defaultServiceId?: string;
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phoneNumber: string;
 }
 
 export interface InquiryDraft {
@@ -127,6 +165,7 @@ export interface InquiryDraft {
   email?: string;
   serviceId: string;
   message: string;
+  orderFieldAnswers?: ServiceOrderFieldAnswer[];
   quantity?: number;
   wantsReservation?: boolean;
   reservationFee?: number | null;

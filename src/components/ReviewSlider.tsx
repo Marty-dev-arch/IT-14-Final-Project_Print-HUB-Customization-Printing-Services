@@ -232,7 +232,7 @@ export function ReviewSlider() {
                   maxLength={400}
                   value={quote}
                   onChange={(e) => setQuote(e.target.value)}
-                  placeholder="Share your experience with RJ HUB Printing..."
+                  placeholder="Share your experience with RJ Print HUB..."
                   className="w-full rounded-[10px] border border-[var(--line)] bg-[var(--paper)] px-5 py-3 text-base text-black placeholder:text-[var(--ink-subtle)]"
                 />
               </div>
@@ -336,7 +336,7 @@ export function ReviewSlider() {
                     type="button"
                     onClick={handlePrev}
                     aria-label="Previous review"
-                    className="inline-flex h-9 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
+                    className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -360,7 +360,7 @@ export function ReviewSlider() {
                     type="button"
                     onClick={handleNext}
                     aria-label="Next review"
-                    className="inline-flex h-9 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
+                    className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
                   >
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>

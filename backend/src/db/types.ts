@@ -1,7 +1,27 @@
 export type AdminRole = 'owner' | 'admin' | 'staff';
-export type InquiryStatus = 'Pending' | 'Answered' | 'Completed';
+export type InquiryStatus = 'Pending' | 'Answered' | 'Completed' | 'Cancelled';
 export type ClientOrderStatus = 'Pending' | 'Done' | 'Cancelled';
 export type AuthStage = 'password_ok' | 'pin_ok' | 'mfa_verified';
+
+export type ServiceOrderFieldKind = 'select' | 'text' | 'number' | 'checkbox' | 'date' | 'textarea' | 'artwork';
+
+export interface ServiceOrderFieldRecord {
+  key: string;
+  label: string;
+  kind: ServiceOrderFieldKind;
+  options?: string[];
+  placeholder?: string;
+  required?: boolean;
+  requiredWithoutArtwork?: boolean;
+  defaultValue?: string;
+  helperText?: string;
+}
+
+export interface ServiceOrderFieldAnswerRecord {
+  key: string;
+  label: string;
+  value: string;
+}
 
 export interface AdminRecord {
   id: string;
@@ -48,11 +68,42 @@ export interface CustomerAccountRecord {
   createdAt: string;
 }
 
+export interface CustomerSessionRecord {
+  id: string;
+  customerAccountId: string;
+  tokenHash: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerEmailOtpRecord {
+  email: string;
+  codeHash: string;
+  expiresAt: string;
+}
+
 export interface ServiceRecord {
   id: string;
   serviceName: string;
   description: string;
   isActive: boolean;
+  slug?: string;
+  code?: string;
+  category?: string;
+  categoryLabel?: string;
+  accent?: string;
+  pastelHex?: string;
+  pricePhp?: string;
+  basePricePhp?: number | null;
+  reservationFeePhp?: string;
+  reservationFeeAmount?: number | null;
+  imageSrc?: string;
+  sizeNote?: string;
+  inquiryGuidance?: string;
+  orderFields?: ServiceOrderFieldRecord[];
+  isDeleted?: boolean;
 }
 
 export interface CustomerRecord {
@@ -94,6 +145,7 @@ export interface InquiryRecord {
   serviceId: string;
   orderItem?: string;
   message: string;
+  orderFieldAnswers?: Record<string, ServiceOrderFieldAnswerRecord[]>;
   quantity?: number;
   totalPrice?: number;
   reservationFee?: number | null;
@@ -147,6 +199,8 @@ export interface ReviewRecord {
 
 export interface BackendStore {
   getServices(): Promise<ServiceRecord[]>;
+  getServiceOverrides(): Promise<ServiceRecord[]>;
+  saveServiceOverride(service: ServiceRecord): Promise<void>;
   listAdmins(): Promise<AdminRecord[]>;
   findAdminByEmail(email: string): Promise<AdminRecord | null>;
   findAdminById(id: string): Promise<AdminRecord | null>;
@@ -164,6 +218,14 @@ export interface BackendStore {
     fullName: string;
     avatarUrl?: string;
   }): Promise<CustomerAccountRecord>;
+  findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null>;
+  createCustomerSession(session: Omit<CustomerSessionRecord, 'id' | 'createdAt'>): Promise<CustomerSessionRecord>;
+  findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null>;
+  updateCustomerSession(id: string, patch: Partial<CustomerSessionRecord>): Promise<CustomerSessionRecord | null>;
+  revokeCustomerSession(id: string): Promise<void>;
+  saveCustomerEmailOtp(input: CustomerEmailOtpRecord): Promise<void>;
+  getCustomerEmailOtp(email: string): Promise<CustomerEmailOtpRecord | null>;
+  consumeCustomerEmailOtp(email: string, codeHash: string): Promise<boolean>;
   updateCustomerAvatar(input: {
     email?: string;
     fullName?: string;
@@ -182,11 +244,12 @@ export interface BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord>;
   listInquiries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;
   getInquiryById(id: string): Promise<InquiryRecord | null>;
   getInquiryByRef(ref: string): Promise<InquiryRecord | null>;
-  findCustomerInquiry(input: { email?: string; name?: string }): Promise<InquiryRecord | null>;
+  findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null>;
   getTotalInquirySubmissions(): Promise<number>;
   updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null>;
   markInquirySeen(id: string): Promise<InquiryRecord | null>;

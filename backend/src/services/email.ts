@@ -1,0 +1,35 @@
+import nodemailer from 'nodemailer';
+
+function createTransporter() {
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const password = process.env.SMTP_PASS?.trim();
+  if (!host || !user || !password) {
+    throw new Error('Email delivery is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.');
+  }
+
+  const port = Number(process.env.SMTP_PORT || 587);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('SMTP_PORT must be a valid TCP port.');
+  }
+
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: process.env.SMTP_SECURE?.trim().toLowerCase() === 'true' || port === 465,
+    auth: { user, pass: password },
+  });
+}
+
+export async function sendCustomerEmailCode(email: string, code: string): Promise<void> {
+  const from = process.env.EMAIL_FROM?.trim();
+  if (!from) throw new Error('Email delivery is not configured. Set EMAIL_FROM.');
+
+  await createTransporter().sendMail({
+    from,
+    to: email,
+    subject: 'Your RJ Print HUB verification code',
+    text: `Your RJ Print HUB verification code is ${code}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+    html: `<!doctype html><html><body style="margin:0;background:#f5f9fa;font-family:Arial,sans-serif;color:#17242b"><div style="max-width:520px;margin:32px auto;padding:32px;background:#fff;border:1px solid #dce8ec;border-radius:16px"><p style="margin:0 0 8px;color:#1683a2;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">RJ Print HUB</p><h1 style="margin:0 0 14px;font-size:24px">Verify your email</h1><p style="margin:0 0 20px;color:#53666e;line-height:1.6">Enter this one-time code to continue. It expires in 10 minutes.</p><div style="padding:18px;background:#eff8fa;border-radius:12px;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px">${code}</div><p style="margin:20px 0 0;color:#70828a;font-size:13px;line-height:1.6">If you did not request this code, you can ignore this email. Never share your code with anyone.</p></div></body></html>`,
+  });
+}

@@ -1,0 +1,128 @@
+import { useRef, useState } from 'react';
+import { ArrowRight, Sparkles } from 'lucide-react';
+import { InteractiveSintraBoard, type BoardOrientation, type BoardPreviewCaptureRef } from './InteractiveSintraBoard';
+import type { MugArtworkAdjustment } from './MugArtworkControls';
+import { SintraArtworkControls } from './SintraArtworkControls';
+import type { ChatDraftPayload } from '../types/domain';
+
+interface SintraProductCardProps {
+  active: boolean;
+  renderPreview: boolean;
+  onDraggingChange: (dragging: boolean) => void;
+  onRequest: (draft: ChatDraftPayload) => void;
+}
+
+const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
+
+export function SintraProductCard({ active, renderPreview, onDraggingChange, onRequest }: SintraProductCardProps) {
+  const [orientation, setOrientation] = useState<BoardOrientation>('portrait');
+  const [artwork, setArtwork] = useState<string | null>(null);
+  const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
+  const [holographic, setHolographic] = useState(false);
+  const [holographicIntensity, setHolographicIntensity] = useState(45);
+  const previewCaptureRef = useRef<BoardPreviewCaptureRef['current']>(null);
+  const dimensions = orientation === 'portrait' ? '210 × 297 mm' : '297 × 210 mm';
+  const orientationLabel = orientation === 'portrait' ? 'Portrait' : 'Landscape';
+
+  const requestBoard = () => {
+    const preview = previewCaptureRef.current?.();
+    const artworkDetails = artwork
+      ? `Uploaded artwork preview attached. Image position: horizontal ${adjustment.horizontal}, vertical ${adjustment.vertical}; zoom ${adjustment.zoom.toFixed(2)}×.`
+      : 'No custom artwork uploaded; the sample preview is for reference.';
+    const finishDetails = `Holographic rainbow finish: ${holographic && artwork ? 'on' : 'off'} at ${holographicIntensity}% intensity.`;
+
+    onRequest({
+      text: `A4 Sintra board — ₱200 each\n${dimensions} · ${orientationLabel}\nSolid white PVC · White edges.\n${artworkDetails}\n${finishDetails}\nShowcase artwork is a preview and will be confirmed with the shop before printing.`,
+      imageDataUrl: preview ?? artwork ?? undefined,
+      quantity: 1,
+      serviceNames: ['Sintra Board'],
+    });
+  };
+
+  return (
+    <article className="sintra-product-card" aria-label="Custom A4 Sintra board product card">
+      <div className="sintra-product-card__preview-wrap">
+        <InteractiveSintraBoard
+          active={active}
+          renderPreview={renderPreview}
+          orientation={orientation}
+          artwork={artwork}
+          adjustment={adjustment}
+          holographic={holographic}
+          holographicIntensity={holographicIntensity}
+          previewCaptureRef={previewCaptureRef}
+          onDraggingChange={onDraggingChange}
+        />
+        <span className="mug-product-card__preview-label" aria-hidden="true">
+          <Sparkles size={13} aria-hidden="true" />
+          CUSTOM PRINT PREVIEW
+        </span>
+        <span className="mug-product-card__drag-hint" aria-hidden="true">
+          Drag to rotate
+        </span>
+
+        <div className="sintra-product-card__details mug-product-card__details">
+          <div className="mug-product-card__heading-row">
+            <div className="mug-product-card__title-wrap">
+              <p className="mug-product-card__eyebrow">RIGID PVC · MADE TO DISPLAY</p>
+              <h2>A4 Sintra board.</h2>
+            </div>
+            <p className="mug-product-card__price"><span>Price</span> ₱200</p>
+          </div>
+
+          <p className="sintra-product-card__dimensions">{dimensions} · {orientationLabel}</p>
+          <p className="sintra-product-card__material">Solid white PVC · White edges.</p>
+
+          <div className="sintra-product-card__orientation" role="group" aria-label="Board orientation">
+            <span>Orientation</span>
+            <button
+              type="button"
+              className={orientation === 'portrait' ? 'is-selected' : ''}
+              onClick={() => setOrientation('portrait')}
+              disabled={!active}
+              aria-pressed={orientation === 'portrait'}
+              aria-label="Portrait, 210 by 297 millimeters"
+            >
+              Portrait
+            </button>
+            <button
+              type="button"
+              className={orientation === 'landscape' ? 'is-selected' : ''}
+              onClick={() => setOrientation('landscape')}
+              disabled={!active}
+              aria-pressed={orientation === 'landscape'}
+              aria-label="Landscape, 297 by 210 millimeters"
+            >
+              Landscape
+            </button>
+          </div>
+
+          <div className="mug-product-card__actions">
+            <SintraArtworkControls
+              active={active}
+              artwork={artwork}
+              adjustment={adjustment}
+              holographic={holographic}
+              holographicIntensity={holographicIntensity}
+              onArtworkChange={setArtwork}
+              onAdjustmentChange={setAdjustment}
+              onHolographicChange={setHolographic}
+              onHolographicIntensityChange={setHolographicIntensity}
+            />
+            <button
+              type="button"
+              className="mug-product-card__request"
+              onClick={requestBoard}
+              disabled={!active}
+              aria-label="Request this Sintra board"
+            >
+              <span>Request Now</span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="mug-product-card__preview-note">Artwork and finish are previews and will be confirmed with the shop before printing.</p>
+        </div>
+      </div>
+    </article>
+  );
+}

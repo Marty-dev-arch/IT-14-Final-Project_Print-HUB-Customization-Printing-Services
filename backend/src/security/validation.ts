@@ -73,6 +73,7 @@ export function validateInquiryPayload(body: Record<string, unknown>): string | 
   const email = cleanText(body.email);
   const serviceId = cleanText(body.serviceId);
   const message = cleanText(body.message);
+  const isGeneralInquiry = serviceId === 'General Inquiry';
 
   if (customerName.length < 2 || customerName.length > 100 || !isSafeText(customerName)) {
     return 'Enter a valid full name (2–100 characters).';
@@ -86,10 +87,88 @@ export function validateInquiryPayload(body: Record<string, unknown>): string | 
   if (!serviceId || (!isValidId(serviceId) && serviceId !== 'General Inquiry')) {
     return 'Select a valid service.';
   }
-  if (message.length < 10 || message.length > 2000 || !isSafeText(message)) {
-    return 'Message must be safe text between 10 and 2000 characters.';
+  if (message.length < (isGeneralInquiry ? 2 : 10) || message.length > 2000 || !isSafeText(message)) {
+    return isGeneralInquiry
+      ? 'Question must be safe text between 2 and 2000 characters.'
+      : 'Message must be safe text between 10 and 2000 characters.';
   }
   return null;
+}
+
+export function validateServiceOrderFieldAnswers(
+  fields: ServiceOrderFieldRecord[],
+  rawAnswers: unknown,
+  hasArtwork: boolean,
+): { error: string | null; answers: ServiceOrderFieldAnswerRecord[] } {
+  if (fields.length === 0) {
+    if (rawAnswers === undefined) return { error: null, answers: [] };
+    if (!Array.isArray(rawAnswers) || rawAnswers.length > 20) {
+      return { error: 'Please review the service form answers and try again.', answers: [] };
+    }
+    const seen = new Set<string>();
+    const answers: ServiceOrderFieldAnswerRecord[] = [];
+    for (const raw of rawAnswers) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { error: 'Please review the service form answers and try again.', answers: [] };
+      }
+      const item = raw as Record<string, unknown>;
+      const key = cleanText(item.key);
+      const label = cleanText(item.label);
+      const value = typeof item.value === 'string' ? item.value : '';
+      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) || label.length > 80 || value.length > 500 || !label || !isSafeText(label) || !isSafeText(value)) {
+        return { error: 'Please review the service form answers and try again.', answers: [] };
+      }
+      seen.add(key);
+      answers.push({ key, label, value });
+    }
+    return { error: null, answers };
+  }
+  if (rawAnswers !== undefined && !Array.isArray(rawAnswers)) {
+    return { error: 'Please review the service form answers and try again.', answers: [] };
+  }
+  const submitted = new Map<string, string>();
+  for (const raw of (Array.isArray(rawAnswers) ? rawAnswers : [])) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { error: 'Please review the service form answers and try again.', answers: [] };
+    }
+    const item = raw as Record<string, unknown>;
+    const key = cleanText(item.key);
+    const value = typeof item.value === 'string' ? item.value : '';
+    if (!key || submitted.has(key) || value.length > 500 || !isSafeText(value)) {
+      return { error: 'Please review the service form answers and try again.', answers: [] };
+    }
+    submitted.set(key, value);
+  }
+  if ([...submitted.keys()].some((key) => !fields.some((field) => field.key === key))) {
+    return { error: 'The service form has changed. Refresh the page and try again.', answers: [] };
+  }
+
+  const answers: ServiceOrderFieldAnswerRecord[] = [];
+  for (const field of fields) {
+    const value = submitted.get(field.key) ?? (field.kind === 'checkbox' ? 'false' : '');
+    const hasValue = value.trim().length > 0;
+    const requiredSatisfied = field.kind === 'checkbox' ? value === 'true' : hasValue;
+    if (field.required && !(field.requiredWithoutArtwork && hasArtwork) && !(field.kind === 'artwork' ? hasArtwork : requiredSatisfied)) {
+      return { error: `${field.label} is required.`, answers: [] };
+    }
+    if (hasValue && field.kind === 'number' && !Number.isFinite(Number(value))) {
+      return { error: `Enter a valid number for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.kind === 'select' && !field.options?.includes(value)) {
+      return { error: `Choose a valid option for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.kind === 'checkbox' && value !== 'true' && value !== 'false') {
+      return { error: `Choose a valid answer for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.kind === 'date') {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        return { error: `Enter a valid date for ${field.label}.`, answers: [] };
+      }
+    }
+    answers.push({ key: field.key, label: field.label, value });
+  }
+  return { error: null, answers };
 }
 
 export function validateClientPayload(body: Record<string, unknown>): string | null {
@@ -98,7 +177,7 @@ export function validateClientPayload(body: Record<string, unknown>): string | n
   const notes = cleanText(body.notes);
 
   if (fullName.length < 2 || fullName.length > 100 || !isSafeText(fullName)) {
-    return 'Client name must be 2–100 valid characters.';
+    return 'Customer name must be 2–100 valid characters.';
   }
   if (contactInfo && !isValidContactInfo(contactInfo)) {
     return 'Provide a valid email address or 7–15 digit phone number.';
@@ -135,3 +214,4 @@ export function validateReviewPayload(body: Record<string, unknown>): string | n
   }
   return null;
 }
+import type { ServiceOrderFieldAnswerRecord, ServiceOrderFieldRecord } from '../db/types.js';

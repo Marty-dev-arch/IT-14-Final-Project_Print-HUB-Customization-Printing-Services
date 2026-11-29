@@ -1,0 +1,100 @@
+import { useRef, useState } from 'react';
+import { ArrowRight, Sparkles } from 'lucide-react';
+import {
+  InteractiveClearAcrylicKeychain,
+  type KeychainPreviewCaptureRef,
+} from './InteractiveClearAcrylicKeychain';
+import type { MugArtworkAdjustment } from './MugArtworkControls';
+import { KeychainArtworkControls } from './KeychainArtworkControls';
+import type { ChatDraftPayload } from '../types/domain';
+
+interface ClearAcrylicKeychainProductCardProps {
+  active: boolean;
+  renderPreview: boolean;
+  onDraggingChange: (dragging: boolean) => void;
+  onRequest: (draft: ChatDraftPayload) => void;
+}
+
+const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
+
+export function ClearAcrylicKeychainProductCard({
+  active,
+  renderPreview,
+  onDraggingChange,
+  onRequest,
+}: ClearAcrylicKeychainProductCardProps) {
+  const [artwork, setArtwork] = useState<string | null>(null);
+  const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
+  const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+
+  const requestKeychain = () => {
+    const preview = previewCaptureRef.current?.();
+    const artworkDetails = artwork
+      ? `Uploaded artwork preview attached. Image position: horizontal ${adjustment.horizontal}, vertical ${adjustment.vertical}; zoom ${adjustment.zoom.toFixed(2)}×.`
+      : 'No custom artwork uploaded; showing the clear acrylic insert preview.';
+
+    onRequest({
+      text: `Clear acrylic photo keychain — ₱40 each\nClear acrylic · 3.6 × 6.2 cm body.\n3 × 5 cm printable insert.\n${artworkDetails}\nShowcase artwork is a preview and will be confirmed with the shop before printing.`,
+      imageDataUrl: preview ?? artwork ?? undefined,
+      quantity: 1,
+      serviceNames: ['Custom Keychains'],
+    });
+  };
+
+  return (
+    <article className="keychain-product-card clear-acrylic-keychain-product-card" aria-label="Clear acrylic photo keychain product card">
+      <div className="keychain-product-card__preview-wrap clear-acrylic-keychain-product-card__preview-wrap">
+        <InteractiveClearAcrylicKeychain
+          active={active}
+          renderPreview={renderPreview}
+          artwork={artwork}
+          adjustment={adjustment}
+          previewCaptureRef={previewCaptureRef}
+          onDraggingChange={onDraggingChange}
+        />
+        <span className="mug-product-card__preview-label" aria-hidden="true">
+          <Sparkles size={13} aria-hidden="true" />
+          CLEAR ACRYLIC PREVIEW
+        </span>
+        <span className="mug-product-card__drag-hint" aria-hidden="true">
+          Drag to rotate
+        </span>
+
+        <div className="keychain-product-card__details mug-product-card__details">
+          <div className="mug-product-card__heading-row">
+            <div className="mug-product-card__title-wrap">
+              <p className="mug-product-card__eyebrow">CLEAR ACRYLIC · MADE PERSONAL</p>
+              <h2>Custom photo keychain.</h2>
+            </div>
+            <p className="mug-product-card__price"><span>Price</span> ₱40</p>
+          </div>
+
+          <p className="keychain-product-card__specs">Clear acrylic · 3.6 × 6.2 cm body.</p>
+          <p className="keychain-product-card__specs">3 × 5 cm printable insert.</p>
+
+          <div className="mug-product-card__actions">
+            <KeychainArtworkControls
+              active={active}
+              artwork={artwork}
+              adjustment={adjustment}
+              emptyInsertDescription="the frosted clear acrylic insert"
+              onArtworkChange={setArtwork}
+              onAdjustmentChange={setAdjustment}
+            />
+            <button
+              type="button"
+              className="mug-product-card__request"
+              onClick={requestKeychain}
+              disabled={!active}
+              aria-label="Request a clear acrylic photo keychain"
+            >
+              <span>Request Now</span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="mug-product-card__preview-note">Artwork is a preview and will be confirmed with the shop before printing.</p>
+        </div>
+      </div>
+    </article>
+  );
+}

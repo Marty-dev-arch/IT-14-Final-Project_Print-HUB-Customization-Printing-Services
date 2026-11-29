@@ -61,8 +61,8 @@ export function StudioModal({
       <div
         className={
           isDrawer
-            ? `fixed inset-y-0 right-0 z-10 flex h-full w-full ${widthClass ?? 'max-w-[28rem]'} flex-col bg-white shadow-2xl modal-drawer-enter`
-            : `relative z-10 flex max-h-[calc(100vh-3rem)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl page-enter`
+            ? `fixed inset-y-0 right-0 z-10 flex h-[100dvh] w-full ${widthClass ?? 'max-w-[28rem]'} flex-col bg-white shadow-2xl modal-drawer-enter`
+            : `relative z-10 flex max-h-[calc(100dvh-3rem)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl page-enter`
         }
       >
         <div className="flex items-center justify-between gap-4 border-b border-[#EAEAEA] px-6 py-5">
@@ -78,7 +78,7 @@ export function StudioModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFEFEF] text-black transition-colors hover:bg-[#E2E2E2] cursor-pointer"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#EFEFEF] text-black transition-colors hover:bg-[#E2E2E2] cursor-pointer"
           >
             <X className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
           </button>

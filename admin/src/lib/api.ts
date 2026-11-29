@@ -65,15 +65,37 @@ export function formatDateTime(iso: string): string {
   });
 }
 
-export const SERVICE_NAMES: Record<string, string> = {
+export let SERVICE_NAMES: Record<string, string> = {
   lamination: 'Lamination',
-  'souvenir-making': 'Souvenir Making',
-  'document-printing': 'Document Printing',
-  'sintra-board': 'Sintra Board',
-  'laser-engraving': 'Laser Engraving',
-  'mug-customization': 'Mug Customization',
-  'custom-keychains': 'Custom Keychains',
+  'souvenir-making': 'Acrylic Medal - Customize',
+  'document-printing': 'Document Print',
+  'sintra-board': 'A4 Stand Sintra Board',
+  'laser-engraving': 'Engraving Laser - Customize',
+  'mug-customization': 'Quaff Mug - Customize',
+  'custom-keychains': 'Keychain - Customize',
   'a4-calendar': 'A4 Calendar',
-  'refrigerator-magnets': 'Refrigerator Magnets',
+  'refrigerator-magnets': 'Acrylic Magnet & Ordinary Magnet',
+  'sticker-printing': 'Sticker - Customize',
+  'id-picture-printing': 'ID Picture',
+  'customized-printing-services': 'Sintra Plaque - Customize',
+  'photo-copy': 'Photo Copy',
+  'document-photo-scan': 'Document or Photo Scan',
+  't-shirt-logo-printing': 'T-Shirt Logo Print',
   'General Inquiry': 'General Inquiry',
 };
+
+export async function loadServiceNames(): Promise<void> {
+  try {
+    const response = await fetch(`${BASE_URL}/api/service-overrides`, { credentials: 'include' });
+    if (!response.ok) return;
+    const payload = (await response.json()) as {
+      overrides?: Array<{ id: string; serviceName: string }>;
+    };
+    SERVICE_NAMES = {
+      ...SERVICE_NAMES,
+      ...Object.fromEntries((payload.overrides ?? []).map((service) => [service.id, service.serviceName])),
+    };
+  } catch {
+    // Keep the built-in service names if the API is offline.
+  }
+}

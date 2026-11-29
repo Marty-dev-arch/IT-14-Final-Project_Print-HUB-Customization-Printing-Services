@@ -105,7 +105,7 @@ export function ServiceArtwork({ serviceId, pastelHex, className = '' }: Service
               fontWeight="700"
               transform="skewY(-14)"
             >
-              RJ HUB
+              RJ Print HUB
             </text>
           </g>
           {/* Top Emerald Gift Box */}
@@ -163,7 +163,7 @@ export function ServiceArtwork({ serviceId, pastelHex, className = '' }: Service
               fontWeight="700"
               transform="rotate(-90 19 148)"
             >
-              RJ HUB DOCS
+              RJ Print HUB Docs
             </text>
           </g>
 
@@ -340,7 +340,7 @@ export function ServiceArtwork({ serviceId, pastelHex, className = '' }: Service
               fontWeight="800"
               letterSpacing="0.03em"
             >
-              RJ HUB
+              RJ Print HUB
             </text>
           </g>
         </g>
@@ -349,13 +349,7 @@ export function ServiceArtwork({ serviceId, pastelHex, className = '' }: Service
   );
 }
 
-export function PrintulaServiceCard({
-  service,
-  onCustomize,
-}: {
-  service: ServiceItem;
-  onCustomize?: (serviceId: string) => void;
-}) {
+export function PrintulaServiceCard({ service }: { service: ServiceItem }) {
   const { openInquiryChat, favoriteServiceIds, toggleFavoriteService, isAuthenticated, openSignInPrompt } =
     useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
@@ -365,11 +359,7 @@ export function PrintulaServiceCard({
       openSignInPrompt();
       return;
     }
-    if (onCustomize) {
-      onCustomize(service.id);
-    } else {
-      openInquiryChat(service.id);
-    }
+    openInquiryChat(service.id);
   };
 
   return (
@@ -397,7 +387,7 @@ export function PrintulaServiceCard({
               ? `Remove ${service.serviceName} from favorites`
               : `Add ${service.serviceName} to favorites`
           }
-          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+          className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer ${
             isFavorite
               ? 'border-transparent bg-[#38BDF8] text-black'
               : 'border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] hover:border-[#BAE6FD] hover:text-black'
@@ -415,9 +405,7 @@ export function PrintulaServiceCard({
         type="button"
         onClick={handlePrimaryAction}
         aria-label={
-          onCustomize
-            ? `Customize ${service.serviceName} in 3D`
-            : `Inquire about ${service.serviceName}`
+          `Inquire about ${service.serviceName}`
         }
         className="mt-4 flex flex-1 w-full items-center justify-center pt-2 text-left cursor-pointer"
       >

@@ -1,20 +1,21 @@
 import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
 import { InquiryForm } from '../../components/InquiryForm';
+import { useLanguage } from '../../context/LanguageContext';
 import { ReviewSlider } from '../../components/ReviewSlider';
 import { ScrollReveal } from '../../components/ScrollReveal';
-import { PENDING_OWNER_VERIFICATION_TEXT, SHOP_LOCATION } from '../../data/services';
+import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../../data/services';
 
 const CONTACT_CARDS = [
   {
     id: 'phone',
     label: 'Give us a call',
-    value: PENDING_OWNER_VERIFICATION_TEXT,
+    value: SHOP_PHONE,
     icon: Phone,
   },
   {
     id: 'email',
     label: 'Send us Email',
-    value: PENDING_OWNER_VERIFICATION_TEXT,
+    value: SHOP_EMAIL,
     icon: Mail,
   },
   {
@@ -26,6 +27,7 @@ const CONTACT_CARDS = [
 ] as const;
 
 export function ContactPage() {
+  const { t } = useLanguage();
   return (
     <div>
       <section className="py-14 sm:py-16 lg:py-[4.375rem]">
@@ -35,7 +37,7 @@ export function ContactPage() {
             <div className="hidden overflow-hidden rounded-[10px] border border-[var(--line)] bg-[#DCDCDC] md:block md:w-[297px] md:h-[11.25rem] shrink-0">
               <img
                 src="/contact-phone.png"
-                alt="Green studio handset for RJ HUB Printing inquiries"
+                alt="Green studio handset for RJ Print HUB inquiries"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -43,7 +45,7 @@ export function ContactPage() {
             <div className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] h-48 sm:h-56 md:h-[16rem] md:flex-1">
               <img
                 src="/rjhub-shop-exterior.jpg"
-                alt="RJ HUB Printing storefront in Purok 4, Andili, Mawab, Davao de Oro"
+                alt="RJ Print HUB storefront in Purok 4, Andili, Mawab, Davao de Oro"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -52,10 +54,9 @@ export function ContactPage() {
           {/* Printula Bottom Split: Contact Info Cards on Left, Overlapping Form Card on Right */}
           <div className="mt-8 grid gap-10 lg:mt-10 lg:grid-cols-12 lg:items-start lg:gap-14">
             <div className="lg:col-span-5">
-              <h1 className="heading-style-h2 printula-rise">Contact Us</h1>
+              <h1 className="heading-style-h2 printula-rise">{t('Contact Us')}</h1>
               <p className="text-size-regular printula-rise printula-delay-1 mt-4 max-w-sm">
-                Visit our print studio in Mawab or send your custom printing inquiry directly using
-                the form.
+                {t('Visit our print studio in Mawab or send your custom printing inquiry directly using the form.')}
               </p>
 
               <div className="mt-8 space-y-4">
@@ -69,7 +70,7 @@ export function ContactPage() {
                             <Icon className="h-5 w-5" aria-hidden="true" />
                           </span>
                           <div className="min-w-0">
-                            <p className="text-size-small">{card.label}</p>
+                            <p className="text-size-small">{t(card.label)}</p>
                             <p className="text-size-regular is-black-900 mt-1 break-words">
                               {card.value}
                             </p>

@@ -140,7 +140,7 @@ export function SettingsPage() {
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 inputMode="numeric"
@@ -149,9 +149,9 @@ export function SettingsPage() {
                 value={totpConfirm}
                 onChange={(e) => setTotpConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="Enter 6-digit TOTP code"
-                className="font-mono-code h-10 flex-1 rounded-lg border border-[#DCDCDC] bg-white px-3 text-sm"
+                className="font-mono-code h-11 flex-1 rounded-lg border border-[#DCDCDC] bg-white px-3 text-sm"
               />
-              <button type="submit" className="btn-admin-green">
+              <button type="submit" className="btn-admin-green w-full sm:w-auto">
                 Verify &amp; Activate
               </button>
             </div>

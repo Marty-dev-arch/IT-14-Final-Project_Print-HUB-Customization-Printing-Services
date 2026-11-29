@@ -20,11 +20,63 @@
   --font-mono: 'Poppins', system-ui, -apple-system, sans-serif;
 }
 
+.admin-main-canvas {
+  background-color: #fbf5ed;
+  background-image:
+    radial-gradient(ellipse at 82% 0%, rgba(255, 255, 255, 0.86), transparent 38%),
+    radial-gradient(ellipse at 0% 72%, rgba(250, 222, 213, 0.38), transparent 38%);
+}
+
+@keyframes adminPageEnter {
+  from {
+    opacity: 0.01;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.admin-page-enter {
+  animation: adminPageEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sidebar-toggle-button {
+  inset-inline-end: -8px;
+  top: 32px;
+}
+
+.sidebar-toggle-chevron {
+  transition: transform 220ms ease;
+}
+
+.sidebar-toggle-chevron.is-collapsed {
+  transform: rotate(180deg);
+}
+
+[dir='rtl'] .sidebar-toggle-chevron {
+  transform: scaleX(-1);
+}
+
+[dir='rtl'] .sidebar-toggle-chevron.is-collapsed {
+  transform: rotate(180deg) scaleX(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-toggle-chevron,
+  .admin-page-enter {
+    transition: none;
+    animation: none;
+  }
+}
+
 @layer base {
   html,
   body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100svh;
     background-color: var(--canvas);
     color: var(--ink);
     font-family: var(--font-sans);
@@ -58,6 +110,14 @@
   }
 }
 
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 .font-mono-code {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
@@ -78,6 +138,7 @@
 /* Neutral hairline action button: border turns light blue on click/focus */
 .btn-admin-green {
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
@@ -114,6 +175,7 @@
 
 .btn-admin-danger {
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
@@ -145,6 +207,7 @@
 
 .btn-admin-submit {
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;

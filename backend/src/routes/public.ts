@@ -1,14 +1,17 @@
+import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
-import type { BackendStore } from '../db/types.js';
+import type { BackendStore, CustomerAccountRecord, InquiryRecord } from '../db/types.js';
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
-import { randomToken, sha256Hex } from '../security/crypto.js';
+import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
 import { enforceRateLimit } from '../security/rateLimit.js';
+import { sendCustomerEmailCode } from '../services/email.js';
 import {
   cleanText,
   isValidEmail,
   isValidId,
   validateInquiryPayload,
+  validateServiceOrderFieldAnswers,
   validateReplyPayload,
   validateReviewPayload,
 } from '../security/validation.js';
@@ -22,6 +25,10 @@ interface GoogleTokenInfo {
   aud?: string;
 }
 
+function extractEmailFromText(value: string): string {
+  return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(value)?.[0]?.toLowerCase() ?? '';
+}
+
 function sanitizeAvatarUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -29,6 +36,18 @@ function sanitizeAvatarUrl(raw: unknown): string | undefined {
   if (/^(https:\/\/|\/services\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(trimmed)) {
     return trimmed;
   }
+  return undefined;
+}
+
+function sanitizeInquiryAttachment(raw: unknown, serviceId: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 7_500_000) return undefined;
+  if (/^(https:\/\/|\/services\/|data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,)/i.test(trimmed)) {
+    return trimmed;
+  }
+  const documentDataUrl = /^data:(?:application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain);base64,/i;
+  if (serviceId === 'document-printing' && documentDataUrl.test(trimmed)) return trimmed;
   return undefined;
 }
 
@@ -47,6 +66,96 @@ async function isAnyAdminOnline(store: BackendStore): Promise<boolean> {
 export function createPublicRouter(store: BackendStore): Router {
   const router = Router();
   const isProd = process.env.NODE_ENV === 'production';
+  const emailOtpLifetimeMs = 10 * 60 * 1000;
+
+  function hashCustomerEmailCode(email: string, code: string): string {
+    const secret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
+    if (!secret || secret.length < 32) {
+      throw new Error('Customer email verification is not configured.');
+    }
+    return createHmac('sha256', secret).update(`${email}\0${code}`).digest('hex');
+  }
+
+  async function issueCustomerSession(account: CustomerAccountRecord, res: import('express').Response) {
+    const token = randomToken(32);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    await store.createCustomerSession({
+      customerAccountId: account.id,
+      tokenHash: sha256Hex(token),
+      lastActiveAt: now.toISOString(),
+      expiresAt,
+      revokedAt: null,
+    });
+    res.cookie(CUSTOMER_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProd,
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+  }
+
+  async function getCustomerAccount(req: import('express').Request, res: import('express').Response) {
+    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    if (typeof token !== 'string' || !token) return null;
+    const customerSession = await store.findCustomerSessionByTokenHash(sha256Hex(token));
+    if (!customerSession || customerSession.revokedAt || Date.now() >= new Date(customerSession.expiresAt).getTime()) {
+      if (customerSession && !customerSession.revokedAt) await store.revokeCustomerSession(customerSession.id);
+      res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
+      return null;
+    }
+    const account = await store.findCustomerAccountById(customerSession.customerAccountId);
+    if (!account) {
+      await store.revokeCustomerSession(customerSession.id);
+      res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
+      return null;
+    }
+    if (Date.now() - new Date(customerSession.lastActiveAt).getTime() > 60_000) {
+      await store.updateCustomerSession(customerSession.id, { lastActiveAt: new Date().toISOString() });
+    }
+    return account;
+  }
+
+  function customerOwnsInquiry(account: CustomerAccountRecord, inquiry: InquiryRecord): boolean {
+    const inquiryEmail = (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).trim().toLowerCase();
+    return Boolean(
+      (inquiryEmail && inquiryEmail === account.email.trim().toLowerCase()) ||
+      (account.customerId && inquiry.customerId === account.customerId),
+    );
+  }
+
+  function customerInquiryPayload(inquiry: InquiryRecord) {
+    return {
+      id: inquiry.id,
+      referenceCode: inquiry.referenceCode,
+      customerId: null,
+      customerNameSnapshot: inquiry.customerNameSnapshot,
+      customerContactSnapshot: inquiry.customerContactSnapshot,
+      isCustomerArchived: false,
+      serviceId: inquiry.serviceId,
+      orderItem: inquiry.orderItem,
+      message: inquiry.message,
+      orderFieldAnswers: inquiry.orderFieldAnswers ?? {},
+      status: inquiry.status,
+      adminSeenAt: inquiry.adminSeenAt ?? null,
+      acceptedAt: inquiry.acceptedAt ?? null,
+      quantity: inquiry.quantity ?? 1,
+      totalPrice: inquiry.totalPrice ?? 0,
+      reservationFee: inquiry.reservationFee ?? null,
+      submittedAt: inquiry.submittedAt,
+      updatedAt: inquiry.updatedAt,
+      responses: inquiry.responses.map((response) => ({
+        id: response.id,
+        adminId: null,
+        adminDisplayName: response.adminDisplayName,
+        senderRole: response.senderRole,
+        responseText: response.responseText,
+        imageDataUrl: response.imageDataUrl,
+        respondedAt: response.respondedAt,
+      })),
+    };
+  }
 
   router.get('/health', async (_req, res) => {
     const [adminOnline, totalInquiries] = await Promise.all([
@@ -68,6 +177,11 @@ export function createPublicRouter(store: BackendStore): Router {
   router.get('/services', async (_req, res) => {
     const services = await store.getServices();
     res.json({ services });
+  });
+
+  router.get('/service-overrides', async (_req, res) => {
+    const overrides = await store.getServiceOverrides();
+    res.json({ overrides });
   });
 
   router.get('/reviews', async (_req, res) => {
@@ -113,6 +227,133 @@ export function createPublicRouter(store: BackendStore): Router {
     });
 
     res.status(201).json({ review });
+  });
+
+  router.post('/auth/email/send-code', async (req, res) => {
+    const ip = getClientIp(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = cleanText(body.email).toLowerCase();
+    const mode = body.mode === 'signup' ? 'signup' : body.mode === 'login' ? 'login' : '';
+    const fullName = cleanText(body.fullName);
+
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    if (!mode || (mode === 'signup' && (fullName.length < 2 || fullName.length > 100))) {
+      res.status(400).json({ error: mode ? 'Enter your full name.' : 'Choose Log In or Sign Up.' });
+      return;
+    }
+
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_otp_send_ip', [ip], 10, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_otp_send_email', [email], 3, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many code requests. Please wait before trying again.' });
+      return;
+    }
+
+    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
+    const emailDeliveryConfigured = Boolean(
+      otpSecret && otpSecret.length >= 32 && process.env.EMAIL_FROM?.trim() &&
+      process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim(),
+    );
+    if (!emailDeliveryConfigured) {
+      res.status(503).json({ error: 'Email verification is not configured yet. Please contact the shop.' });
+      return;
+    }
+
+    const code = String(randomInt(0, 10_000)).padStart(4, '0');
+    const codeHash = hashCustomerEmailCode(email, code);
+    const expiresAt = new Date(Date.now() + emailOtpLifetimeMs).toISOString();
+    await store.saveCustomerEmailOtp({ email, codeHash, expiresAt });
+
+    try {
+      await sendCustomerEmailCode(email, code);
+    } catch {
+      await store.consumeCustomerEmailOtp(email, codeHash);
+      res.status(502).json({ error: 'We could not send the verification email. Please try again shortly.' });
+      return;
+    }
+
+    res.json({ message: 'Verification code sent.', expiresInSeconds: emailOtpLifetimeMs / 1000 });
+  });
+
+  router.post('/auth/email/verify-code', async (req, res) => {
+    const ip = getClientIp(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = cleanText(body.email).toLowerCase();
+    const code = cleanText(body.code);
+    const mode = body.mode === 'signup' ? 'signup' : body.mode === 'login' ? 'login' : '';
+    const fullName = cleanText(body.fullName);
+
+    if (!isValidEmail(email) || !/^\d{4}$/.test(code) || !mode) {
+      res.status(400).json({ error: 'Enter the four-digit code sent to your email.' });
+      return;
+    }
+    if (mode === 'signup' && (fullName.length < 2 || fullName.length > 100)) {
+      res.status(400).json({ error: 'Enter your full name before verifying your email.' });
+      return;
+    }
+    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
+    if (!otpSecret || otpSecret.length < 32) {
+      res.status(503).json({ error: 'Email verification is not configured yet. Please contact the shop.' });
+      return;
+    }
+
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_otp_verify_ip', [ip], 15, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_otp_verify_email', [email], 5, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many code attempts. Request a new code later.' });
+      return;
+    }
+
+    const challenge = await store.getCustomerEmailOtp(email);
+    if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      if (challenge) await store.consumeCustomerEmailOtp(email, challenge.codeHash);
+      res.status(400).json({ error: 'This code has expired. Request a new one.' });
+      return;
+    }
+
+    const codeHash = hashCustomerEmailCode(email, code);
+    if (!timingSafeEqualStr(codeHash, challenge.codeHash)) {
+      res.status(400).json({ error: 'That code is incorrect. Check the email and try again.' });
+      return;
+    }
+    if (!(await store.consumeCustomerEmailOtp(email, codeHash))) {
+      res.status(400).json({ error: 'This code was already used. Request a new one.' });
+      return;
+    }
+
+    const account = await store.upsertGoogleCustomer({
+      googleSub: `email-${sha256Hex(email)}`,
+      email,
+      fullName: mode === 'signup' ? fullName : '',
+    });
+    await store.appendActivityLog({
+      actorType: 'customer',
+      actorId: account.id,
+      actorIdentity: account.email,
+      category: 'customer_auth',
+      action: 'CUSTOMER_EMAIL_OTP_SIGNIN',
+      description: `Customer ${account.fullName} verified their email and signed in.`,
+      targetType: 'customer_account',
+      targetId: account.id,
+      metadata: { ip },
+    });
+
+    await issueCustomerSession(account, res);
+    res.json({
+      customer: {
+        id: account.id,
+        fullName: account.fullName,
+        email: account.email,
+        avatarUrl: account.avatarUrl,
+      },
+    });
   });
 
   router.post('/auth/google', async (req, res) => {
@@ -221,20 +462,9 @@ export function createPublicRouter(store: BackendStore): Router {
         res.status(502).json({ error: 'Unable to verify Google token right now.' });
         return;
       }
-    } else if (!configuredClientId) {
-      // Development fallback only when GOOGLE_CLIENT_ID is not provisioned yet
-      const rawName = cleanText(body.fullName) || 'Print HUB Customer';
-      const rawEmail =
-        cleanText(body.email) ||
-        `${rawName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}@gmail.com`;
-      if (!isValidEmail(rawEmail) || rawName.length < 2) {
-        res.status(400).json({ error: 'Valid name and email are required.' });
-        return;
-      }
-      email = rawEmail.toLowerCase();
-      fullName = rawName;
-      avatarUrl = sanitizeAvatarUrl(body.avatarUrl);
-      googleSub = `local-${sha256Hex(email).slice(0, 24)}`;
+    } else if (!configuredClientId || (authCode && !configuredClientSecret)) {
+      res.status(503).json({ error: 'Google Sign-In is not configured on the server.' });
+      return;
     } else {
       res.status(400).json({ error: 'Google credential token is required.' });
       return;
@@ -259,13 +489,7 @@ export function createPublicRouter(store: BackendStore): Router {
       metadata: { ip },
     });
 
-    res.cookie(CUSTOMER_COOKIE_NAME, randomToken(24), {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProd,
-      path: '/',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    await issueCustomerSession(account, res);
 
     res.json({
       customer: {
@@ -278,6 +502,11 @@ export function createPublicRouter(store: BackendStore): Router {
   });
 
   router.post('/auth/profile', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
     const ip = getClientIp(req);
     const limit = await enforceRateLimit(store, 'pub_profile_update', [ip], 20, 300);
     if (!limit.allowed) {
@@ -289,10 +518,29 @@ export function createPublicRouter(store: BackendStore): Router {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const avatarUrl = body.avatarUrl === null ? null : (sanitizeAvatarUrl(body.avatarUrl) ?? null);
     await store.updateCustomerAvatar({
-      email: cleanText(body.email) || undefined,
-      fullName: cleanText(body.fullName) || undefined,
+      email: account.email,
+      fullName: cleanText(body.fullName) || account.fullName,
       avatarUrl,
     });
+    res.json({ ok: true });
+  });
+
+  router.get('/auth/customer/me', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    res.json({ customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl } });
+  });
+
+  router.post('/auth/customer/logout', async (req, res) => {
+    const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
+    if (typeof token === 'string' && token) {
+      const current = await store.findCustomerSessionByTokenHash(sha256Hex(token));
+      if (current && !current.revokedAt) await store.revokeCustomerSession(current.id);
+    }
+    res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
     res.json({ ok: true });
   });
 
@@ -322,22 +570,94 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
 
+    const signedInCustomer = await getCustomerAccount(req, res);
+
+    const selectedServiceId = cleanText(body.serviceId);
+    const selectedService = selectedServiceId === 'General Inquiry'
+      ? undefined
+      : (await store.getServices()).find((service) => service.id === selectedServiceId);
+    const selectedServiceOrderFields = (selectedService?.orderFields ?? [])
+      .filter((field) => !(selectedServiceId === 'document-printing' && field.key === 'printSides'))
+      .map((field) =>
+      selectedServiceId === 'document-printing' && field.key === 'customColorDetails'
+        ? { ...field, label: 'How many pages have color?', kind: 'number' as const, placeholder: 'Enter the number of color pages.', required: false }
+        : selectedServiceId === 'document-printing' && field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
+          ? { ...field, options: [...(field.options ?? []), 'Custom'] }
+          : field,
+      );
+    if (selectedServiceId === 'mug-customization' && !selectedServiceOrderFields.some((field) => field.key === 'mugPackaging')) {
+      selectedServiceOrderFields.push({
+        key: 'mugPackaging',
+        label: 'Mug packaging',
+        kind: 'select',
+        options: ['No Box', 'With Box'],
+        required: false,
+      });
+    }
+    if (
+      selectedService
+      && selectedServiceOrderFields.length > 0
+      && !selectedServiceOrderFields.some((field) => field.key === 'preferredDate')
+    ) {
+      selectedServiceOrderFields.push({
+        key: 'preferredDate',
+        label: 'Preferred Date',
+        kind: 'date',
+        required: false,
+      });
+    }
+    if (selectedServiceId === 'document-printing' && selectedServiceOrderFields.length > 0 && !selectedServiceOrderFields.some((field) => field.key === 'customColorDetails')) {
+      const colorModeIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'colorMode');
+      selectedServiceOrderFields.splice(colorModeIndex >= 0 ? colorModeIndex + 1 : selectedServiceOrderFields.length, 0, {
+        key: 'customColorDetails',
+        label: 'How many pages have color?',
+        kind: 'number',
+        required: false,
+      });
+    }
+    const configuredAnswers = validateServiceOrderFieldAnswers(
+      selectedServiceOrderFields,
+      body.orderFieldAnswers,
+      Boolean(sanitizeInquiryAttachment(body.imageDataUrl, selectedServiceId)?.startsWith('data:')),
+    );
+    if (configuredAnswers.error) {
+      res.status(400).json({ error: configuredAnswers.error });
+      return;
+    }
+    const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
+    const preferredDate = submittedOrderAnswers.get('preferredDate')?.trim() ?? '';
+    if (preferredDate) {
+      const date = new Date(`${preferredDate}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== preferredDate) {
+        res.status(400).json({ error: 'Enter a valid preferred date.' });
+        return;
+      }
+    }
+    if (selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
+      const colorPageCount = submittedOrderAnswers.get('customColorDetails')?.trim() ?? '';
+      if (!/^\d+$/.test(colorPageCount) || Number(colorPageCount) < 1) {
+        res.status(400).json({ error: 'Enter a whole number of color pages.' });
+        return;
+      }
+    }
+
     const qtyRaw = Number(body.quantity);
     const totalRaw = Number(body.totalPrice);
     const resRaw = body.reservationFee !== undefined && body.reservationFee !== null ? Number(body.reservationFee) : undefined;
     const inquiry = await store.createInquiry({
-      customerName: cleanText(body.customerName),
-      contactInfo: cleanText(body.contactInfo),
-      email: cleanText(body.email) || undefined,
+      customerName: signedInCustomer?.fullName ?? cleanText(body.customerName),
+      contactInfo: cleanText(body.contactInfo) || signedInCustomer?.email || '',
+      email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
       serviceId: cleanText(body.serviceId),
       message: cleanText(body.message),
       referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
-      avatarUrl: sanitizeAvatarUrl(body.avatarUrl),
+      avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),
       quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
       totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
       reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
       wantsReservation: body.wantsReservation === true,
-      imageDataUrl: sanitizeAvatarUrl(body.imageDataUrl),
+      imageDataUrl: sanitizeInquiryAttachment(body.imageDataUrl, selectedServiceId),
+      orderFieldAnswers: configuredAnswers.answers,
     });
 
     await store.appendActivityLog({
@@ -355,49 +675,55 @@ export function createPublicRouter(store: BackendStore): Router {
     res.status(201).json({ inquiry });
   });
 
-  router.get('/inquiries/by-customer', async (req, res) => {
-    const email = cleanText(req.query.email);
-    const name = cleanText(req.query.name);
-    if (!email && !name) {
-      res.json({ inquiry: null });
+  async function listCustomerInquiries(email: string, customerId: string | null) {
+    return (await store.listInquiries())
+      .filter((inquiry) => {
+        const inquiryEmail = (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).toLowerCase();
+        return !inquiry.isCustomerArchived && Boolean(
+          (email && inquiryEmail === email.toLowerCase()) ||
+          (customerId && inquiry.customerId === customerId),
+        );
+      })
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  router.get('/inquiries/mine', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required to view requests.' });
       return;
     }
-    const inquiry = await store.findCustomerInquiry({ email, name });
+    const inquiries = await listCustomerInquiries(account.email, account.customerId);
     const adminOnline = await isAnyAdminOnline(store);
     res.json({
       adminOnline,
-      inquiry: inquiry
-        ? {
-            id: inquiry.id,
-            referenceCode: inquiry.referenceCode,
-            customerId: inquiry.customerId,
-            customerNameSnapshot: inquiry.customerNameSnapshot,
-            customerContactSnapshot: inquiry.customerContactSnapshot,
-            serviceId: inquiry.serviceId,
-            orderItem: inquiry.orderItem,
-            message: inquiry.message,
-            status: inquiry.status,
-            adminSeenAt: inquiry.adminSeenAt ?? null,
-            acceptedAt: inquiry.acceptedAt ?? null,
-            quantity: inquiry.quantity ?? 1,
-            totalPrice: inquiry.totalPrice ?? 0,
-            reservationFee: inquiry.reservationFee ?? null,
-            submittedAt: inquiry.submittedAt,
-            updatedAt: inquiry.updatedAt,
-            responses: inquiry.responses,
-          }
-        : null,
+      inquiries: inquiries.map(customerInquiryPayload),
     });
   });
 
+  router.get('/inquiries/by-customer', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required to view requests.' });
+      return;
+    }
+    const inquiries = await listCustomerInquiries(account.email, account.customerId);
+    res.json({ adminOnline: await isAnyAdminOnline(store), inquiries: inquiries.map(customerInquiryPayload), inquiry: inquiries[0] ? customerInquiryPayload(inquiries[0]) : null });
+  });
+
   router.get('/inquiries/by-ref/:ref', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required to view this request.' });
+      return;
+    }
     const ref = cleanText(req.params.ref);
     if (!isValidId(ref)) {
       res.status(400).json({ error: 'Invalid inquiry reference.' });
       return;
     }
     const inquiry = await store.getInquiryByRef(ref);
-    if (!inquiry) {
+    if (!inquiry || !customerOwnsInquiry(account, inquiry)) {
       res.status(404).json({ error: 'Inquiry reference not found.' });
       return;
     }
@@ -406,26 +732,15 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const adminOnline = await isAnyAdminOnline(store);
-    res.json({
-      adminOnline,
-      inquiry: {
-        id: inquiry.id,
-        referenceCode: inquiry.referenceCode,
-        serviceId: inquiry.serviceId,
-        orderItem: inquiry.orderItem,
-        status: inquiry.status,
-        adminSeenAt: inquiry.adminSeenAt ?? null,
-        acceptedAt: inquiry.acceptedAt ?? null,
-        quantity: inquiry.quantity ?? 1,
-        totalPrice: inquiry.totalPrice ?? 0,
-        reservationFee: inquiry.reservationFee ?? null,
-        updatedAt: inquiry.updatedAt,
-        responses: inquiry.responses,
-      },
-    });
+    res.json({ adminOnline, inquiry: customerInquiryPayload(inquiry) });
   });
 
   router.post('/inquiries/by-ref/:ref/messages', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required to send a message.' });
+      return;
+    }
     const ip = getClientIp(req);
     const limit = await enforceRateLimit(store, 'pub_inquiry_msg', [ip], 20, 300);
     if (!limit.allowed) {
@@ -448,7 +763,7 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const inquiry = await store.getInquiryByRef(ref);
-    if (!inquiry) {
+    if (!inquiry || !customerOwnsInquiry(account, inquiry)) {
       res.status(404).json({ error: 'Inquiry reference not found.' });
       return;
     }
@@ -468,7 +783,7 @@ export function createPublicRouter(store: BackendStore): Router {
     const saved = await store.addInquiryResponse({
       inquiryId: inquiry.id,
       adminId: null,
-      adminDisplayName: cleanText(body.senderName) || inquiry.customerNameSnapshot,
+      adminDisplayName: account.fullName,
       senderRole: 'customer',
       responseText: cleanText(body.messageText ?? body.responseText),
       imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
@@ -490,7 +805,14 @@ export function createPublicRouter(store: BackendStore): Router {
       await store.setInquiryReservation(inquiry.id, feeNum);
     }
 
-    res.status(201).json(saved);
+    res.status(201).json({ inquiry: customerInquiryPayload(saved.inquiry), response: {
+      id: saved.response.id,
+      adminDisplayName: saved.response.adminDisplayName,
+      senderRole: saved.response.senderRole,
+      responseText: saved.response.responseText,
+      imageDataUrl: saved.response.imageDataUrl,
+      respondedAt: saved.response.respondedAt,
+    } });
   });
 
   return router;

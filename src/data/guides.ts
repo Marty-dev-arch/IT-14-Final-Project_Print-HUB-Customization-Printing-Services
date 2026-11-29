@@ -22,7 +22,7 @@ export const PRINT_GUIDES: readonly PrintGuide[] = [
       'Simple resolution, margin, and text-outline checks that keep prints crisp on paper, magnets, and mugs.',
     serviceId: 'document-printing',
     photoSrc: '/rjhub-shop-interior.jpg',
-    photoAlt: 'Inside the RJ HUB Printing studio workstation',
+    photoAlt: 'Inside the RJ Print HUB studio workstation',
     points: [
       'Export logos or crests as high-resolution PNG or PDF files so edges remain crisp.',
       'Leave clear breathing room around borders for trimmed cards, magnets, and laminated IDs.',
@@ -102,7 +102,7 @@ export const PRINT_GUIDES: readonly PrintGuide[] = [
       'Balance logos, photos, and individual names cleanly around the mug handle.',
     serviceId: 'mug-customization',
     photoSrc: '/blog/custom-mugs.jpg',
-    photoAlt: 'Batch of custom printed christening ceramic mugs at RJ HUB Printing',
+    photoAlt: 'Batch of custom printed christening ceramic mugs at RJ Print HUB',
     points: [
       'Decide whether all mugs share one graphic or carry individual recipient names.',
       'Keep key faces and text centered away from the handle zone.',

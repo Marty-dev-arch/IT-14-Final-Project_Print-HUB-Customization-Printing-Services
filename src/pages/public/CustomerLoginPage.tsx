@@ -1,25 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
 import { ServiceArtwork } from '../../components/ServiceArtwork';
 import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SERVICES } from '../../data/services';
-import { localCustomerPrefsService } from '../../services/localRepository';
-import type { CustomerSession } from '../../types/domain';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
+type CustomerAuthMode = 'login' | 'signup';
 
 const IS_JSDOM = typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom');
-
-interface GoogleAccountsId {
-  initialize: (opts: {
-    client_id: string;
-    callback: (res: { credential?: string }) => void;
-  }) => void;
-  renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
-}
 
 interface GoogleAccountsOAuth2 {
   initCodeClient: (opts: {
@@ -35,7 +28,6 @@ declare global {
   interface Window {
     google?: {
       accounts?: {
-        id?: GoogleAccountsId;
         oauth2?: GoogleAccountsOAuth2;
       };
     };
@@ -43,232 +35,250 @@ declare global {
 }
 
 export function CustomerLoginPage() {
-  const { customerSession, signInCustomerWithGoogle, signOutCustomer } = useAppStore();
+  const { t } = useLanguage();
+  const { customerSession, signInCustomerWithGoogle, signInCustomerWithEmail, signOutCustomer } = useAppStore();
   const navigate = useNavigate();
-  const googleBtnRef = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+  const [authMode, setAuthMode] = useState<CustomerAuthMode>(() =>
+    new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login',
+  );
+  const isSignUp = authMode === 'signup';
+  const requestedReturnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const returnTo = typeof requestedReturnTo === 'string'
+    && requestedReturnTo.startsWith('/')
+    && !requestedReturnTo.startsWith('//')
+    && !requestedReturnTo.startsWith('/login')
+    ? requestedReturnTo
+    : '/';
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
-  const [savedAccount] = useState<CustomerSession | null>(() =>
-    localCustomerPrefsService.getLastSavedCustomerAccount(),
-  );
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [authStep, setAuthStep] = useState<'email' | 'code'>('email');
   const [identifierInput, setIdentifierInput] = useState('');
+  const [fullNameInput, setFullNameInput] = useState('');
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Load official Google Identity Services library and render button when no saved account
+  // Load Google Identity Services for the custom button shown below the form.
   useEffect(() => {
-    if (!googleClientId || customerSession) return;
-
-    const initGis = () => {
-      const gid = window.google?.accounts?.id;
-      if (!gid || savedAccount || !googleBtnRef.current) return;
-      gid.initialize({
-        client_id: googleClientId,
-        callback: async (response) => {
-          if (!response.credential) return;
-          setSubmitting(true);
-          setAuthError(null);
-          try {
-            const apiRes = await fetch('/api/auth/google', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ credential: response.credential }),
-            });
-            const data = (await apiRes.json()) as {
-              customer?: { fullName: string; email: string; avatarUrl?: string };
-              error?: string;
-            };
-            if (!apiRes.ok || !data.customer) {
-              throw new Error(data.error || 'Google verification failed.');
-            }
-            signInCustomerWithGoogle(
-              data.customer.fullName,
-              data.customer.email,
-              data.customer.avatarUrl,
-            );
-            navigate('/');
-          } catch (err) {
-            setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
-          } finally {
-            setSubmitting(false);
-          }
-        },
-      });
-      gid.renderButton(googleBtnRef.current, {
-        theme: 'outline',
-        size: 'large',
-        shape: 'pill',
-        width: 384,
-      });
-    };
-
-    if (window.google?.accounts?.id) {
-      initGis();
-      return;
-    }
+    if (!googleClientId || customerSession || window.google?.accounts?.oauth2) return;
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (existingScript) return;
 
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
-    script.onload = initGis;
     document.head.appendChild(script);
-  }, [googleClientId, customerSession, savedAccount, navigate, signInCustomerWithGoogle]);
+  }, [googleClientId, customerSession]);
 
-  async function completeCustomerLogin(name: string, email?: string, avatarUrl?: string) {
-    const cleanName = name.trim() || 'Print HUB Customer';
-    const cleanEmail = email?.trim().toLowerCase() ?? '';
+  async function startEmailVerification(email: string) {
+    const cleanEmail = email.trim().toLowerCase();
     if (IS_JSDOM) {
-      signInCustomerWithGoogle(cleanName, cleanEmail || undefined, avatarUrl);
-      navigate('/');
+      signInCustomerWithEmail(isSignUp ? fullNameInput.trim() : '', cleanEmail);
+      navigate(returnTo, { replace: true });
       return;
     }
     setSubmitting(true);
     setAuthError(null);
     try {
-      const apiRes = await fetch('/api/auth/google', {
+      const apiRes = await fetch('/api/auth/email/send-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          fullName: cleanName,
-          email: cleanEmail || undefined,
-          avatarUrl,
+          email: cleanEmail,
+          fullName: isSignUp ? fullNameInput.trim() : undefined,
+          mode: isSignUp ? 'signup' : 'login',
         }),
       });
-      if (apiRes.ok) {
-        const data = (await apiRes.json()) as {
-          customer?: { fullName: string; email: string; avatarUrl?: string };
-        };
-        if (data.customer) {
-          signInCustomerWithGoogle(
-            data.customer.fullName,
-            data.customer.email,
-            data.customer.avatarUrl ?? avatarUrl,
-          );
-          navigate('/');
-          return;
-        }
+      const data = (await apiRes.json()) as { error?: string };
+      if (!apiRes.ok) {
+        throw new Error(data.error || 'Unable to send a verification code.');
       }
-      signInCustomerWithGoogle(cleanName, cleanEmail || undefined, avatarUrl);
-      navigate('/');
-    } catch {
-      signInCustomerWithGoogle(cleanName, cleanEmail || undefined, avatarUrl);
-      navigate('/');
+      setPendingEmail(cleanEmail);
+      setVerificationCode('');
+      setAuthStep('code');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send a verification code.');
     } finally {
       setSubmitting(false);
     }
   }
 
-  function handleSavedAccountContinue() {
-    if (!savedAccount) return;
-    if (googleClientId && !IS_JSDOM && window.google?.accounts?.oauth2) {
-      handleGooglePopupContinue();
+  async function handleEmailCodeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^\d{4}$/.test(verificationCode)) {
+      setAuthError('Enter the four-digit code sent to your email.');
       return;
     }
-    void completeCustomerLogin(savedAccount.fullName, savedAccount.email, savedAccount.avatarDataUrl);
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const apiRes = await fetch('/api/auth/email/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: pendingEmail,
+          code: verificationCode,
+          fullName: isSignUp ? fullNameInput.trim() : undefined,
+          mode: isSignUp ? 'signup' : 'login',
+        }),
+      });
+      const data = (await apiRes.json()) as {
+        customer?: { fullName: string; email: string; avatarUrl?: string };
+        error?: string;
+      };
+      if (!apiRes.ok || !data.customer) {
+        throw new Error(data.error || 'Email verification failed.');
+      }
+      signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+      navigate(returnTo, { replace: true });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Email verification failed.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function handleGooglePopupContinue() {
-    if (googleClientId && !IS_JSDOM) {
-      const oauth2 = window.google?.accounts?.oauth2;
-      if (!oauth2) {
-        setAuthError('Google Sign-In is still loading. Please try again.');
-        return;
-      }
-      const client = oauth2.initCodeClient({
-        client_id: googleClientId,
-        scope: 'openid email profile',
-        ux_mode: 'popup',
-        prompt: 'select_account',
-        callback: async (res) => {
-          if (!res.code) return;
-          setSubmitting(true);
-          setAuthError(null);
-          try {
-            const apiRes = await fetch('/api/auth/google', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ code: res.code, redirectUri: 'postmessage' }),
-            });
-            const data = (await apiRes.json()) as {
-              customer?: { fullName: string; email: string; avatarUrl?: string };
-              error?: string;
-            };
-            if (!apiRes.ok || !data.customer) {
-              throw new Error(data.error || 'Google authentication failed.');
-            }
-            signInCustomerWithGoogle(
-              data.customer.fullName,
-              data.customer.email,
-              data.customer.avatarUrl,
-            );
-            navigate('/');
-          } catch (err) {
-            setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
-          } finally {
-            setSubmitting(false);
-          }
-        },
-      });
-      client.requestCode();
+    if (IS_JSDOM) {
+      signInCustomerWithGoogle('Google Customer');
+      navigate(returnTo, { replace: true });
       return;
     }
-    void completeCustomerLogin('Google Customer');
+    if (!googleClientId) {
+      setAuthError('Google Sign-In is not configured. Add VITE_GOOGLE_CLIENT_ID to enable Google account selection.');
+      return;
+    }
+
+    const oauth2 = window.google?.accounts?.oauth2;
+    if (!oauth2) {
+      setAuthError('Google Sign-In is still loading. Please try again.');
+      return;
+    }
+    const client = oauth2.initCodeClient({
+      client_id: googleClientId,
+      scope: 'openid email profile',
+      ux_mode: 'popup',
+      prompt: 'select_account',
+      callback: async (res) => {
+        if (!res.code) return;
+        setSubmitting(true);
+        setAuthError(null);
+        try {
+          const apiRes = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ code: res.code, redirectUri: 'postmessage' }),
+          });
+          const data = (await apiRes.json()) as {
+            customer?: { fullName: string; email: string; avatarUrl?: string };
+            error?: string;
+          };
+          if (!apiRes.ok || !data.customer) {
+            throw new Error(data.error || 'Google authentication failed.');
+          }
+          signInCustomerWithGoogle(
+            data.customer.fullName,
+            data.customer.email,
+            data.customer.avatarUrl,
+          );
+          navigate(returnTo, { replace: true });
+        } catch (err) {
+          setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    });
+    client.requestCode();
   }
 
   function handleIdentifierSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const raw = identifierInput.trim();
-    if (!raw) {
-      setAuthError('Enter your email or username.');
+    const raw = identifierInput.trim().toLowerCase();
+    if (isSignUp) {
+      const fullName = fullNameInput.trim();
+      if (!fullName) {
+        setAuthError('Enter your full name.');
+        return;
+      }
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
+      setAuthError('Enter a valid email address.');
       return;
     }
-    if (raw.includes('@')) {
-      const prefix = raw.split('@')[0] || 'Customer';
-      const derivedName =
-        savedAccount && savedAccount.email.toLowerCase() === raw.toLowerCase()
-          ? savedAccount.fullName
-          : prefix.replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-      void completeCustomerLogin(derivedName, raw);
-      return;
-    }
-    const matchingSavedEmail =
-      savedAccount && savedAccount.fullName.toLowerCase() === raw.toLowerCase()
-        ? savedAccount.email
-        : undefined;
-    void completeCustomerLogin(raw, matchingSavedEmail);
+    void startEmailVerification(raw);
   }
 
-  const savedFirstName = savedAccount?.fullName.split(/\s+/)[0] || savedAccount?.fullName || '';
+  const handleAuthModeChange = (mode: CustomerAuthMode) => {
+    setAuthMode(mode);
+    setAuthError(null);
+    setIdentifierInput('');
+    setFullNameInput('');
+    setAuthStep('email');
+    navigate(mode === 'signup' ? '/login?mode=signup' : '/login', {
+      replace: true,
+      state: location.state,
+    });
+  };
+
+  const googleAuthOption = (
+    <button
+      type="button"
+      disabled={submitting}
+      onClick={handleGooglePopupContinue}
+      className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-[#DCDCDC] bg-white px-4 text-sm font-medium text-black transition-colors hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
+    >
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z" />
+        <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.5 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.05v3.14C3.06 21.17 7.21 24 12 24z" />
+        <path fill="#FBBC05" d="M5.03 14.04c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.22H1.05C.38 7.56 0 9.08 0 10.7s.38 3.14 1.05 4.48l3.98-1.14z" />
+        <path fill="#EA4335" d="M12 4.75c1.79 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.08 15.29 0 12 0 7.21 0 3.06 2.83 1.05 6.96l3.98 3.14C6.01 7.16 8.76 4.75 12 4.75z" />
+      </svg>
+      {t('Continue with Google')}
+    </button>
+  );
+
+  if (Boolean(customerSession)) {
+    return <Navigate to={returnTo} replace />;
+  }
 
   return (
-    <div className="min-h-screen grid bg-[var(--paper)] text-black lg:grid-cols-12">
+    <div className="page-enter min-h-screen grid bg-[var(--paper)] text-black lg:grid-cols-12">
       <div className="flex flex-col justify-between bg-[var(--paper)] px-6 py-8 sm:px-12 lg:col-span-6 lg:px-16 lg:py-12">
-        <div>
+        <div className="flex items-center justify-between gap-4">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-black"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back
+            {t('Back')}
           </Link>
+          <LanguageSwitcher />
         </div>
 
         <div className="mx-auto my-8 w-full max-w-[24rem]">
           <div className="mb-5 flex justify-center">
             <img
-              src="/rj-logo-mark.jpg"
+              src="/rj-print-hub-logo.png"
               alt="RJ Print HUB"
               className="h-11 w-auto rounded-lg object-contain mix-blend-multiply"
             />
           </div>
 
           <h1 className="heading-style-h3 text-center">
-            {customerSession ? 'Your account' : 'Welcome back'}
+            {authStep === 'code'
+              ? t('Check your email')
+              : t(customerSession ? 'Your account' : isSignUp ? 'Create your account' : 'Welcome back')}
           </h1>
 
           {authError && (
@@ -301,114 +311,84 @@ export function CustomerLoginPage() {
               </div>
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <Link to="/" className="btn-lime-clean flex-1">
-                  Continue
+                  {t('Continue')}
                 </Link>
                 <Link to="/settings" className="btn-printula-soft">
-                  Settings
+                  {t('Settings')}
                 </Link>
                 <button
                   type="button"
-                  onClick={signOutCustomer}
+                  onClick={() => setSignOutConfirmOpen(true)}
                   className="inline-flex items-center justify-center rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#A3003D] hover:border-[#A3003D] cursor-pointer"
                 >
-                  Sign Out
+                  {t('Sign Out')}
                 </button>
               </div>
             </div>
           ) : (
             <div className="mt-6">
-              {/* Single remembered-email pill (opens Google account chooser) OR single Google Sign-In */}
-              {savedAccount ? (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleSavedAccountContinue}
-                  className="flex h-12 w-full items-center justify-between gap-3 rounded-full border border-[#DCDCDC] bg-white px-3.5 text-left transition-colors hover:border-[#BDBDBD] hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <ProfileAvatar
-                      name={savedAccount.fullName}
-                      avatarUrl={savedAccount.avatarDataUrl}
-                      size="sm"
-                    />
-                    <div className="min-w-0 leading-tight">
-                      <p className="truncate text-xs font-semibold text-[#0D0C22]">
-                        Continue as {savedFirstName}
-                      </p>
-                      <p className="truncate text-[11px] text-[#6E6D7A]">{savedAccount.email}</p>
-                    </div>
-                  </div>
-                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.5 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.05v3.14C3.06 21.17 7.21 24 12 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.03 14.04c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.22H1.05C.38 7.56 0 9.08 0 10.7s.38 3.14 1.05 4.48l3.98-1.14z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.79 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.08 15.29 0 12 0 7.21 0 3.06 2.83 1.05 6.96l3.98 3.14C6.01 7.16 8.76 4.75 12 4.75z"
-                    />
-                  </svg>
-                </button>
-              ) : googleClientId && !IS_JSDOM ? (
-                <div ref={googleBtnRef} className="flex justify-center" />
-              ) : (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleGooglePopupContinue}
-                  className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-[#DCDCDC] bg-white px-4 text-sm font-medium text-black transition-colors hover:bg-[#FAFAFA] cursor-pointer disabled:opacity-60"
-                >
-                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.5 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.05v3.14C3.06 21.17 7.21 24 12 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.03 14.04c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.22H1.05C.38 7.56 0 9.08 0 10.7s.38 3.14 1.05 4.48l3.98-1.14z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.79 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.08 15.29 0 12 0 7.21 0 3.06 2.83 1.05 6.96l3.98 3.14C6.01 7.16 8.76 4.75 12 4.75z"
-                    />
-                  </svg>
-                  Continue with Google
-                </button>
-              )}
-
-              <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
-                <span className="h-px flex-1 bg-[#EAEAEA]" />
-                <span>or</span>
-                <span className="h-px flex-1 bg-[#EAEAEA]" />
-              </div>
-
+              {authStep === 'email' ? (
+                <>
+                <div role="tablist" aria-label={t('Account access')} className="mb-5 grid grid-cols-2 rounded-full bg-[#F1F3F5] p-1">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!isSignUp}
+                    onClick={() => handleAuthModeChange('login')}
+                    className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${!isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
+                  >
+                    {t('Log In')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSignUp}
+                    onClick={() => handleAuthModeChange('signup')}
+                    className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
+                  >
+                    {t('Sign Up')}
+                  </button>
+                </div>
               <form onSubmit={handleIdentifierSubmit} className="space-y-4">
+                {isSignUp && (
+                  <div>
+                    <label htmlFor="customer-full-name" className="sr-only">
+                      {t('Full name')}
+                    </label>
+                    <input
+                      id="customer-full-name"
+                      type="text"
+                      autoComplete="name"
+                      maxLength={100}
+                      required
+                      value={fullNameInput}
+                      onChange={(event) => {
+                        setFullNameInput(event.target.value);
+                        if (authError) setAuthError(null);
+                      }}
+                      placeholder={t('Full name')}
+                      className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label htmlFor="customer-display-name" className="sr-only">
-                    Name
+                    {t('Email address')}
                   </label>
                   <input
                     id="customer-display-name"
-                    type="text"
+                    type="email"
+                    autoComplete="email"
                     maxLength={120}
+                    required
+                    inputMode="email"
                     value={identifierInput}
-                    onChange={(e) => {
-                      setIdentifierInput(e.target.value);
+                    onChange={(event) => {
+                      setIdentifierInput(event.target.value);
                       if (authError) setAuthError(null);
                     }}
-                    placeholder="Enter email or username"
+                    placeholder={t('Email address')}
                     className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                   />
                 </div>
@@ -419,18 +399,26 @@ export function CustomerLoginPage() {
                   className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] cursor-pointer disabled:opacity-60"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  Continue
+                  {t(isSignUp ? 'Create account' : 'Log In')}
                 </button>
               </form>
 
+              <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
+                <span className="h-px flex-1 bg-[#EAEAEA]" />
+                <span>{t('or')}</span>
+                <span className="h-px flex-1 bg-[#EAEAEA]" />
+              </div>
+
+              {googleAuthOption}
+
               <p className="mt-5 text-center text-xs leading-5 text-[var(--ink-muted)]">
-                By continuing, you agree to our{' '}
+                {t('By continuing, you agree to our')}{' '}
                 <button
                   type="button"
                   onClick={() => setLegalModal('terms')}
                   className="font-medium text-black underline underline-offset-2 cursor-pointer"
                 >
-                  Terms
+                  {t('Terms')}
                 </button>{' '}
                 and{' '}
                 <button
@@ -438,10 +426,68 @@ export function CustomerLoginPage() {
                   onClick={() => setLegalModal('privacy')}
                   className="font-medium text-black underline underline-offset-2 cursor-pointer"
                 >
-                  Privacy Policy
+                  {t('Privacy Policy')}
                 </button>
                 .
               </p>
+                </>
+              ) : (
+                <div>
+                  <p className="mt-3 text-center text-sm leading-6 text-[var(--ink-muted)]">
+                    {t('We sent a four-digit verification code to')} <span className="font-semibold text-[var(--ink-strong)]">{pendingEmail}</span>. {t('The code expires in 10 minutes.')}
+                  </p>
+                  <form onSubmit={handleEmailCodeSubmit} className="mt-6 space-y-4">
+                    <label htmlFor="customer-email-code" className="sr-only">
+                      {t('Four-digit verification code')}
+                    </label>
+                    <input
+                      id="customer-email-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{4}"
+                      maxLength={4}
+                      required
+                      value={verificationCode}
+                      onChange={(event) => {
+                        setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 4));
+                        if (authError) setAuthError(null);
+                      }}
+                      placeholder="0000"
+                      className="h-14 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-center text-xl font-semibold tracking-[0.6em] text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting || verificationCode.length !== 4}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] cursor-pointer disabled:opacity-60"
+                    >
+                      {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {t('Verify email')}
+                    </button>
+                  </form>
+                  <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIdentifierInput(pendingEmail);
+                        setAuthStep('email');
+                        setAuthError(null);
+                      }}
+                      className="font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black"
+                    >
+                      {t('Change email')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void startEmailVerification(pendingEmail)}
+                      className="font-semibold text-[#1683a2] hover:underline disabled:opacity-60"
+                    >
+                      {t('Resend code')}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -502,15 +548,50 @@ export function CustomerLoginPage() {
       <StudioModal
         open={Boolean(legalModal)}
         onClose={() => setLegalModal(null)}
-        title={legalModal === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+        title={t(legalModal === 'terms' ? 'Terms of Service' : 'Privacy Policy')}
         variant="dialog"
       >
         <p className="text-sm leading-6 text-[var(--ink-muted)]">
-          {legalModal === 'terms'
-            ? 'Inquiries submitted on RJ HUB Printing are reviewed by our shop team in Mawab before job production begins.'
-            : 'Your name, mobile number, email, and uploaded files are used solely to review and fulfill your printing inquiries.'}
+          {t(legalModal === 'terms'
+            ? 'Inquiries submitted on RJ Print HUB are reviewed by our shop team in Mawab before job production begins.'
+            : 'Your name, mobile number, email, and uploaded files are used solely to review and fulfill your printing inquiries.')}
         </p>
       </StudioModal>
+
+      <StudioModal
+        open={signOutConfirmOpen}
+        onClose={() => setSignOutConfirmOpen(false)}
+        title={t('Confirm sign out')}
+        variant="dialog"
+        ariaLabel={t('Confirm sign out')}
+        footer={
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSignOutConfirmOpen(false)}
+              className="rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-medium text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
+            >
+              {t('Cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                signOutCustomer();
+                setSignOutConfirmOpen(false);
+                navigate('/login', { replace: true });
+              }}
+              className="rounded-xl bg-[#A3003D] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#830031] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A3003D]"
+            >
+              {t('Sign Out')}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
+          {t('Are you sure you want to sign out? You will need to log in again to use your account.')}
+        </p>
+      </StudioModal>
+
     </div>
   );
 }

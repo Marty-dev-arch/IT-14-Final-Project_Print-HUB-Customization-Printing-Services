@@ -1,12 +1,15 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export function SignInPromptCard() {
+  const { t } = useLanguage();
   const { signInPromptOpen, closeSignInPrompt } = useAppStore();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (!signInPromptOpen) return;
@@ -24,14 +27,14 @@ export function SignInPromptCard() {
       className="fixed inset-0 z-[80] flex items-start justify-end p-4 sm:p-6 pointer-events-none"
       role="dialog"
       aria-modal="true"
-      aria-label="Sign in to RJ Print HUB with Google"
+      aria-label={t('Sign in to RJ Print HUB with Google')}
     >
       <div
         className="fixed inset-0 bg-black/35 modal-backdrop-enter pointer-events-auto"
         onClick={closeSignInPrompt}
         aria-hidden="true"
       />
-      <div className="relative z-10 mt-14 w-full max-w-[22.5rem] overflow-hidden rounded-2xl border border-[#2C2C2C] bg-[#1F1F1F] text-white shadow-2xl modal-drawer-enter pointer-events-auto">
+      <div className="relative z-10 mt-14 max-h-[calc(100dvh-5rem)] w-full max-w-[22.5rem] overflow-y-auto rounded-2xl border border-[#2C2C2C] bg-[#1F1F1F] text-white shadow-2xl modal-drawer-enter pointer-events-auto">
         <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
           <div className="flex items-center gap-2 min-w-0">
             <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
@@ -53,14 +56,14 @@ export function SignInPromptCard() {
               />
             </svg>
             <p className="truncate text-[13px] font-medium text-white/90">
-              Sign in to RJ Print HUB with Google
+              {t('Sign in to RJ Print HUB with Google')}
             </p>
           </div>
           <button
             type="button"
             onClick={closeSignInPrompt}
-            aria-label="Close sign-in prompt"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+            aria-label={t('Close sign-in prompt')}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -69,14 +72,14 @@ export function SignInPromptCard() {
         <div className="p-4">
           <div className="flex items-center gap-3">
             <img
-              src="/rj-logo-mark.jpg"
+              src="/rj-print-hub-logo.png"
               alt="RJ Print HUB"
               className="h-10 w-10 shrink-0 rounded-full bg-white object-contain p-0.5"
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-white">RJ Print HUB Account</p>
+              <p className="truncate text-sm font-semibold text-white">{t('RJ Print HUB Account')}</p>
               <p className="text-xs leading-relaxed text-white/75">
-                Sign in to customize services, view details, save favorites, and chat.
+                {t('Sign in to customize services, view details, save favorites, and chat.')}
               </p>
             </div>
           </div>
@@ -85,11 +88,13 @@ export function SignInPromptCard() {
             type="button"
             onClick={() => {
               closeSignInPrompt();
-              navigate('/login');
+              navigate('/login', {
+                state: { returnTo: `${location.pathname}${location.search}${location.hash}` },
+              });
             }}
             className="mt-4 flex h-10 w-full items-center justify-center rounded-full bg-[#3898EC] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#2384db] cursor-pointer"
           >
-            Continue to Sign In
+            {t('Continue to Sign In')}
           </button>
         </div>
       </div>

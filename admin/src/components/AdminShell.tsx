@@ -1,12 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import {
+  Bell,
+  CheckCheck,
+  ClipboardCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   HelpCircle,
   LogOut,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Printer,
+  Search,
+  UserRound,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -16,11 +24,16 @@ import {
   DuotoneReceiptIcon,
 } from './DuotoneIcons';
 import { useAdminAuth } from '../context/AdminAuthContext';
+import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
+import type { InquiryItem } from '../types';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: DuotoneHomeIcon },
-  { to: '/messages', label: 'Message Management', icon: DuotoneMessageIcon },
-  { to: '/clients', label: 'Client Records', icon: DuotoneClientsIcon },
+  { to: '/order-request', label: 'Order Request', icon: ClipboardCheck },
+  { to: '/messages', label: 'Message', icon: DuotoneMessageIcon },
+  { to: '/clients', label: 'Customer Record', icon: DuotoneClientsIcon },
+  { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
   { to: '/logs', label: 'Logs', icon: DuotoneReceiptIcon },
 ] as const;
 
@@ -32,40 +45,140 @@ const GUIDE_SECTIONS = [
   },
   {
     id: 'messages',
-    title: 'Message Management',
-    body: 'View unread customer inquiries highlighted in bold, accept threads into Client Records with Check, archive finished threads with X to Message History, attach photos, insert emojis, and customize bubble colors.',
+    title: 'Message',
+    body: 'View unread customer inquiries highlighted in bold, accept threads into Customer Records with Check, archive finished threads with X to Message History, attach photos, insert emojis, and customize bubble colors.',
+  },
+  {
+    id: 'requests',
+    title: 'Order Request',
+    body: 'Search and filter all customer requests, including archived requests, then open any request to review its conversation.',
   },
   {
     id: 'clients',
-    title: 'Client Records',
-    body: 'Track Pending client orders, quantity, total PHP price, and reservation fees. Marking an order Done or Cancelled moves it into Logs automatically.',
+    title: 'Customer Records',
+    body: 'Track pending customer orders, quantity, total PHP price, and reservation fees. Marking an order Done or Cancelled moves it into Logs automatically.',
   },
   {
     id: 'logs',
     title: 'Logs & CSV Export',
     body: 'Review Done and Cancelled orders, filter by exact Date and Time, and export records cleanly as a CSV spreadsheet.',
   },
+  {
+    id: 'services',
+    title: 'Services Setup',
+    body: 'Owners can change service names, descriptions, categories, prices, reservation fees, appearance, and customer visibility. Numeric base prices update automatic inquiry estimates.',
+  },
 ] as const;
+
+function isUnreadForAdmin(inquiry: InquiryItem): boolean {
+  const lastAdminReply = [...inquiry.responses].reverse().find((response) => response.senderRole === 'admin');
+  const lastCustomerMessage = [...inquiry.responses].reverse().find((response) => response.senderRole === 'customer');
+  const latestCustomerAt = new Date(lastCustomerMessage?.respondedAt ?? inquiry.submittedAt).getTime();
+
+  if (lastAdminReply && new Date(lastAdminReply.respondedAt).getTime() >= latestCustomerAt) return false;
+  if (inquiry.adminSeenAt && new Date(inquiry.adminSeenAt).getTime() >= latestCustomerAt) return false;
+  return true;
+}
+
+function getLatestCustomerMessage(inquiry: InquiryItem): string {
+  const latestCustomerMessage = [...inquiry.responses].reverse().find((response) => response.senderRole === 'customer');
+  return latestCustomerMessage?.responseText || inquiry.message;
+}
 
 export function AdminShell() {
   const { admin, stage, loading, logout } = useAdminAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [openGuideId, setOpenGuideId] = useState<string>('dashboard');
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileDetailsOpen, setProfileDetailsOpen] = useState(false);
+  const [profileCardPosition, setProfileCardPosition] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationInquiries, setNotificationInquiries] = useState<InquiryItem[]>([]);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationPanelRef = useRef<HTMLDivElement>(null);
+
+  const unreadNotifications = useMemo(
+    () => notificationInquiries.filter(isUnreadForAdmin),
+    [notificationInquiries],
+  );
+
+  const notificationItems = useMemo(
+    () => [...unreadNotifications]
+      .sort((first, second) => new Date(second.updatedAt).getTime() - new Date(first.updatedAt).getTime())
+      .slice(0, 8),
+    [unreadNotifications],
+  );
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        setMobileOpen(false);
         setGuideOpen(false);
         setLogoutModalOpen(false);
+        setProfileMenuOpen(false);
+        setProfileDetailsOpen(false);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (stage !== 'authenticated' || !admin?.id) return;
+
+    let active = true;
+    const loadNotifications = async () => {
+      try {
+        const data = await apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=active');
+        if (active) setNotificationInquiries(data.inquiries);
+      } catch {
+        // Keep the last notification snapshot available while the API reconnects.
+      }
+    };
+
+    void loadNotifications();
+    const stopPolling = startVisiblePolling(loadNotifications, 5000);
+    return () => {
+      active = false;
+      stopPolling();
+    };
+  }, [stage, admin?.id]);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    let previousScrollY = window.scrollY;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!notificationPanelRef.current?.contains(event.target as Node)) {
+        setNotificationsOpen(false);
+      }
+    };
+    const closeOnScrollDown = () => {
+      const currentScrollY = window.scrollY;
+      if (currentScrollY > previousScrollY) setNotificationsOpen(false);
+      previousScrollY = currentScrollY;
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    window.addEventListener('scroll', closeOnScrollDown, { passive: true });
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      window.removeEventListener('scroll', closeOnScrollDown);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [notificationsOpen]);
 
   if (loading) {
     return (
@@ -79,60 +192,107 @@ export function AdminShell() {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
+  if (location.pathname === '/services-setup' && admin.role !== 'owner') {
+    return <Navigate to="/dashboard" replace />;
+  }
+
   const navLinkClass = (isActive: boolean) =>
-    `group flex items-center gap-3.5 rounded-2xl px-4 py-3 text-[15.5px] tracking-tight whitespace-nowrap transition-colors ${
+    `sidebar-nav-link group flex items-center gap-3 rounded-2xl px-3.5 py-3 text-[14px] tracking-tight whitespace-nowrap transition-colors ${
       isActive
-        ? 'bg-[#E0F2FE] text-[#0284C7] font-semibold'
-        : 'bg-transparent text-[#475569] font-normal hover:bg-[#F1F5F9] hover:text-[#0F172A] active:bg-[#E0F2FE] active:text-[#0284C7]'
+        ? 'bg-white/95 text-[#171717] font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.12)]'
+        : 'bg-transparent text-white/75 font-normal hover:bg-white/10 hover:text-white active:bg-white/15'
     }`;
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => !('ownerOnly' in item) || admin.role === 'owner');
+  const currentPage = visibleNavItems.find((item) => item.to === location.pathname);
+  const filteredNavItems = visibleNavItems.filter((item) =>
+    item.label.toLowerCase().includes(searchQuery.trim().toLowerCase()),
+  );
 
   async function confirmLogout() {
     setLogoutModalOpen(false);
-    await logout();
+    try {
+      await logout();
+    } finally {
+      navigate('/login', { replace: true });
+    }
   }
 
-  const renderSidebarInner = () => (
+  function toggleProfileCard(button: HTMLButtonElement) {
+    if (profileMenuOpen) {
+      setProfileMenuOpen(false);
+      return;
+    }
+
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(248, window.innerWidth - 24);
+    const cardHeight = 196;
+    const gutter = 12;
+    const isRtl = window.getComputedStyle(document.documentElement).direction === 'rtl';
+    const preferredLeft = isRtl ? rect.left - width - 6 : rect.right + 6;
+    const alternateLeft = isRtl ? rect.right + 6 : rect.left - width - 6;
+    const preferredFits = preferredLeft >= gutter && preferredLeft + width <= window.innerWidth - gutter;
+    const left = preferredFits
+      ? preferredLeft
+      : Math.max(gutter, Math.min(alternateLeft, window.innerWidth - width - gutter));
+    const alignedTop = rect.top + (rect.height - cardHeight) / 2;
+    const top = Math.max(gutter, Math.min(alignedTop, window.innerHeight - cardHeight - gutter));
+
+    setProfileCardPosition({ left, top, width });
+    setProfileMenuOpen(true);
+  }
+
+  const renderSidebarInner = (iconOnly = collapsed) => (
     <>
-      <div className="flex items-center justify-between gap-2 px-4 py-2">
-        <Link to="/dashboard" className="flex items-center gap-3 min-w-0">
+      <div className={`flex gap-2 py-2 ${iconOnly ? 'flex-col items-center px-2' : 'items-center justify-between px-2'}`}>
+        <Link to="/dashboard" title="Print HUB" aria-label="Print HUB dashboard" className={`flex min-w-0 ${iconOnly ? 'w-full justify-center' : 'items-center gap-2'}`}>
           <img
-            src="/rj-logo-mark.jpg"
+            src="/rj-print-hub-logo.png"
             alt="Print HUB"
-            className="h-12 w-auto shrink-0 object-contain mix-blend-multiply"
+            className={`shrink-0 object-contain ${iconOnly ? 'h-10 w-[54px]' : 'h-10 w-[68px]'}`}
           />
-          <span className="truncate text-[21px] font-bold tracking-tight text-[#0F172A]">
+          {!iconOnly && <span className="whitespace-nowrap text-[18px] font-bold tracking-tight text-white">
             Print HUB
-          </span>
+          </span>}
         </Link>
-        <button
-          type="button"
-          onClick={() => setCollapsed(true)}
-          aria-label="Collapse navigation bar"
-          className="hidden lg:inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:bg-[#E0F2FE] active:text-[#0284C7] transition-colors cursor-pointer"
-        >
-          <PanelLeftClose className="h-5 w-5 stroke-[1.8]" />
-        </button>
       </div>
 
-      <nav aria-label="Administrator navigation" className="mt-5 flex-1 space-y-1.5 overflow-y-auto px-3">
-        {NAV_ITEMS.map((item) => {
+      <nav aria-label="Administrator navigation" className={`mt-5 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto ${iconOnly ? 'px-1' : 'px-2'}`}>
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
               key={item.to}
               to={item.to}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) => navLinkClass(isActive)}
+              title={iconOnly ? item.label : undefined}
+              aria-label={iconOnly ? item.label : undefined}
+              onClick={() => {
+                setMobileOpen(false);
+                setProfileMenuOpen(false);
+              }}
+              className={({ isActive }) => `${navLinkClass(isActive)} ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0 py-0' : ''}`}
             >
               {({ isActive }) => (
                 <>
-                  <Icon
-                    className={`h-5 w-5 shrink-0 stroke-[1.8] ${
-                      isActive ? 'text-[#0284C7]' : 'text-[#64748B] group-hover:text-[#0F172A]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
+                  {item.to === '/services-setup' ? (
+                    <span
+                      className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center ${isActive ? 'text-[#171717]' : 'text-white/65 group-hover:text-white'}`}
+                      aria-hidden="true"
+                    >
+                      <Printer className="relative z-0 h-5 w-5 stroke-[1.8]" />
+                      <span className="absolute bottom-0 right-0 z-10 flex h-3 w-3 items-center justify-center">
+                        <Wrench className="h-3 w-3 stroke-[2]" />
+                      </span>
+                    </span>
+                  ) : (
+                    <Icon
+                      className={`h-5 w-5 shrink-0 stroke-[1.8] ${
+                        isActive ? 'text-[#171717]' : 'text-white/65 group-hover:text-white'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {!iconOnly && <span>{item.label}</span>}
                 </>
               )}
             </NavLink>
@@ -140,88 +300,360 @@ export function AdminShell() {
         })}
       </nav>
 
-      {/* Minimal Footer: User Guide + Log Out */}
-      <div className="mt-auto px-3 pt-3 space-y-1">
+      <div className="mx-1 mb-2 overflow-hidden rounded-[18px] border border-white/20 bg-white/[0.09] backdrop-blur-xl">
         <button
           type="button"
+          ref={profileButtonRef}
+          onClick={(event) => toggleProfileCard(event.currentTarget)}
+          title={iconOnly ? `${admin.displayName || 'Administrator'} profile` : undefined}
+          aria-expanded={profileMenuOpen}
+          aria-controls="admin-profile-actions"
+          className={`flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-white/10 ${iconOnly ? 'justify-center px-1' : 'px-3'}`}
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-[#171717]">
+            {(admin.displayName || admin.email).charAt(0).toUpperCase()}
+          </span>
+          {!iconOnly && <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-white">{admin.displayName || 'Administrator'}</span>
+            <span className="block truncate text-xs capitalize text-white/60">{admin.role}</span>
+          </span>}
+          {!iconOnly && <ChevronRight className={`h-4 w-4 shrink-0 text-white/65 transition-transform ${profileMenuOpen ? 'rotate-90' : ''}`} aria-hidden="true" />}
+        </button>
+      </div>
+
+      {/* Sidebar actions */}
+      <div className={`mt-1 pt-1 space-y-1 ${iconOnly ? 'px-1' : 'px-2'}`}>
+        <button
+          type="button"
+          title={iconOnly ? 'User guide' : undefined}
+          aria-label={iconOnly ? 'User guide' : undefined}
           onClick={() => {
             setMobileOpen(false);
             setGuideOpen(true);
           }}
-          className="flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-[15.5px] font-normal tracking-tight text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:bg-[#E0F2FE] active:text-[#0284C7] transition-colors cursor-pointer"
+          className={`flex w-full items-center gap-3 rounded-2xl py-3 text-[14px] font-normal tracking-tight text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0' : 'px-3.5'}`}
         >
           <HelpCircle className="h-5 w-5 shrink-0 stroke-[1.8]" aria-hidden="true" />
-          <span>User guide</span>
+          {!iconOnly && <span>User guide</span>}
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setMobileOpen(false);
-            setLogoutModalOpen(true);
-          }}
-          className="flex w-full items-center gap-3.5 px-4 py-3 text-[15.5px] font-normal tracking-tight text-[#475569] bg-transparent hover:bg-transparent hover:text-[#DC2626] hover:font-medium active:bg-transparent active:text-[#B91C1C] transition-colors cursor-pointer"
-        >
-          <LogOut className="h-5 w-5 shrink-0 stroke-[1.8]" aria-hidden="true" />
-          <span>Log out</span>
-        </button>
       </div>
     </>
   );
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#FBF5ED] flex flex-col lg:flex-row">
+      <a href="#admin-main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[#0F172A] focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
+        Skip to main content
+      </a>
       {/* Mobile Header */}
-      <div className="flex items-center justify-between border-b border-[#EAE6DF] bg-white px-4 py-3 lg:hidden">
+      <div className="flex items-center justify-between border-b border-[#E9DFD2] bg-[#FBF5ED] px-4 py-3 lg:hidden">
         <div className="flex items-center gap-3">
           <img
-            src="/rj-logo-mark.jpg"
+            src="/rj-print-hub-logo.png"
             alt="Print HUB"
             className="h-10 w-auto object-contain mix-blend-multiply"
           />
-          <span className="text-lg font-bold tracking-tight text-[#0F172A]">Print HUB</span>
+          <span className="text-lg font-bold tracking-tight text-[#123D30]">Print HUB</span>
         </div>
         <button
           type="button"
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-label="Toggle admin navigation"
-          className="flex h-10 w-10 items-center justify-center rounded-xl text-[#0F172A] hover:bg-[#F1F5F9] active:bg-[#E0F2FE] cursor-pointer"
+          aria-expanded={mobileOpen}
+          aria-controls="admin-mobile-navigation"
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-[#123D30] hover:bg-white/60 cursor-pointer"
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
 
-      {/* Crisp Full-Height Left Navigation Sidebar */}
-      {!collapsed && (
-        <aside className="hidden lg:flex lg:flex-col shrink-0 w-[290px] border-r border-[#EAE6DF] bg-white py-5 sticky top-0 h-screen">
+      {/* Monochrome glass sidebar */}
+      <aside className={`relative hidden lg:flex lg:flex-col shrink-0 p-3 sticky top-0 h-screen transition-[width] duration-300 ${collapsed ? 'w-[112px]' : 'w-[260px]'}`}>
+        <div className={`flex h-full flex-col overflow-x-hidden rounded-[28px] border border-white/20 bg-[rgba(18,18,18,0.82)] py-4 shadow-[0_12px_36px_rgba(0,0,0,0.18)] backdrop-blur-2xl transition-[padding] duration-300 ${collapsed ? 'px-1.5' : 'px-3'}`}>
           {renderSidebarInner()}
-        </aside>
-      )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setCollapsed((value) => !value)}
+          aria-label={collapsed ? 'Expand navigation bar' : 'Collapse navigation bar'}
+          title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          className="sidebar-toggle-button absolute z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#E1E5EA] bg-white text-[#20242B] shadow-[0_3px_12px_rgba(0,0,0,0.18)] transition-colors hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        >
+          <ChevronLeft className={`sidebar-toggle-chevron h-4 w-4 stroke-[2.5] ${collapsed ? 'is-collapsed' : ''}`} aria-hidden="true" />
+        </button>
+      </aside>
 
       {/* Mobile Drawer */}
-      {mobileOpen && (
-        <aside className="border-b border-[#EAE6DF] bg-white py-4 lg:hidden">
-          {renderSidebarInner()}
-        </aside>
-      )}
+      <aside
+        id="admin-mobile-navigation"
+        className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/20 bg-[rgba(18,18,18,0.9)] py-4 backdrop-blur-2xl lg:hidden`}
+      >
+        {renderSidebarInner(false)}
+      </aside>
 
-      {/* Open Cream-White Main Workspace (zero outer card border) */}
-      <main className="min-w-0 flex-1 flex flex-col bg-[#FAF8F5] px-5 py-6 sm:px-8 sm:py-7">
-        {collapsed && (
-          <div className="mb-4 hidden lg:flex items-center">
+      {/* Warm, open dashboard workspace */}
+      <main id="admin-main-content" tabIndex={-1} className="admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9">
+        <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#E9DFD2]/80 py-4">
+          <div className="flex items-center gap-2 text-sm text-[#736B62]">
+            <span>Home</span><ChevronRight className="h-4 w-4 text-[#B3A99D]" aria-hidden="true" />
+            <span>Pages</span><ChevronRight className="h-4 w-4 text-[#B3A99D]" aria-hidden="true" />
+            <span className="font-semibold text-[#28231F]">{currentPage?.label ?? 'Dashboard'}</span>
+          </div>
+          <div className="flex items-center gap-3 sm:gap-5">
             <button
               type="button"
-              onClick={() => setCollapsed(false)}
-              aria-label="Expand navigation bar"
-              title="Open navigation"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAE6DF] bg-white text-[#475569] transition-colors hover:border-[#CBD5E1] active:border-[#38BDF8] cursor-pointer"
+              onClick={() => setMobileSearchOpen((open) => !open)}
+              aria-label={mobileSearchOpen ? 'Close admin page search' : 'Search admin pages'}
+              aria-expanded={mobileSearchOpen}
+              aria-controls="admin-mobile-search"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[#25221E] transition-colors hover:bg-white/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A27A18] sm:hidden"
             >
-              <PanelLeftOpen className="h-5 w-5 stroke-[1.8]" />
+              {mobileSearchOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
+            </button>
+            <div className="relative hidden sm:block">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#544D45]" aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
+                onChange={(event) => { setSearchQuery(event.target.value); setSearchOpen(true); }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && filteredNavItems[0]) {
+                    navigate(filteredNavItems[0].to);
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }
+                  if (event.key === 'Escape') setSearchOpen(false);
+                }}
+                placeholder="Search admin pages..."
+                aria-label="Search admin pages"
+                className="h-11 w-[min(34vw,310px)] rounded-full border border-[#EADBC9] bg-white/55 pl-11 pr-4 text-sm text-[#27231F] shadow-[0_3px_10px_rgba(73,54,31,0.06)] placeholder:text-[#8C8277] focus:border-[#CFA77E]"
+              />
+              {searchOpen && searchQuery.trim() && (
+                <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full overflow-hidden rounded-2xl border border-[#EADBC9] bg-[#FFFCF8] p-1.5 shadow-xl">
+                  {filteredNavItems.length ? filteredNavItems.map((item) => (
+                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setSearchQuery(''); }} className="block rounded-xl px-3 py-2.5 text-sm text-[#3E3A34] hover:bg-[#F5EBDD]">{item.label}</Link>
+                  )) : <p className="px-3 py-2.5 text-sm text-[#83796E]">No matching admin pages</p>}
+                </div>
+              )}
+            </div>
+            <div className="relative" ref={notificationPanelRef}>
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen((open) => !open)}
+                aria-label={unreadNotifications.length ? `Notifications, ${unreadNotifications.length} unread` : 'Notifications'}
+                aria-expanded={notificationsOpen}
+                aria-haspopup="dialog"
+                title="Notifications"
+                className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#25221E] transition-colors hover:bg-white/65 ${notificationsOpen ? 'bg-white/65' : ''}`}
+              >
+                <Bell className="h-[21px] w-[21px] stroke-[1.7]" aria-hidden="true" />
+                {unreadNotifications.length > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#FAF8F5] bg-[#D95C48] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {unreadNotifications.length > 9 ? '9+' : unreadNotifications.length}
+                  </span>
+                )}
+              </button>
+
+              {notificationsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Notifications"
+                  className="absolute right-0 top-[calc(100%+0.75rem)] z-50 flex max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-[#E9DFD2] bg-[#FFFCF8] shadow-[0_18px_48px_rgba(73,54,31,0.18)]"
+                >
+                  <div className="flex items-center justify-between gap-3 border-b border-[#EEE5DA] px-4 py-3.5">
+                    <div>
+                      <h2 className="text-sm font-bold text-[#28231F]">Notifications</h2>
+                      <p className="mt-0.5 text-xs text-[#81766B]">New customer inquiries waiting for review</p>
+                    </div>
+                    <CheckCheck size={18} className="shrink-0 text-[#28785D]" aria-hidden="true" />
+                  </div>
+
+                  {notificationItems.length > 0 ? (
+                    <ul className="min-h-0 max-h-80 flex-1 divide-y divide-[#F0E9E0] overflow-y-auto">
+                      {notificationItems.map((inquiry) => (
+                        <li key={inquiry.id}>
+                          <Link
+                            to={`/messages?id=${encodeURIComponent(inquiry.id)}`}
+                            onClick={() => setNotificationsOpen(false)}
+                            className="block px-4 py-3.5 transition-colors hover:bg-[#F7F1E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A27A18]"
+                          >
+                            <span className="flex items-start gap-3">
+                              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#D95C48]" aria-hidden="true" />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center justify-between gap-3">
+                                  <span className="truncate text-sm font-semibold text-[#28231F]">{inquiry.customerNameSnapshot}</span>
+                                  <time className="shrink-0 text-[11px] text-[#8A7D70]">{formatDateTime(inquiry.updatedAt || inquiry.submittedAt)}</time>
+                                </span>
+                                <span className="mt-0.5 block truncate text-xs font-medium text-[#28785D]">
+                                  {SERVICE_NAMES[inquiry.serviceId] ?? inquiry.serviceId} · {inquiry.referenceCode}
+                                </span>
+                                <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#756B60]">
+                                  {getLatestCustomerMessage(inquiry)}
+                                </span>
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="px-5 py-8 text-center">
+                      <Bell size={22} className="mx-auto text-[#A99C8E]" aria-hidden="true" />
+                      <p className="mt-2 text-sm font-semibold text-[#3E3A34]">You’re all caught up</p>
+                      <p className="mt-1 text-xs text-[#83796E]">New customer inquiries will appear here.</p>
+                    </div>
+                  )}
+
+                  <Link
+                    to="/messages"
+                    onClick={() => setNotificationsOpen(false)}
+                    className="block border-t border-[#EEE5DA] px-4 py-3 text-center text-sm font-semibold text-[#28785D] transition-colors hover:bg-[#F7F1E9]"
+                  >
+                    Open message inbox
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+          {mobileSearchOpen && (
+            <div id="admin-mobile-search" className="relative order-last basis-full sm:hidden">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#544D45]" aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
+                onChange={(event) => { setSearchQuery(event.target.value); setSearchOpen(true); }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && filteredNavItems[0]) {
+                    navigate(filteredNavItems[0].to);
+                    setSearchOpen(false);
+                    setMobileSearchOpen(false);
+                    setSearchQuery('');
+                  }
+                  if (event.key === 'Escape') setSearchOpen(false);
+                }}
+                placeholder="Search admin pages..."
+                aria-label="Search admin pages"
+                className="h-11 w-full rounded-full border border-[#EADBC9] bg-white/70 pl-11 pr-4 text-sm text-[#27231F] shadow-[0_3px_10px_rgba(73,54,31,0.06)] placeholder:text-[#8C8277] focus:border-[#CFA77E]"
+              />
+              {searchOpen && searchQuery.trim() && (
+                <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 max-h-64 overflow-y-auto rounded-2xl border border-[#EADBC9] bg-[#FFFCF8] p-1.5 shadow-xl">
+                  {filteredNavItems.length ? filteredNavItems.map((item) => (
+                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setMobileSearchOpen(false); setSearchQuery(''); }} onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }} className="block min-h-11 rounded-xl px-3 py-3 text-sm text-[#3E3A34] hover:bg-[#F5EBDD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A27A18]">{item.label}</Link>
+                  )) : <p className="px-3 py-3 text-sm text-[#83796E]">No matching admin pages</p>}
+                </div>
+              )}
+            </div>
+          )}
+        </header>
+        <div key={`${location.pathname}-${location.key}`} className="admin-page-enter">
+          <Outlet />
+        </div>
+      </main>
+
+      {profileMenuOpen && profileCardPosition && createPortal(
+        <>
+          <button
+            type="button"
+            aria-label="Close profile actions"
+            className="fixed inset-0 z-[60] cursor-default bg-transparent"
+            onClick={() => setProfileMenuOpen(false)}
+          />
+          <div
+            id="admin-profile-actions"
+            role="menu"
+            aria-label="Profile actions"
+            className="fixed z-[61] rounded-[20px] border border-white/15 bg-[#25282E] p-3 text-white shadow-[0_16px_48px_rgba(0,0,0,0.36)] backdrop-blur-2xl"
+            style={{ left: profileCardPosition.left, top: profileCardPosition.top, width: profileCardPosition.width }}
+          >
+            <div className="flex items-center gap-3 px-2 py-2">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-[#171717]">
+                {(admin.displayName || admin.email).charAt(0).toUpperCase()}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{admin.displayName || 'Administrator'}</span>
+                <span className="block truncate text-xs capitalize text-white/60">{admin.role}</span>
+              </span>
+            </div>
+            <div className="my-2 h-px bg-white/10" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setProfileDetailsOpen(true);
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <UserRound className="h-4 w-4" aria-hidden="true" />
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setMobileOpen(false);
+                setLogoutModalOpen(true);
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Log out</span>
             </button>
           </div>
-        )}
-        <Outlet />
-      </main>
+        </>,
+        document.body,
+      )}
+
+      {profileDetailsOpen && createPortal(
+        <div
+              className="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-profile-title"
+          onClick={() => setProfileDetailsOpen(false)}
+        >
+          <div
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[380px] overflow-y-auto rounded-[24px] border border-white/15 bg-[#25282E] p-4 text-white shadow-[0_20px_60px_rgba(0,0,0,0.4)] sm:p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/45">Account</p>
+                <h2 id="admin-profile-title" className="mt-1 text-xl font-bold">Profile</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProfileDetailsOpen(false)}
+                aria-label="Close profile"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-white/65 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-5 space-y-3 rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+              <div>
+                <p className="text-xs text-white/45">Name</p>
+                <p className="mt-0.5 text-sm font-medium">{admin.displayName || 'Administrator'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-white/45">Email</p>
+                <p className="mt-0.5 break-all text-sm font-medium">{admin.email}</p>
+              </div>
+              <div>
+                <p className="text-xs text-white/45">Role</p>
+                <p className="mt-0.5 text-sm font-medium capitalize">{admin.role}</p>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {/* Left Slide-Over User Guide Modal */}
       {guideOpen && (
@@ -233,7 +665,7 @@ export function AdminShell() {
           onClick={() => setGuideOpen(false)}
         >
           <div
-            className="flex h-full w-full max-w-xl flex-col bg-white border-r border-[#EAEAEA] shadow-2xl"
+            className="flex h-[100dvh] w-full max-w-xl flex-col bg-white border-r border-[#EAEAEA] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#EAEAEA] px-6 py-5">
@@ -242,14 +674,14 @@ export function AdminShell() {
                   User guide
                 </h2>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  Step-by-step instructions for Print HUB inquiries and client management.
+                  Step-by-step instructions for Print HUB inquiries and customer management.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setGuideOpen(false)}
                 aria-label="Close user guide"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -288,21 +720,21 @@ export function AdminShell() {
       {/* Logout Confirmation Modal */}
       {logoutModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="logout-modal-title"
           onClick={() => setLogoutModalOpen(false)}
         >
           <div
-            className="w-full max-w-[420px] rounded-[24px] border border-[#EAEAEA] bg-white p-6 sm:p-7 shadow-2xl"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-[24px] border border-[#EAEAEA] bg-white p-4 shadow-2xl sm:p-7"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="logout-modal-title" className="text-xl font-bold tracking-tight text-[#0F172A]">
-              Log out?
+              Confirm log out
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#64748B]">
-              You&apos;ll need to sign in again with your security PIN to get back to your session.
+              Are you sure you want to log out? You&apos;ll need to sign in again with your security PIN to return.
             </p>
             <div className="mt-6 flex items-center justify-end gap-2.5">
               <button

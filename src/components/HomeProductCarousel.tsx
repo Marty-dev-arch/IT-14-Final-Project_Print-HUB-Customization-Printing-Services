@@ -1,0 +1,311 @@
+import { lazy, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
+import { ArrowLeft, ArrowRight, Layers, Sparkles } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import type { ChatDraftPayload } from '../types/domain';
+import './home-product-carousel.css';
+
+const SLIDES = ['Quaff Mug - Customize', 'A4 Sintra board', 'Custom photo keychain', 'Clear acrylic keychain', 'Personalized acrylic magnet', 'Flexible magnetic sheet', 'Custom bamboo hairbrush', 'More Services'] as const;
+const SLIDE_KEYS = ['mug', 'board', 'keychain', 'clear-keychain', 'magnet', 'flexible-sheet', 'bamboo-hairbrush', 'more-services'] as const;
+
+function getSlidePosition(index: number, activeSlide: number) {
+  const offset = index - activeSlide;
+  return {
+    'data-distance': Math.abs(offset),
+    'data-side': offset < 0 ? 'left' : 'right',
+  };
+}
+const PhotoKeychainProductCard = lazy(() =>
+  import('./PhotoKeychainProductCard').then((module) => ({ default: module.PhotoKeychainProductCard })),
+);
+const ClearAcrylicKeychainProductCard = lazy(() =>
+  import('./ClearAcrylicKeychainProductCard').then((module) => ({ default: module.ClearAcrylicKeychainProductCard })),
+);
+const AcrylicMagnetProductCard = lazy(() =>
+  import('./AcrylicMagnetProductCard').then((module) => ({ default: module.AcrylicMagnetProductCard })),
+);
+const FlexibleMagneticSheetProductCard = lazy(() =>
+  import('./FlexibleMagneticSheetProductCard').then((module) => ({ default: module.FlexibleMagneticSheetProductCard })),
+);
+const BambooHairbrushProductCard = lazy(() =>
+  import('./BambooHairbrushProductCard').then((module) => ({ default: module.BambooHairbrushProductCard })),
+);
+const SintraProductCard = lazy(() =>
+  import('./SintraProductCard').then((module) => ({ default: module.SintraProductCard })),
+);
+const MugProductCard = lazy(() =>
+  import('./MugProductCard').then((module) => ({ default: module.MugProductCard })),
+);
+
+export function HomeProductCarousel() {
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [isDraggingProduct, setIsDraggingProduct] = useState(false);
+  const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
+  const navigate = useNavigate();
+
+  const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
+    navigate('/request', { state: { serviceId, draft } });
+  }, [navigate]);
+
+  const handleMugRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('mug-customization', draft);
+  }, [openRequestForm]);
+
+  const handleSintraRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('sintra-board', draft);
+  }, [openRequestForm]);
+
+  const handleKeychainRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('custom-keychains', draft);
+  }, [openRequestForm]);
+
+  const handleClearAcrylicKeychainRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('custom-keychains', draft);
+  }, [openRequestForm]);
+
+  const handleAcrylicMagnetRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('refrigerator-magnets', draft);
+  }, [openRequestForm]);
+
+  const handleFlexibleMagneticSheetRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('refrigerator-magnets', draft);
+  }, [openRequestForm]);
+
+  const handleBambooHairbrushRequest = useCallback((draft: ChatDraftPayload) => {
+    openRequestForm('laser-engraving', draft);
+  }, [openRequestForm]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest('.interactive-board, .interactive-mug, .interactive-keychain, .interactive-magnetic-sheet, .interactive-bamboo-brush, input, select, textarea, button, [contenteditable="true"]')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowLeft') {
+      if (activeSlide === 0) return;
+      event.preventDefault();
+      setActiveSlide((slide) => Math.max(0, slide - 1));
+    } else if (event.key === 'ArrowRight') {
+      if (activeSlide === SLIDES.length - 1) return;
+      event.preventDefault();
+      setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1));
+    }
+  };
+
+  const selectAdjacentSlide = (index: number) => {
+    if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
+    setActiveSlide(index);
+  };
+  const shouldRenderPreview = (index: number) => Math.abs(index - activeSlide) <= 1;
+
+  return (
+    <section
+      className={`home-product-carousel is-${SLIDE_KEYS[activeSlide]}-active${isDraggingProduct ? ' is-dragging' : ''}${isAdjustingProduct ? ' is-adjusting' : ''}`}
+      aria-label="Featured product carousel"
+      aria-roledescription="carousel"
+      onKeyDown={handleKeyDown}
+    >
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--mug"
+          {...getSlidePosition(0, activeSlide)}
+          onClick={() => selectAdjacentSlide(0)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`1 of ${SLIDES.length}: ${SLIDES[0]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 0}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the mug preview…</div>}>
+            <MugProductCard
+              active={activeSlide === 0}
+              renderPreview={shouldRenderPreview(0)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleMugRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--board"
+          {...getSlidePosition(1, activeSlide)}
+          onClick={() => selectAdjacentSlide(1)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`2 of ${SLIDES.length}: ${SLIDES[1]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 1}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the Sintra board preview…</div>}>
+            <SintraProductCard
+              active={activeSlide === 1}
+              renderPreview={shouldRenderPreview(1)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleSintraRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--keychain"
+          {...getSlidePosition(2, activeSlide)}
+          onClick={() => selectAdjacentSlide(2)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`3 of ${SLIDES.length}: ${SLIDES[2]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 2}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the photo keychain preview…</div>}>
+            <PhotoKeychainProductCard
+              active={activeSlide === 2}
+              renderPreview={shouldRenderPreview(2)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleKeychainRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--clear-keychain"
+          {...getSlidePosition(3, activeSlide)}
+          onClick={() => selectAdjacentSlide(3)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`4 of ${SLIDES.length}: ${SLIDES[3]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 3}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the clear acrylic keychain preview…</div>}>
+            <ClearAcrylicKeychainProductCard
+              active={activeSlide === 3}
+              renderPreview={shouldRenderPreview(3)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleClearAcrylicKeychainRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--magnet"
+          {...getSlidePosition(4, activeSlide)}
+          onClick={() => selectAdjacentSlide(4)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`5 of ${SLIDES.length}: ${SLIDES[4]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 4}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the acrylic magnet preview…</div>}>
+            <AcrylicMagnetProductCard
+              active={activeSlide === 4}
+              renderPreview={shouldRenderPreview(4)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleAcrylicMagnetRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--flexible-sheet"
+          {...getSlidePosition(5, activeSlide)}
+          onClick={() => selectAdjacentSlide(5)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`6 of ${SLIDES.length}: ${SLIDES[5]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 5}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the flexible magnetic sheet preview…</div>}>
+            <FlexibleMagneticSheetProductCard
+              active={activeSlide === 5}
+              renderPreview={shouldRenderPreview(5)}
+              onDraggingChange={setIsDraggingProduct}
+              onRequest={handleFlexibleMagneticSheetRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--bamboo-hairbrush"
+          {...getSlidePosition(6, activeSlide)}
+          onClick={() => selectAdjacentSlide(6)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`7 of ${SLIDES.length}: ${SLIDES[6]}, interactive 3D preview`}
+          aria-hidden={activeSlide !== 6}
+        >
+          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the bamboo hairbrush preview…</div>}>
+            <BambooHairbrushProductCard
+              active={activeSlide === 6}
+              renderPreview={shouldRenderPreview(6)}
+              onDraggingChange={setIsDraggingProduct}
+              onAdjustingChange={setIsAdjustingProduct}
+              onRequest={handleBambooHairbrushRequest}
+            />
+          </Suspense>
+        </article>
+        <article
+          className="home-product-carousel__slide home-product-carousel__slide--more-services"
+          {...getSlidePosition(7, activeSlide)}
+          onClick={() => selectAdjacentSlide(7)}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`8 of ${SLIDES.length}: ${SLIDES[7]}`}
+          aria-hidden={activeSlide !== 7}
+        >
+          <div className="home-product-carousel__more-services-card">
+            <div className="home-product-carousel__more-services-brand" aria-hidden="true">
+              <span><Sparkles size={21} strokeWidth={2.1} /></span>
+              <strong>RJ Print HUB</strong>
+            </div>
+            <div className="home-product-carousel__more-services-content">
+              <p className="home-product-carousel__more-services-eyebrow">More ways to make it yours</p>
+              <h2>More Services</h2>
+              <p className="home-product-carousel__more-services-description">
+                Explore print, keepsake, and finishing options for your next custom project.
+              </p>
+              <ul className="home-product-carousel__more-services-list">
+                {[
+                  'Lamination',
+                  'Souvenir Making',
+                  'Document Printing',
+                  'Sintra Board Printing',
+                  'Laser Engraving',
+                  'Quaff Mug - Customize',
+                ].map((service) => (
+                  <li key={service}>
+                    <Layers size={17} strokeWidth={2} aria-hidden="true" />
+                    <span>{service}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                to="/services"
+                className="home-product-carousel__more-services-link"
+                tabIndex={activeSlide === 7 ? 0 : -1}
+                onClick={(event) => event.stopPropagation()}
+              >
+                Explore all services
+                <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </article>
+        <button
+          type="button"
+          className="home-product-carousel__arrow home-product-carousel__arrow--previous"
+          onClick={() => setActiveSlide((slide) => Math.max(0, slide - 1))}
+          disabled={isDraggingProduct || isAdjustingProduct || activeSlide === 0}
+          aria-label={`Previous product: ${SLIDES[Math.max(0, activeSlide - 1)]}`}
+        >
+          <ArrowLeft size={21} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="home-product-carousel__arrow home-product-carousel__arrow--next"
+          onClick={() => setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1))}
+          disabled={isDraggingProduct || isAdjustingProduct || activeSlide === SLIDES.length - 1}
+          aria-label={`Next product: ${SLIDES[Math.min(SLIDES.length - 1, activeSlide + 1)]}`}
+        >
+          <ArrowRight size={21} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      <div className="home-product-carousel__pagination" aria-label="Choose a product">
+        {SLIDES.map((name, index) => (
+          <button
+            key={name}
+            type="button"
+            className={`home-product-carousel__dot ${activeSlide === index ? 'is-active' : ''}`}
+            onClick={() => setActiveSlide(index)}
+            disabled={isDraggingProduct || isAdjustingProduct}
+            aria-label={`Show ${name}`}
+            aria-current={activeSlide === index ? 'true' : undefined}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}

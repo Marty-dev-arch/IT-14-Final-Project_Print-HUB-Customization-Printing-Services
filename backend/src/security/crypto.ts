@@ -187,7 +187,7 @@ export function verifyTotpCode(
 }
 
 export function buildOtpAuthUri(email: string, secretBase32: string): string {
-  const issuer = encodeURIComponent('RJ HUB Printing Admin');
+  const issuer = encodeURIComponent('RJ Print HUB Admin');
   const label = encodeURIComponent(email);
   return `otpauth://totp/${issuer}:${label}?secret=${secretBase32}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }

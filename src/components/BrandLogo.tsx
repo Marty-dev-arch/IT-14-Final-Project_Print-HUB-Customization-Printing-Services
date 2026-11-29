@@ -15,12 +15,13 @@ export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
   return (
     <span className={`inline-flex items-center gap-2.5 shrink-0 select-none ${className}`}>
       <img
-        src="/rj-logo-mark.jpg"
+        src="/rj-print-hub-logo.png"
         alt=""
         aria-hidden="true"
         className={`${styles.img} object-contain mix-blend-multiply`}
       />
       <span className={`${styles.text} leading-none tracking-[-0.025em] text-black whitespace-nowrap`}>
+        <span className="font-bold">RJ</span>{' '}
         <span className="font-semibold">Print</span>{' '}
         <span className="font-bold">HUB</span>
       </span>

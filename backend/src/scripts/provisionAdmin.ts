@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createStore } from '../db/store.js';
 import {
   buildOtpAuthUri,
@@ -8,6 +10,11 @@ import {
 } from '../security/crypto.js';
 import { validateAdminPassword, validatePinFormat } from '../security/validation.js';
 
+const envPath = path.resolve(process.cwd(), '.env');
+if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(envPath);
+}
+
 /**
  * CLI script to provision an Administrator account securely (no public signup).
  * Usage:
@@ -15,7 +22,7 @@ import { validateAdminPassword, validatePinFormat } from '../security/validation
  */
 async function main() {
   const email = (process.env.ADMIN_EMAIL || 'owner@rjhubprinting.com').trim().toLowerCase();
-  const displayName = (process.env.ADMIN_NAME || 'RJ HUB Owner').trim();
+  const displayName = (process.env.ADMIN_NAME || 'RJ Print HUB Owner').trim();
   const password = process.env.ADMIN_PASSWORD || '';
   const pin = process.env.ADMIN_PIN || '';
   const role = (process.env.ADMIN_ROLE as 'owner' | 'admin' | 'staff') || 'owner';
@@ -29,6 +36,13 @@ async function main() {
   if (pinErr) {
     console.error(`ADMIN_PIN error: ${pinErr}`);
     process.exit(1);
+  }
+
+  const supabaseConfigured = Boolean(
+    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+  );
+  if (!supabaseConfigured) {
+    console.warn('Supabase credentials are missing; this admin will be saved to the local development store.');
   }
 
   const store = createStore();
@@ -52,7 +66,7 @@ async function main() {
     lastLoginAt: null,
   });
 
-  console.log('\nProvisioned RJ HUB Administrator successfully:');
+  console.log('\nProvisioned RJ Print HUB Administrator successfully:');
   console.log(`  ID:     ${admin.id}`);
   console.log(`  Email:  ${admin.email}`);
   console.log(`  Role:   ${admin.role}`);

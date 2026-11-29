@@ -1,4 +1,4 @@
-/** Pure HTML5 canvas helpers for studio background removal and 3D mockup snapshot export. */
+/** Pure HTML5 canvas helpers for inquiry preview snapshots. */
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -29,78 +29,6 @@ function getSafe2dContext(
     return { canvas, ctx };
   } catch {
     return null;
-  }
-}
-
-/**
- * Removes uniform edge backgrounds from an uploaded image by sampling the 4 corners
- * and softly feathering matching border pixels against `replacementBgHex`.
- */
-export async function removeImageBackground(
-  imageDataUrl: string,
-  replacementBgHex: string | 'transparent' = '#FFFFFF',
-  tolerance = 52,
-): Promise<string> {
-  try {
-    const img = await loadImageElement(imageDataUrl);
-    const maxDim = 720;
-    const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
-    const width = Math.max(1, Math.round(img.width * scale));
-    const height = Math.max(1, Math.round(img.height * scale));
-    const surface = getSafe2dContext(width, height);
-    if (!surface) return imageDataUrl;
-
-    const { canvas, ctx } = surface;
-    ctx.drawImage(img, 0, 0, width, height);
-    const frame = ctx.getImageData(0, 0, width, height);
-    const data = frame.data;
-
-    const sampleAt = (x: number, y: number): [number, number, number] => {
-      const i = (y * width + x) * 4;
-      return [data[i] ?? 255, data[i + 1] ?? 255, data[i + 2] ?? 255];
-    };
-
-    const corners = [
-      sampleAt(0, 0),
-      sampleAt(width - 1, 0),
-      sampleAt(0, height - 1),
-      sampleAt(width - 1, height - 1),
-    ];
-
-    const avg = corners.reduce<[number, number, number]>(
-      (acc, c) => [acc[0] + c[0] / 4, acc[1] + c[1] / 4, acc[2] + c[2] / 4],
-      [0, 0, 0],
-    );
-
-    const softBand = tolerance * 0.45;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i] ?? 0;
-      const g = data[i + 1] ?? 0;
-      const b = data[i + 2] ?? 0;
-      const dist = Math.hypot(r - avg[0], g - avg[1], b - avg[2]);
-      if (dist <= tolerance) {
-        data[i + 3] = 0;
-      } else if (dist <= tolerance + softBand) {
-        const factor = (dist - tolerance) / softBand;
-        data[i + 3] = Math.round((data[i + 3] ?? 255) * factor);
-      }
-    }
-
-    ctx.putImageData(frame, 0, 0);
-
-    if (replacementBgHex !== 'transparent') {
-      const composited = getSafe2dContext(width, height);
-      if (composited) {
-        composited.ctx.fillStyle = replacementBgHex;
-        composited.ctx.fillRect(0, 0, width, height);
-        composited.ctx.drawImage(canvas, 0, 0);
-        return composited.canvas.toDataURL('image/png');
-      }
-    }
-
-    return canvas.toDataURL('image/png');
-  } catch {
-    return imageDataUrl;
   }
 }
 

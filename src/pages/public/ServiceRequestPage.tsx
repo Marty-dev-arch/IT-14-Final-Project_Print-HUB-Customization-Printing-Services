@@ -1,0 +1,280 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, PackageCheck } from 'lucide-react';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { InquiryForm } from '../../components/InquiryForm';
+import { useAppStore } from '../../context/AppStoreContext';
+import { useLanguage } from '../../context/LanguageContext';
+import type { ChatDraftPayload } from '../../types/domain';
+
+interface RequestPageState {
+  serviceId?: string;
+  draft?: ChatDraftPayload;
+}
+
+export function ServiceRequestPage() {
+  const { t } = useLanguage();
+  const location = useLocation();
+  const { serviceSlug } = useParams<{ serviceSlug?: string }>();
+  const { services } = useAppStore();
+  const [requestSubmitted, setRequestSubmitted] = useState(false);
+  const [shareNotice, setShareNotice] = useState('');
+  const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const state = location.state as RequestPageState | null;
+  const routeService = services.find((item) => item.id === state?.serviceId)
+    ?? services.find((item) => item.slug === serviceSlug);
+  const [selectedServiceId, setSelectedServiceId] = useState(routeService?.id ?? '');
+  const service = services.find((item) => item.id === selectedServiceId) ?? routeService;
+  const draft = state?.draft ?? (routeService ? {
+    text: `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`,
+    quantity: 1,
+    serviceNames: [routeService.serviceName],
+  } : undefined);
+  const defaultDraftText = routeService
+    ? `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`
+    : '';
+  const initialMessage = draft && draft.text.trim() !== defaultDraftText.trim() ? draft.text : '';
+
+  useEffect(() => {
+    setSelectedServiceId(routeService?.id ?? '');
+  }, [location.key, routeService?.id]);
+
+  useEffect(() => {
+    setMugPackaging('no-box');
+  }, [location.key, service?.id]);
+
+  if (!service || !draft) return <Navigate to="/services" replace />;
+
+  const productTitle = service.serviceName;
+  const isMugOrder = service.id === 'mug-customization';
+  const priceGuide = isMugOrder
+    ? mugPackaging === 'with-box' ? '₱150 per mug' : '₱120 per mug'
+    : service.id === 'document-printing' ? '₱5–₱10 per page' : service.pricePhp;
+  const mugPackagingOptions = [
+    { value: 'no-box', title: 'No Box', price: '₱120 per mug', image: '/products/mug-no-box.png' },
+    { value: 'with-box', title: 'With Box', price: '₱150 per mug', image: '/products/mug-with-box.jpg' },
+  ] as const;
+  const serviceImage = isMugOrder
+    ? mugPackagingOptions.find((option) => option.value === mugPackaging)?.image ?? mugPackagingOptions[0].image
+    : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
+  const shareUrl = `${window.location.origin}/services/${service.slug}`;
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareNotice(t('Link copied.'));
+    } catch {
+      setShareNotice(t('Could not copy link. Please copy the address manually.'));
+    }
+  };
+
+  const shareWithDeviceApps = async (appName: 'Messenger' | 'Instagram') => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: productTitle, url: shareUrl });
+        setShareNotice('');
+        return;
+      }
+
+      await navigator.clipboard.writeText(shareUrl);
+      setShareNotice(t(appName === 'Messenger'
+        ? 'Link copied. Open Messenger and paste it.'
+        : 'Link copied. Open Instagram and paste it.'));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setShareNotice(t('Could not share the link. Please copy it and try again.'));
+    }
+  };
+
+  const shareOnFacebook = () => {
+    const facebookShareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
+    window.open(facebookShareUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <main className="mx-auto w-full max-w-[100rem] flex-1 bg-[#f5f5f5] px-3 py-5 sm:px-6 sm:py-8">
+      <Link
+        to="/services"
+        className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#52707b] transition-colors hover:text-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0799bf]"
+      >
+        <ArrowLeft size={16} aria-hidden="true" />
+        {t('Back to services')}
+      </Link>
+
+      <article className="grid overflow-hidden rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:grid-cols-[minmax(20rem,39%)_minmax(0,1fr)] lg:gap-8 lg:p-6">
+        <section aria-label={t('Product preview')} className="min-w-0">
+          <div className="flex aspect-square max-h-[38rem] items-center justify-center overflow-hidden rounded-sm border border-[#eeeeee] bg-[#fafafa]">
+            <img
+              src={serviceImage}
+              alt={isMugOrder ? `${productTitle} — ${t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')}` : `${productTitle} ${t('preview')}`}
+              className="h-full w-full object-contain"
+            />
+          </div>
+          {isMugOrder ? (
+            <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Mug packaging images')}>
+              {mugPackagingOptions.map((option) => {
+                const isSelected = mugPackaging === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={`${t('View')} ${t(option.title)} ${t('mug image')}`}
+                    onClick={() => setMugPackaging(option.value)}
+                    className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${isSelected ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
+                  >
+                    <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
+                      <img src={option.image} alt="" aria-hidden="true" className="h-full w-full object-contain" />
+                    </span>
+                    <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{t(option.title)}</span>
+                    <span className="mt-0.5 block text-[10px] text-[#68747a]">{option.price}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center gap-3">
+              <div className="h-16 w-16 overflow-hidden rounded-sm border-2 border-[#0799bf] bg-[#fafafa] p-1">
+                <img src={serviceImage} alt="" aria-hidden="true" className="h-full w-full object-contain" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#303030]">{t('Service image')}</p>
+                <p className="mt-0.5 text-xs text-[#777777]">{t('Your 3D preview is included with the request.')}</p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="min-w-0 pt-5 lg:pt-1" aria-label={t('Service request details')}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#788991]">{t(service.categoryLabel)}</p>
+              <h1 className="mt-2 text-2xl font-semibold leading-tight text-[#222222] sm:text-[1.75rem]">{t(productTitle)}</h1>
+            </div>
+            <div className="flex shrink-0 flex-col items-end">
+              <div className="flex items-center gap-2 text-sm text-[#222222]">
+                <span>{t('Share:')}</span>
+                <button
+                  type="button"
+                  onClick={() => void copyShareLink()}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0084ff]"
+                  aria-label={t('Copy link')}
+                  title={t('Copy link')}
+                >
+                  <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+                    <circle cx="16" cy="16" r="16" fill="#0084ff" />
+                    <path d="M17.5 11h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-1" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <rect x="9.5" y="9" width="9" height="11" rx="1.5" fill="none" stroke="#ffffff" strokeWidth="2" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={shareOnFacebook}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877F2]"
+                  aria-label={t('Share to Facebook')}
+                  title={t('Share to Facebook')}
+                >
+                  <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+                    <circle cx="16" cy="16" r="16" fill="#1877F2" />
+                    <path d="M18 27V17.2h3.3l.5-3.8H18v-2.4c0-1.1.3-1.9 1.9-1.9H22V5.7c-.4-.1-1.7-.2-3.2-.2-3.2 0-5.4 1.9-5.4 5.5v2.4h-3.6v3.8h3.6V27H18Z" fill="#fff" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void shareWithDeviceApps('Messenger')}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0084FF]"
+                  aria-label={t('Share to Messenger')}
+                  title={t('Share to Messenger')}
+                >
+                  <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+                    <circle cx="16" cy="16" r="16" fill="#0866FF" />
+                    <path d="M16 5.5c-6.2 0-11.2 4.5-11.2 10.1 0 3.1 1.6 5.8 4.1 7.6v3.3l3.8-2.1c1 .3 2.1.4 3.3.4 6.2 0 11.2-4.5 11.2-10.1S22.2 5.5 16 5.5Z" fill="#fff" />
+                    <path d="m9.8 18.4 5.1-5.4 3 2.4 4.3-2.4-5.1 5.4-3-2.4-4.3 2.4Z" fill="#0866FF" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void shareWithDeviceApps('Instagram')}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C13584]"
+                  aria-label={t('Share to Instagram')}
+                  title={t('Share to Instagram')}
+                >
+                  <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="instagram-share-gradient" x1="4" y1="28" x2="28" y2="4" gradientUnits="userSpaceOnUse">
+                        <stop stopColor="#FFB900" />
+                        <stop offset=".45" stopColor="#F04F50" />
+                        <stop offset="1" stopColor="#9B36B7" />
+                      </linearGradient>
+                    </defs>
+                    <rect x="3" y="3" width="26" height="26" rx="8" fill="url(#instagram-share-gradient)" />
+                    <rect x="8.2" y="8.2" width="15.6" height="15.6" rx="4.8" fill="none" stroke="#fff" strokeWidth="2" />
+                    <circle cx="16" cy="16" r="3.7" fill="none" stroke="#fff" strokeWidth="2" />
+                    <circle cx="21.2" cy="10.9" r="1.2" fill="#fff" />
+                  </svg>
+                </button>
+              </div>
+              {shareNotice && <p className="mt-1 max-w-48 text-right text-xs text-[#52707b]" role="status">{shareNotice}</p>}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#eeeeee] pb-4 text-sm text-[#52707b]">
+            <span className="font-semibold text-[#1285a3]">{t('Custom service request')}</span>
+            <span className="hidden h-4 border-l border-[#dddddd] sm:block" aria-hidden="true" />
+            <span>{t('Details confirmed directly with the shop')}</span>
+          </div>
+
+          <div className="mt-4 bg-[#fafafa] px-4 py-4 sm:px-5">
+            <span className="text-sm text-[#777777]">{t('Price guide')}</span>
+            <p className="mt-1 text-2xl font-semibold text-[#087fa1]">{priceGuide}</p>
+          </div>
+
+          <div className="mt-6 border-t border-[#eeeeee] pt-5">
+            <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-[#303030]">
+              <PackageCheck size={18} className="text-[#1683a2]" aria-hidden="true" />
+              <h2>{t('Your request details')}</h2>
+              <span className="font-normal text-[#888888]">· {t('Review before sending')}</span>
+            </div>
+            <InquiryForm
+              key={location.key}
+              initialServiceId={routeService?.id ?? service.id}
+              initialMessage={initialMessage}
+              initialQuantity={draft.quantity ?? 1}
+              initialImageDataUrl={draft.imageDataUrl}
+              hideServiceSelect
+              showServiceOrderFields
+              showQuantity
+              showAddressControl
+              isMugOrder={isMugOrder}
+              selectedMugPackaging={mugPackaging}
+              onMugPackagingChange={setMugPackaging}
+              onServiceChange={setSelectedServiceId}
+              messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}
+              submitText={t('Review Request')}
+              submitClassName="w-full rounded-[4px] border border-[#0799bf] bg-[#0799bf] px-5 py-3 text-sm font-semibold text-white transition-colors hover:border-[#087fa1] hover:bg-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+              onSubmitted={() => setRequestSubmitted(true)}
+              successTitle={t('Request submitted')}
+              successLinkTo="/requests"
+              successLinkLabel={t('View my requests')}
+            />
+          </div>
+
+          {requestSubmitted && (
+            <section className="mt-5 rounded-md border border-[#e5e5e5] bg-white p-4 sm:p-5" aria-labelledby="order-summary-title">
+              <div className="flex items-center gap-2">
+                <Check size={18} className="text-[#1683a2]" aria-hidden="true" />
+                <h2 id="order-summary-title" className="text-base font-semibold text-[#222222]">{t('Request summary')}</h2>
+              </div>
+              <div className="mt-4 space-y-3 border-t border-[#eeeeee] pt-4 text-sm">
+                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Service')}</span><span className="text-right font-medium text-[#333333]">{t(service.serviceName)}</span></div>
+                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Price guide')}</span><span className="text-right font-medium text-[#333333]">{priceGuide}</span></div>
+                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Payment')}</span><span className="text-right font-medium text-[#333333]">{t('No payment due now')}</span></div>
+              </div>
+              <p className="mt-4 rounded bg-[#f1fafc] p-3 text-xs leading-5 text-[#536d77]">
+                {t('The shop will review your artwork, quantity, and options, then confirm the total with you. Submitting does not place a paid order.')}
+              </p>
+            </section>
+          )}
+        </section>
+      </article>
+    </main>
+  );
+}

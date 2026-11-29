@@ -1,32 +1,71 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { SlidersHorizontal, Trash2, Upload, User } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { KeyRound, MapPin, MoreVertical, Trash2, Upload, User } from 'lucide-react';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
 import { ScrollReveal } from '../../components/ScrollReveal';
+import { StudioModal } from '../../components/StudioModal';
+import { CustomerAddressMapPicker } from '../../components/CustomerAddressMapPicker';
 import { useAppStore } from '../../context/AppStoreContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { isValidPhPhone, sanitizePhPhone } from '../../lib/validation';
+import type { CustomerAddress } from '../../types/domain';
 
-type SettingsTab = 'account' | 'preferences';
-type EditingField = 'name' | 'email' | null;
+type SettingsTab = 'account' | 'addresses' | 'password';
+type EditingField = 'name' | 'email' | 'phone' | null;
 
 export function ProfileSettingsPage() {
+  const { t } = useLanguage();
   const {
-    services,
     customerSession,
     session,
-    favoriteServiceIds,
-    toggleFavoriteService,
     updateProfile,
     signOutCustomer,
     signOut,
-    openInquiryChat,
   } = useAppStore();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('account');
+  const requestedTab = searchParams.get('tab');
+  const activeTab: SettingsTab = requestedTab === 'addresses' || requestedTab === 'password'
+    ? requestedTab
+    : 'account';
+  const setActiveTab = (tab: SettingsTab) => {
+    setSearchParams(tab === 'account' ? {} : { tab }, { replace: true });
+  };
   const [editingField, setEditingField] = useState<EditingField>(null);
   const [fieldValue, setFieldValue] = useState('');
+  const [addressPickerOpen, setAddressPickerOpen] = useState(false);
+  const [openAddressMenuKey, setOpenAddressMenuKey] = useState<string | null>(null);
+  const [addressPendingDelete, setAddressPendingDelete] = useState<{ index: number; label: string } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    if (!addressPickerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [addressPickerOpen]);
+
+  useEffect(() => {
+    if (!openAddressMenuKey) return;
+    const dismissAddressMenu = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-address-menu]')) return;
+      setOpenAddressMenuKey(null);
+    };
+    const closeAddressMenuOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenAddressMenuKey(null);
+    };
+    document.addEventListener('pointerdown', dismissAddressMenu);
+    window.addEventListener('keydown', closeAddressMenuOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissAddressMenu);
+      window.removeEventListener('keydown', closeAddressMenuOnEscape);
+    };
+  }, [openAddressMenuKey]);
 
   const activeName =
     customerSession?.fullName ?? session?.admin.displayName ?? 'Guest Visitor';
@@ -36,10 +75,6 @@ export function ProfileSettingsPage() {
     customerSession?.avatarDataUrl ?? session?.admin.avatarDataUrl;
   const isSignedIn = Boolean(customerSession || session);
 
-  const favoriteServices = services.filter((service) =>
-    favoriteServiceIds.includes(service.id),
-  );
-
   function startEdit(field: Exclude<EditingField, null>, initialValue: string) {
     setEditingField(field);
     setFieldValue(initialValue);
@@ -48,6 +83,18 @@ export function ProfileSettingsPage() {
 
   function handleSaveField(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (editingField === 'phone') {
+      const phoneNumber = sanitizePhPhone(fieldValue);
+      if (fieldValue.trim() && !isValidPhPhone(phoneNumber)) {
+        setStatusMessage('Enter a valid 11-digit Philippine mobile number starting with 09 (e.g., 09171234567).');
+        return;
+      }
+      updateProfile({ phoneNumber });
+      setStatusMessage(phoneNumber ? 'Phone number updated.' : 'Phone number removed.');
+      setEditingField(null);
+      return;
+    }
+
     const clean = fieldValue.trim();
     if (!clean) return;
 
@@ -59,6 +106,27 @@ export function ProfileSettingsPage() {
       setStatusMessage('Email updated.');
     }
     setEditingField(null);
+  }
+
+  function handleSaveAddress(address: CustomerAddress) {
+    if (!customerSession) return;
+    const addresses = customerSession.addresses ?? [];
+    if (addresses.length >= 5) {
+      setStatusMessage('You can save up to five addresses.');
+      return;
+    }
+    updateProfile({ addresses: [...addresses, address] });
+    setAddressPickerOpen(false);
+    setStatusMessage('Address saved.');
+  }
+
+  function confirmRemoveAddress(indexToRemove: number) {
+    if (!customerSession) return;
+    updateProfile({
+      addresses: (customerSession.addresses ?? []).filter((_, index) => index !== indexToRemove),
+    });
+    setStatusMessage('Address removed.');
+    setAddressPendingDelete(null);
   }
 
   function handleAvatarUpload(event: ChangeEvent<HTMLInputElement>) {
@@ -82,46 +150,57 @@ export function ProfileSettingsPage() {
   function handleSignOutAll() {
     signOutCustomer();
     signOut();
-    navigate('/');
+    setLogoutConfirmOpen(false);
+    navigate('/login', { replace: true });
   }
 
   return (
     <div className="py-14 sm:py-16 lg:py-[4.375rem]">
       <ScrollReveal>
         <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-12">
-          {/* Left Settings Navigation (Inspired by Mobbin Account/Preferences sidebar) */}
-          <aside className="lg:col-span-3" aria-label="Profile settings navigation">
-            <nav className="flex gap-2 lg:flex-col">
-              <button
-                type="button"
-                onClick={() => setActiveTab('account')}
-                className={`inline-flex items-center gap-2.5 rounded-[10px] px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
-                  activeTab === 'account'
-                    ? 'bg-[#38BDF8]/25 font-semibold text-black'
-                    : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
-                }`}
-              >
-                <User className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Account
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('preferences')}
-                className={`inline-flex items-center gap-2.5 rounded-[10px] px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
-                  activeTab === 'preferences'
-                    ? 'bg-[#38BDF8]/25 font-semibold text-black'
-                    : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
-                }`}
-              >
-                <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Preferences
-              </button>
-            </nav>
-          </aside>
+          <div className="grid gap-10 lg:grid-cols-12">
+            <aside className="lg:col-span-3" aria-label={t('Profile settings navigation')}>
+              <nav className="flex flex-wrap gap-2 lg:flex-col">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('account')}
+                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                    activeTab === 'account'
+                      ? 'bg-[#38BDF8]/25 font-semibold text-black'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
+                  }`}
+                >
+                  <User className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {t('Account')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('addresses')}
+                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                    activeTab === 'addresses'
+                      ? 'bg-[#38BDF8]/25 font-semibold text-black'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
+                  }`}
+                >
+                  <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {t('Addresses')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('password')}
+                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                    activeTab === 'password'
+                      ? 'bg-[#38BDF8]/25 font-semibold text-black'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
+                  }`}
+                >
+                  <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {t('Change Password')}
+                </button>
+              </nav>
+            </aside>
 
-          {/* Right Settings Detail Panel */}
-          <div className="max-w-2xl lg:col-span-9">
+            <div className="max-w-3xl lg:col-span-9">
             {/* Avatar + Picture Upload Header */}
             <div className="flex flex-wrap items-center gap-6 pb-8 border-b border-[var(--line)]">
               <ProfileAvatar
@@ -131,7 +210,7 @@ export function ProfileSettingsPage() {
                 showOnline={isSignedIn}
               />
 
-              <div className="flex-1 min-w-[200px]">
+              <div className="min-w-0 flex-1">
                 <h1 className="heading-style-h4">{activeName}</h1>
                 <p className="text-size-small mt-1">{activeEmail}</p>
 
@@ -146,10 +225,10 @@ export function ProfileSettingsPage() {
                   />
                   <label
                     htmlFor="profile-avatar-upload"
-                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[#FEFEFE] px-3.5 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#38BDF8] cursor-pointer"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--line)] bg-[#FEFEFE] px-3.5 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#38BDF8] cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    Upload Picture
+                    {t('Upload Picture')}
                   </label>
                   {activeAvatar && (
                     <button
@@ -159,10 +238,10 @@ export function ProfileSettingsPage() {
                         if (fileInputRef.current) fileInputRef.current.value = '';
                         setStatusMessage('Profile picture removed.');
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--line-strong)] hover:text-black cursor-pointer"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--line-strong)] hover:text-black cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Remove
+                      {t('Remove')}
                     </button>
                   )}
                 </div>
@@ -174,7 +253,7 @@ export function ProfileSettingsPage() {
                 role="status"
                 className="mt-5 rounded-xl bg-[#38BDF8]/25 px-4 py-2.5 text-xs font-semibold text-black"
               >
-                {statusMessage}
+                {t(statusMessage)}
               </p>
             )}
 
@@ -182,19 +261,19 @@ export function ProfileSettingsPage() {
               <div className="mt-8 space-y-10">
                 <section aria-labelledby="personal-details-heading">
                   <h2 id="personal-details-heading" className="heading-style-h5">
-                    Personal details
+                    {t('Personal details')}
                   </h2>
 
                   <div className="mt-4 divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
                     {/* Name Row */}
                     <div className="flex flex-wrap items-center justify-between gap-4 py-4">
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-black">Name</p>
+                        <p className="text-sm font-medium text-black">{t('Name')}</p>
                         {editingField === 'name' ? (
                           <form onSubmit={handleSaveField} className="mt-2 flex flex-wrap gap-2">
                             <input
                               type="text"
-                              aria-label="Edit profile name"
+                              aria-label={t('Edit profile name')}
                               maxLength={80}
                               value={fieldValue}
                               onChange={(e) => setFieldValue(e.target.value)}
@@ -202,16 +281,16 @@ export function ProfileSettingsPage() {
                             />
                             <button
                               type="submit"
-                              className="rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
                             >
-                              Save
+                              {t('Save')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingField(null)}
-                              className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
+                              className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
                             >
-                              Cancel
+                              {t('Cancel')}
                             </button>
                           </form>
                         ) : (
@@ -222,9 +301,9 @@ export function ProfileSettingsPage() {
                         <button
                           type="button"
                           onClick={() => startEdit('name', isSignedIn ? activeName : '')}
-                          className="text-sm font-medium text-black hover:underline cursor-pointer"
+                          className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-black hover:underline cursor-pointer"
                         >
-                          Edit
+                          {t('Edit')}
                         </button>
                       )}
                     </div>
@@ -232,12 +311,12 @@ export function ProfileSettingsPage() {
                     {/* Email Row */}
                     <div className="flex flex-wrap items-center justify-between gap-4 py-4">
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-black">Email address</p>
+                        <p className="text-sm font-medium text-black">{t('Email address')}</p>
                         {editingField === 'email' ? (
                           <form onSubmit={handleSaveField} className="mt-2 flex flex-wrap gap-2">
                             <input
                               type="email"
-                              aria-label="Edit email address"
+                              aria-label={t('Edit email address')}
                               maxLength={120}
                               value={fieldValue}
                               onChange={(e) => setFieldValue(e.target.value)}
@@ -245,16 +324,16 @@ export function ProfileSettingsPage() {
                             />
                             <button
                               type="submit"
-                              className="rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
                             >
-                              Save
+                              {t('Save')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingField(null)}
-                              className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
+                              className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
                             >
-                              Cancel
+                              {t('Cancel')}
                             </button>
                           </form>
                         ) : (
@@ -265,139 +344,298 @@ export function ProfileSettingsPage() {
                         <button
                           type="button"
                           onClick={() => startEdit('email', isSignedIn ? activeEmail : '')}
-                          className="text-sm font-medium text-black hover:underline cursor-pointer"
+                          className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-black hover:underline cursor-pointer"
                         >
-                          Edit
+                          {t('Edit')}
                         </button>
                       )}
                     </div>
+
+                    {customerSession && (
+                      <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-black">{t('Phone number')}</p>
+                          {editingField === 'phone' ? (
+                            <form onSubmit={handleSaveField} className="mt-2 flex flex-wrap gap-2">
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                aria-label={t('Phone number')}
+                                maxLength={11}
+                                placeholder={t('Your phone number')}
+                                value={fieldValue}
+                                onChange={(event) => setFieldValue(sanitizePhPhone(event.target.value))}
+                                className="h-10 flex-1 rounded-[10px] border border-[var(--line-strong)] bg-[var(--paper)] px-3.5 text-sm text-black"
+                              />
+                              <button
+                                type="submit"
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              >
+                                {t('Save')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingField(null)}
+                              className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
+                              >
+                                {t('Cancel')}
+                              </button>
+                            </form>
+                          ) : (
+                            <p className="text-size-small mt-0.5">{customerSession.phoneNumber || t('Not provided')}</p>
+                          )}
+                        </div>
+                        {editingField !== 'phone' && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit('phone', customerSession.phoneNumber ?? '')}
+                            className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-black hover:underline cursor-pointer"
+                          >
+                            {t('Edit')}
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                   </div>
                 </section>
 
                 <section aria-labelledby="manage-account-heading">
                   <h2 id="manage-account-heading" className="heading-style-h5">
-                    Manage account
+                    {t('Manage account')}
                   </h2>
 
                   <div className="mt-4 divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
                     <div className="flex items-center justify-between gap-4 py-4">
                       <div>
                         <p className="text-sm font-medium text-black">
-                          {isSignedIn ? 'Sign out of this browser' : 'Sign in to your account'}
+                          {t(isSignedIn ? 'Sign out of this browser' : 'Sign in to your account')}
                         </p>
                         <p className="text-size-small mt-0.5">
                           {isSignedIn
-                            ? 'Clears your active session on this browser.'
-                            : 'Sign in with Google to save favorites and inquiries.'}
+                            ? t('Clears your active session on this browser.')
+                            : t('Sign in with Google to save favorites and inquiries.')}
                         </p>
                       </div>
                       {isSignedIn ? (
                         <button
                           type="button"
-                          onClick={handleSignOutAll}
-                          className="text-sm font-semibold text-[#A3003D] hover:underline cursor-pointer"
+                          onClick={() => setLogoutConfirmOpen(true)}
+                          className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-[#A3003D] hover:underline cursor-pointer"
                         >
-                          Sign Out
+                          {t('Sign Out')}
                         </button>
                       ) : (
                         <Link
                           to="/login"
                           className="btn-lime-clean shrink-0 whitespace-nowrap font-semibold"
                         >
-                          Sign In
+                          {t('Sign In')}
                         </Link>
                       )}
                     </div>
                   </div>
+                </section>
+              </div>
+            ) : activeTab === 'addresses' ? (
+              <div className="mt-8 space-y-6">
+                <section aria-labelledby="addresses-heading">
+                  <h2 id="addresses-heading" className="heading-style-h5">{t('Addresses')}</h2>
+                  <p className="text-size-small mt-2">
+                    {t('Save delivery or pickup addresses for your requests.')}
+                  </p>
+
+                  {customerSession ? (
+                    <>
+                      {(customerSession.addresses ?? []).length < 5 ? (
+                        <button
+                          type="button"
+                          onClick={() => setAddressPickerOpen((open) => !open)}
+                          className="mt-5 min-h-11 rounded-lg bg-[#38BDF8] px-4 py-2.5 text-sm font-semibold text-black transition-colors hover:bg-[#0EA5E9]"
+                        >
+                          {t(addressPickerOpen ? 'Cancel adding address' : 'Add Address')}
+                        </button>
+                      ) : (
+                        <p className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] px-4 py-3 text-sm text-[var(--ink-muted)]">
+                          {t('You can save up to five addresses.')}
+                        </p>
+                      )}
+
+                      {addressPickerOpen && (customerSession.addresses ?? []).length < 5 && (
+                        <CustomerAddressMapPicker
+                          initialPhoneNumber={customerSession.phoneNumber}
+                          onSave={handleSaveAddress}
+                          onCancel={() => setAddressPickerOpen(false)}
+                        />
+                      )}
+
+                      <div className="mt-6 space-y-3">
+                        {(customerSession.addresses ?? []).length > 0 ? (
+                          customerSession.addresses?.map((address, index) => {
+                            const addressKey = typeof address === 'string' ? `${index}-${address}` : address.id;
+                            const addressLabel = typeof address === 'string' ? t('Saved address') : address.label;
+                            return (
+                            <div
+                              key={addressKey}
+                              className="relative flex items-start justify-between gap-4 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-[var(--ink-strong)]">
+                                  {addressLabel}
+                                </p>
+                                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[var(--ink-strong)]">
+                                  {typeof address === 'string' ? address : address.address}
+                                </p>
+                                {typeof address !== 'string' && (
+                                  <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">
+                                    {address.latitude.toFixed(6)}, {address.longitude.toFixed(6)}
+                                  </p>
+                                )}
+                                {typeof address !== 'string' && address.phoneNumber && (
+                                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                                    {t('Phone number')}: {address.phoneNumber}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="relative shrink-0" data-address-menu>
+                                <button
+                                  type="button"
+                                  aria-label={`${t('Address actions')}: ${addressLabel}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={openAddressMenuKey === addressKey}
+                                  onClick={() => setOpenAddressMenuKey((openKey) => openKey === addressKey ? null : addressKey)}
+                                  className="grid h-11 w-11 place-items-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-white hover:text-[var(--ink-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
+                                >
+                                  <MoreVertical size={19} aria-hidden="true" />
+                                </button>
+                                {openAddressMenuKey === addressKey && (
+                                  <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-36 rounded-xl border border-[var(--line)] bg-white p-1.5 shadow-xl">
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenAddressMenuKey(null);
+                                        setAddressPendingDelete({ index, label: addressLabel });
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-[#A3003D] transition-colors hover:bg-[#A3003D]/5"
+                                    >
+                                      <Trash2 size={15} aria-hidden="true" />
+                                      {t('Remove')}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            );
+                          })
+                        ) : (
+                          <p className="rounded-xl border border-dashed border-[var(--line)] px-4 py-6 text-sm text-[var(--ink-muted)]">
+                            {t('No saved addresses yet.')}
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-5 rounded-xl border border-[var(--line)] px-4 py-5 text-sm text-[var(--ink-muted)]">
+                      {t('Sign in to manage addresses.')}
+                    </p>
+                  )}
                 </section>
               </div>
             ) : (
-              <div className="mt-8 space-y-10">
-                <section aria-labelledby="service-prefs-heading">
-                  <h2 id="service-prefs-heading" className="heading-style-h5">
-                    Customization preferences
-                  </h2>
-
-                  <div className="mt-4 space-y-5 rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)] p-6">
-                    <div>
-                      <label htmlFor="pref-default-service" className="block text-sm font-medium text-black">
-                        Default Service in Inquiry Chat
-                      </label>
-                      <select
-                        id="pref-default-service"
-                        value={customerSession?.defaultServiceId ?? ''}
-                        onChange={(e) => {
-                          updateProfile({ defaultServiceId: e.target.value });
-                          setStatusMessage('Default inquiry service updated.');
-                        }}
-                        className="mt-2 h-11 w-full rounded-[10px] border border-[var(--line)] bg-[var(--paper)] px-4 text-sm text-black"
+              <div className="mt-8">
+                <section aria-labelledby="change-password-heading">
+                  <h2 id="change-password-heading" className="heading-style-h5">{t('Change Password')}</h2>
+                  {customerSession?.provider === 'google' ? (
+                    <div className="mt-4 rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)] p-5">
+                      <p className="text-sm leading-6 text-[var(--ink-muted)]">
+                        {t('Google manages this account password. Change it in your Google Account settings.')}
+                      </p>
+                      <a
+                        href="https://myaccount.google.com/security"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-4 inline-flex items-center rounded-lg bg-[#38BDF8] px-4 py-2.5 text-sm font-semibold text-black transition-colors hover:bg-[#0EA5E9]"
                       >
-                        <option value="">None (ask every time)</option>
-                        {services.map((service) => (
-                          <option key={service.id} value={service.id}>
-                            {service.serviceName} ({service.pricePhp})
-                          </option>
-                        ))}
-                      </select>
+                        {t('Manage Google password')}
+                      </a>
                     </div>
-
-                    <div className="border-t border-[var(--line)] pt-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-black">
-                          Saved Favorite Services ({favoriteServices.length})
-                        </p>
-                        <Link to="/services" className="text-xs font-semibold text-black underline">
-                          Browse Services
-                        </Link>
-                      </div>
-
-                      {favoriteServices.length === 0 ? (
-                        <p className="text-size-small mt-2">
-                          Tap the heart icon on any service card to pin it here.
-                        </p>
-                      ) : (
-                        <ul className="mt-3 space-y-2">
-                          {favoriteServices.map((service) => (
-                            <li
-                              key={service.id}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] px-4 py-2.5 text-sm"
-                            >
-                              <span className="font-medium text-black">
-                                {service.serviceName}{' '}
-                                <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                                  ({service.pricePhp})
-                                </span>
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openInquiryChat(service.id)}
-                                  className="rounded-lg bg-[#38BDF8] px-2.5 py-1 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
-                                >
-                                  Inquire
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleFavoriteService(service.id)}
-                                  className="text-xs text-[var(--ink-muted)] transition-colors hover:text-[#DC2626] cursor-pointer"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
+                  ) : customerSession?.provider === 'email' ? (
+                    <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">
+                      {t('This account uses email-only sign-in and has no password to change.')}
+                    </p>
+                  ) : (
+                    <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">
+                      {t('Sign in as a customer to manage password settings.')}
+                    </p>
+                  )}
                 </section>
               </div>
             )}
+            </div>
           </div>
         </div>
-      </div>
       </ScrollReveal>
+      <StudioModal
+        open={Boolean(addressPendingDelete)}
+        onClose={() => setAddressPendingDelete(null)}
+        title={t('Delete address?')}
+        variant="dialog"
+        ariaLabel={t('Delete address?')}
+        footer={
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAddressPendingDelete(null)}
+              className="rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-medium text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-soft)]"
+            >
+              {t('Cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (addressPendingDelete) confirmRemoveAddress(addressPendingDelete.index);
+              }}
+              className="rounded-xl bg-[#A3003D] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#830031]"
+            >
+              {t('Delete')}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
+          {t('Are you sure you want to remove this address?')} {addressPendingDelete?.label}
+        </p>
+      </StudioModal>
+      <StudioModal
+        open={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        title={t('Confirm sign out')}
+        variant="dialog"
+        ariaLabel={t('Confirm sign out')}
+        footer={
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setLogoutConfirmOpen(false)}
+              className="rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-medium text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
+            >
+              {t('Cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOutAll}
+              className="rounded-xl bg-[#A3003D] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#830031] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A3003D]"
+            >
+              {t('Sign Out')}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
+          {t('Are you sure you want to sign out? You will need to log in again to use your account.')}
+        </p>
+      </StudioModal>
     </div>
   );
 }

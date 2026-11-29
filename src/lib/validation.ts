@@ -61,6 +61,7 @@ export function validateInquiryDraft(
   const contact = draft.contactInfo.trim();
   const email = (draft.email ?? '').trim();
   const message = draft.message.trim();
+  const isGeneralInquiry = draft.serviceId === 'General Inquiry';
 
   if (name.length < 2) {
     errors.customerName = 'Enter your full name (at least 2 characters).';
@@ -87,17 +88,18 @@ export function validateInquiryDraft(
     errors.email = 'Enter a valid email address.';
   }
 
-  const isGeneralInquiry = draft.serviceId === 'General Inquiry';
   if (requireService) {
     if (!draft.serviceId || (!isGeneralInquiry && !SERVICE_BY_ID[draft.serviceId]?.isActive)) {
-      errors.serviceId = 'Select one of the available RJ HUB Printing services.';
+      errors.serviceId = 'Select one of the available RJ Print HUB services.';
     }
   } else if (draft.serviceId && !isGeneralInquiry && !SERVICE_BY_ID[draft.serviceId]?.isActive) {
-    errors.serviceId = 'Select one of the available RJ HUB Printing services.';
+    errors.serviceId = 'Select one of the available RJ Print HUB services.';
   }
 
-  if (message.length < 10) {
-    errors.message = 'Describe your printing request in at least 10 characters.';
+  if (message.length < (isGeneralInquiry ? 2 : 10)) {
+    errors.message = isGeneralInquiry
+      ? 'Write a question with at least 2 characters.'
+      : 'Describe your printing request in at least 10 characters.';
   } else if (message.length > 2000) {
     errors.message = 'Message must be 2,000 characters or fewer.';
   }
@@ -138,19 +140,19 @@ export function validateClientDraft(draft: ClientDraft): ValidationErrors<Client
   const notes = draft.notes.trim();
 
   if (fullName.length < 2) {
-    errors.fullName = 'Client name must be at least 2 characters.';
+    errors.fullName = 'Customer name must be at least 2 characters.';
   } else if (fullName.length > 100) {
-    errors.fullName = 'Client name must be 100 characters or fewer.';
+    errors.fullName = 'Customer name must be 100 characters or fewer.';
   }
 
   if (!contact) {
-    errors.contactInfo = 'Client contact info (email or phone) is required.';
+    errors.contactInfo = 'Customer contact info (email or phone) is required.';
   } else if (!isValidContactInfo(contact)) {
     errors.contactInfo = 'Provide a valid email address or 7–15 digit phone number.';
   }
 
   if (notes.length > 500) {
-    errors.notes = 'Client notes must be 500 characters or fewer.';
+    errors.notes = 'Customer notes must be 500 characters or fewer.';
   }
 
   return errors;

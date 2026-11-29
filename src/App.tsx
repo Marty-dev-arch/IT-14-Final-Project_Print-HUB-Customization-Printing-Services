@@ -6,8 +6,10 @@ import { BlogPage } from './pages/public/BlogPage';
 import { ContactPage } from './pages/public/ContactPage';
 import { CustomerLoginPage } from './pages/public/CustomerLoginPage';
 import { HomePage } from './pages/public/HomePage';
+import { MyRequestsPage } from './pages/public/MyRequestsPage';
 import { ProfileSettingsPage } from './pages/public/ProfileSettingsPage';
 import { ServicesPage } from './pages/public/ServicesPage';
+import { ServiceRequestPage } from './pages/public/ServiceRequestPage';
 
 export function AppRoutes() {
   return (
@@ -16,10 +18,13 @@ export function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/services" element={<ServicesPage />} />
+        <Route path="/services/:serviceSlug" element={<ServiceRequestPage />} />
         <Route path="/blog" element={<BlogPage />} />
         <Route path="/inquiry" element={<ServicesPage />} />
         <Route path="/inquiry/confirmation" element={<ServicesPage />} />
         <Route path="/contact" element={<ContactPage />} />
+        <Route path="/request" element={<ServiceRequestPage />} />
+        <Route path="/requests" element={<MyRequestsPage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
       </Route>
 

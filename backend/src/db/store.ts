@@ -9,42 +9,90 @@ import type {
   BackendStore,
   ClientOrderStatus,
   CustomerAccountRecord,
+  CustomerSessionRecord,
+  CustomerEmailOtpRecord,
   CustomerRecord,
   InquiryRecord,
   InquiryResponseRecord,
   InquiryStatus,
   ReviewRecord,
   SecurityLogRecord,
+  ServiceOrderFieldAnswerRecord,
   ServiceRecord,
 } from './types.js';
 import { redactSecrets } from '../security/crypto.js';
 
-const SERVICE_META: Record<string, { name: string; unit: number; reservation: number }> = {
+const SERVICE_META: Record<string, { name: string; unit: number | null; reservation: number | null }> = {
   lamination: { name: 'Lamination', unit: 20, reservation: 100 },
-  'souvenir-making': { name: 'Souvenir Making', unit: 45, reservation: 300 },
-  'document-printing': { name: 'Document Printing', unit: 5, reservation: 50 },
-  'sintra-board': { name: 'Sintra Board', unit: 180, reservation: 200 },
-  'laser-engraving': { name: 'Laser Engraving', unit: 150, reservation: 250 },
-  'mug-customization': { name: 'Mug Customization', unit: 120, reservation: 150 },
-  'custom-keychains': { name: 'Custom Keychains', unit: 35, reservation: 100 },
+  'photo-copy': { name: 'Photo Copy', unit: null, reservation: null },
+  'document-photo-scan': { name: 'Document or Photo Scan', unit: null, reservation: null },
+  't-shirt-logo-printing': { name: 'T-Shirt Logo Print', unit: null, reservation: null },
+  'souvenir-making': { name: 'Acrylic Medal - Customize', unit: 45, reservation: 300 },
+  'document-printing': { name: 'Document Print', unit: 5, reservation: 50 },
+  'sintra-board': { name: 'A4 Stand Sintra Board', unit: 180, reservation: 200 },
+  'laser-engraving': { name: 'Engraving Laser - Customize', unit: 150, reservation: 250 },
+  'mug-customization': { name: 'Quaff Mug - Customize', unit: 120, reservation: 150 },
+  'custom-keychains': { name: 'Keychain - Customize', unit: 35, reservation: 100 },
   'a4-calendar': { name: 'A4 Calendar', unit: 85, reservation: 150 },
-  'refrigerator-magnets': { name: 'Refrigerator Magnets', unit: 35, reservation: 150 },
+  'refrigerator-magnets': { name: 'Acrylic Magnet & Ordinary Magnet', unit: 35, reservation: 150 },
+  'sticker-printing': { name: 'Sticker - Customize', unit: null, reservation: null },
+  'id-picture-printing': { name: 'ID Picture', unit: null, reservation: null },
+  'customized-printing-services': { name: 'Sintra Plaque - Customize', unit: null, reservation: null },
 };
 
-function resolveServiceDisplayName(raw: string): string {
+const CUSTOMER_SERVICE_IDS = new Set(Object.keys(SERVICE_META));
+const HIDDEN_SERVICE_IDS = new Set([
+  't-shirt-printing',
+  'invitation-souvenir-printing',
+  'business-cards-flyers',
+  'other-digital-printing-services',
+]);
+const PHYSICAL_SERVICE_IDS = new Set([
+  'lamination',
+  'photo-copy',
+  'document-photo-scan',
+  't-shirt-logo-printing',
+]);
+
+function normalizeServiceRecord(service: ServiceRecord): ServiceRecord {
+  const canonicalName = SERVICE_META[service.id]?.name;
+  return {
+    ...service,
+    ...(canonicalName ? { serviceName: canonicalName } : {}),
+    ...(PHYSICAL_SERVICE_IDS.has(service.id)
+      ? { category: 'physical-services', categoryLabel: 'Physical Service' }
+      : {}),
+    ...(HIDDEN_SERVICE_IDS.has(service.id) ? { isActive: false } : {}),
+  };
+}
+
+function resolveServiceDisplayName(
+  raw: string,
+  serviceOverrides: Readonly<Record<string, ServiceRecord>> = {},
+): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  const override = serviceOverrides[trimmed];
+  if (override) return override.serviceName;
+  const renamedService = Object.values(serviceOverrides).find(
+    (service) => service.serviceName.toLowerCase() === trimmed.toLowerCase(),
+  );
+  if (renamedService) return renamedService.serviceName;
   return SERVICE_META[trimmed]?.name ?? SERVICE_META[trimmed.toLowerCase()]?.name ?? trimmed;
 }
 
-function mergeServiceItems(existing?: string, incoming?: string | string[]): string {
+function mergeServiceItems(
+  existing?: string,
+  incoming?: string | string[],
+  serviceOverrides: Readonly<Record<string, ServiceRecord>> = {},
+): string {
   const parts: string[] = [];
   const pushFrom = (val?: string | string[]) => {
     if (!val) return;
     const arr = Array.isArray(val) ? val : [val];
     for (const chunk of arr) {
       for (const token of chunk.split(/\s*(?:&|,|\n)\s*/)) {
-        const mapped = resolveServiceDisplayName(token);
+        const mapped = resolveServiceDisplayName(token, serviceOverrides);
         if (mapped) parts.push(mapped);
       }
     }
@@ -65,12 +113,19 @@ function mergeServiceItems(existing?: string, incoming?: string | string[]): str
   return (concrete.length > 0 ? concrete : unique).join(' & ');
 }
 
-function extractServiceNamesFromText(text: string): string[] {
+function extractServiceNamesFromText(
+  text: string,
+  serviceOverrides: Readonly<Record<string, ServiceRecord>> = {},
+): string[] {
   const lower = text.toLowerCase();
   const matched: Array<{ idx: number; name: string }> = [];
-  for (const meta of Object.values(SERVICE_META)) {
-    const idx = lower.indexOf(meta.name.toLowerCase());
-    if (idx >= 0) matched.push({ idx, name: meta.name });
+  const serviceNames = new Set([
+    ...Object.values(SERVICE_META).map((meta) => meta.name),
+    ...Object.values(serviceOverrides).map((service) => service.serviceName),
+  ]);
+  for (const name of serviceNames) {
+    const idx = lower.indexOf(name.toLowerCase());
+    if (idx >= 0) matched.push({ idx, name });
   }
   matched.sort((a, b) => a.idx - b.idx);
   return matched.map((m) => m.name);
@@ -95,27 +150,42 @@ function computeInquiryPricing(input: {
   totalPrice?: number;
   reservationFee?: number | null;
   wantsReservation?: boolean;
-}) {
+  orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
+}, serviceOverrides: Readonly<Record<string, ServiceRecord>> = {}) {
+  if (input.serviceId === 'General Inquiry') {
+    return { quantity: 0, totalPrice: 0, reservationFee: null, orderItem: 'General Inquiry' };
+  }
   const meta = SERVICE_META[input.serviceId];
+  const override = serviceOverrides[input.serviceId];
+  const colorMode = input.orderFieldAnswers?.find((answer) => answer.key === 'colorMode')?.value;
+  const mugPackaging = input.orderFieldAnswers?.find((answer) => answer.key === 'mugPackaging')?.value;
+  const unitPrice = input.serviceId === 'mug-customization' && mugPackaging === 'With Box'
+    ? 150
+    : input.serviceId === 'document-printing' && colorMode === 'Full color'
+    ? 10
+    : input.serviceId === 'document-printing' && colorMode === 'Black & white'
+      ? 5
+      : override ? override.basePricePhp : meta?.unit ?? null;
+  const reservationAmount = override ? override.reservationFeeAmount : meta?.reservation ?? null;
   const quantity =
     typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
       ? Math.min(9999, Math.round(input.quantity))
       : extractQtyFromMessage(input.message);
   const totalPrice =
-    typeof input.totalPrice === 'number' && Number.isFinite(input.totalPrice) && input.totalPrice >= 0
-      ? input.totalPrice
-      : meta
-        ? meta.unit * quantity
+    unitPrice !== null && unitPrice !== undefined
+      ? unitPrice * quantity
+      : typeof input.totalPrice === 'number' && Number.isFinite(input.totalPrice) && input.totalPrice >= 0
+        ? input.totalPrice
         : 0;
   const reservationFee =
     input.reservationFee !== undefined
       ? input.reservationFee
-      : input.wantsReservation && meta
-        ? meta.reservation
+      : input.wantsReservation && reservationAmount !== null && reservationAmount !== undefined
+        ? reservationAmount
         : null;
-  const extracted = extractServiceNamesFromText(input.message);
-  const baseName = resolveServiceDisplayName(input.serviceId);
-  const orderItem = mergeServiceItems(undefined, [baseName, ...extracted]) || baseName;
+  const extracted = extractServiceNamesFromText(input.message, serviceOverrides);
+  const baseName = resolveServiceDisplayName(input.serviceId, serviceOverrides);
+  const orderItem = mergeServiceItems(undefined, [baseName, ...extracted], serviceOverrides) || baseName;
   return { quantity, totalPrice, reservationFee, orderItem };
 }
 
@@ -175,23 +245,51 @@ function customerThreadKey(email?: string, contact?: string, name?: string): str
 }
 
 const ACTIVE_SERVICES: ServiceRecord[] = [
-  { id: 'lamination', serviceName: 'Lamination', description: 'Protective matte or gloss film sealing for IDs, certificates, menus, and frequent-use prints.', isActive: true },
-  { id: 'souvenir-making', serviceName: 'Souvenir Making', description: 'Customized event keepsakes and giveaways tailored for birthdays and milestones.', isActive: true },
-  { id: 'document-printing', serviceName: 'Document Printing', description: 'Clear black-and-white or full-color bond & photo prints.', isActive: true },
-  { id: 'sintra-board', serviceName: 'Sintra Board', description: 'High-resolution mounted portrait and wall signage boards with rigid backing.', isActive: true },
-  { id: 'laser-engraving', serviceName: 'Laser Engraving', description: 'Precision etched lettering, logos, and markings on pens, plaques, and brushes.', isActive: true },
-  { id: 'mug-customization', serviceName: 'Mug Customization', description: 'Vibrant heat-transferred ceramic mug prints for gifts and merchandise.', isActive: true },
-  { id: 'custom-keychains', serviceName: 'Custom Keychains', description: 'Clear double-sided acrylic photo keychains with metal split-ring loops.', isActive: true },
+  { id: 'lamination', slug: 'lamination', code: '01', serviceName: 'Lamination', category: 'physical-services', categoryLabel: 'Physical Service', description: 'Matte or gloss protective film sealing for IDs, certificates, and menus.', pricePhp: '₱20 – ₱85 / sheet', reservationFeePhp: '₱100 reservation', imageSrc: '/services/lamination.jpg', sizeNote: 'A4 · Short · ID', inquiryGuidance: 'Include sheet dimensions, finish preference, and quantity.', orderFields: [
+    { key: 'sheetSize', label: 'Sheet size', kind: 'select', options: ['A4', 'Short', 'ID'], required: true, defaultValue: 'A4' },
+    { key: 'finish', label: 'Lamination finish', kind: 'select', options: ['Matte', 'Gloss'], required: true, defaultValue: 'Matte' },
+    { key: 'artworkDetails', label: 'Document or artwork details', kind: 'textarea', placeholder: 'Describe the document to be laminated, or attach a photo.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+  ], isActive: true },
+  { id: 'photo-copy', slug: 'photo-copy', code: '18', serviceName: 'Photo Copy', category: 'physical-services', categoryLabel: 'Physical Service', description: 'Clear black-and-white or color photocopies of documents and photos.', pricePhp: 'Price on request', reservationFeePhp: 'Price confirmed with the shop', imageSrc: '/services/document-printing.jpg', sizeNote: 'A4 · A3 · Short · Legal', inquiryGuidance: 'Choose paper size, color, single- or double-sided, and page count.', orderFields: [
+    { key: 'copySize', label: 'Copy size', kind: 'select', options: ['A4', 'A3', 'Short', 'Legal'], required: true, defaultValue: 'A4' },
+    { key: 'copyColor', label: 'Copy color', kind: 'select', options: ['Black & white', 'Full color'], required: true, defaultValue: 'Black & white' },
+    { key: 'copySides', label: 'Copy sides', kind: 'select', options: ['Single-sided', 'Double-sided'], required: true, defaultValue: 'Single-sided' },
+    { key: 'copyPageCount', label: 'Number of pages', kind: 'number', placeholder: 'Enter the total number of pages.', required: true },
+  ], isActive: true },
+  { id: 'document-photo-scan', slug: 'document-photo-scan', code: '19', serviceName: 'Document or Photo Scan', category: 'physical-services', categoryLabel: 'Physical Service', description: 'Scan physical documents or photos into a digital file.', pricePhp: 'Price on request', reservationFeePhp: 'Price confirmed with the shop', imageSrc: '/services/document-printing.jpg', sizeNote: 'Documents · Photos', inquiryGuidance: 'Select what you need scanned, the file format, and the number of pages or photos.', orderFields: [
+    { key: 'scanContent', label: 'What do you need scanned?', kind: 'select', options: ['Document', 'Photo', 'Both'], required: true, defaultValue: 'Document' },
+    { key: 'scanFormat', label: 'Digital file format', kind: 'select', options: ['PDF', 'JPG', 'PNG'], required: true, defaultValue: 'PDF' },
+    { key: 'scanCount', label: 'Number of pages or photos', kind: 'number', placeholder: 'Enter the total count.', required: true },
+    { key: 'scanNotes', label: 'Scan instructions (optional)', kind: 'textarea', placeholder: 'Add any cropping, file naming, or quality notes.', required: false },
+  ], isActive: true },
+  { id: 't-shirt-logo-printing', slug: 't-shirt-logo-printing', code: '20', serviceName: 'T-Shirt Logo Print', category: 'physical-services', categoryLabel: 'Physical Service', description: 'Logo printing only. Please bring your own T-shirt; shirts are not provided.', pricePhp: 'Price on request', reservationFeePhp: 'Price confirmed with the shop', imageSrc: '/services/souvenir-making.jpg', sizeNote: 'Customer-provided T-shirt', inquiryGuidance: 'Choose print placement and shirt size, then attach or describe your logo. The customer supplies the T-shirt.', orderFields: [
+    { key: 'logoPlacement', label: 'Logo placement', kind: 'select', options: ['Front', 'Back', 'Front and back', 'Confirm with shop'], required: true, defaultValue: 'Front' },
+    { key: 'shirtSize', label: 'T-shirt size', kind: 'text', placeholder: 'Enter the size of the T-shirt you will bring.', required: true },
+    { key: 'customerProvidesShirt', label: 'I will bring my own T-shirt (shirts are not provided)', kind: 'checkbox', required: true, helperText: 'This service covers logo printing only.' },
+    { key: 'artworkDetails', label: 'Logo or artwork details', kind: 'textarea', placeholder: 'Describe the logo or attach your design.', required: true, requiredWithoutArtwork: true, helperText: 'Attach a logo file or describe the artwork.' },
+  ], isActive: true },
+  { id: 'souvenir-making', serviceName: 'Acrylic Medal - Customize', description: 'Customized event keepsakes and giveaways tailored for birthdays and milestones.', isActive: true },
+  { id: 'document-printing', serviceName: 'Document Print', description: 'Clear black-and-white or full-color bond & photo prints.', pricePhp: '₱5–₱10 per page', isActive: true },
+  { id: 'sintra-board', serviceName: 'A4 Stand Sintra Board', description: 'High-resolution mounted portrait and wall signage boards with rigid backing.', isActive: true },
+  { id: 'laser-engraving', serviceName: 'Engraving Laser - Customize', description: 'Precision etched lettering, logos, and markings on pens, plaques, and brushes.', isActive: true },
+  { id: 'mug-customization', serviceName: 'Quaff Mug - Customize', description: 'Vibrant heat-transferred ceramic mug prints for gifts and merchandise.', isActive: true },
+  { id: 'custom-keychains', serviceName: 'Keychain - Customize', description: 'Clear double-sided acrylic photo keychains with metal split-ring loops.', isActive: true },
   { id: 'a4-calendar', serviceName: 'A4 Calendar', description: 'Custom family and brand wall calendars with photo headers.', isActive: true },
-  { id: 'refrigerator-magnets', serviceName: 'Refrigerator Magnets', description: 'Full-color custom acrylic magnets sized for event favors and keepsakes.', isActive: true },
+  { id: 'refrigerator-magnets', serviceName: 'Acrylic Magnet & Ordinary Magnet', description: 'Full-color custom acrylic magnets sized for event favors and keepsakes.', isActive: true },
+  { id: 'sticker-printing', serviceName: 'Sticker - Customize', description: 'Colorful custom stickers for packaging, labels, and personal projects.', isActive: true },
+  { id: 'id-picture-printing', serviceName: 'ID Picture', description: 'Clear ID photos and printed identification cards for school and work.', isActive: true },
+  { id: 'customized-printing-services', serviceName: 'Sintra Plaque - Customize', description: 'A custom print solution for projects that need a personal touch.', isActive: true },
 ];
 
 interface LocalSnapshot {
   admins: AdminRecord[];
   sessions: AdminSessionRecord[];
+  customerSessions: CustomerSessionRecord[];
   customerAccounts: CustomerAccountRecord[];
+  customerEmailOtps: Record<string, CustomerEmailOtpRecord>;
   customers: CustomerRecord[];
   inquiries: InquiryRecord[];
+  serviceOverrides: Record<string, ServiceRecord>;
   totalInquirySubmissions?: number;
   activityLogs: ActivityLogRecord[];
   securityLogs: SecurityLogRecord[];
@@ -202,9 +300,12 @@ interface LocalSnapshot {
 const EMPTY_SNAPSHOT: LocalSnapshot = {
   admins: [],
   sessions: [],
+  customerSessions: [],
   customerAccounts: [],
+  customerEmailOtps: {},
   customers: [],
   inquiries: [],
+  serviceOverrides: {},
   totalInquirySubmissions: 0,
   activityLogs: [],
   securityLogs: [],
@@ -241,6 +342,13 @@ function makeRefCode(inquiries: InquiryRecord[]): string {
 function normalizeContact(value: string): string {
   const v = value.trim();
   return v.includes('@') ? v.toLowerCase() : v.replace(/\D/g, '');
+}
+
+function customerDisplayName(name: string, email: string): string {
+  const cleanName = name.trim().slice(0, 100);
+  if (cleanName.length >= 2) return cleanName;
+  const emailPrefix = email.split('@')[0]?.trim().slice(0, 80) || 'Account';
+  return emailPrefix.length >= 2 ? emailPrefix : `Customer ${emailPrefix}`;
 }
 
 export class LocalFileStore implements BackendStore {
@@ -327,7 +435,18 @@ export class LocalFileStore implements BackendStore {
   }
 
   async getServices(): Promise<ServiceRecord[]> {
-    return ACTIVE_SERVICES.filter((s) => s.isActive);
+    return ACTIVE_SERVICES
+      .map((service) => normalizeServiceRecord({ ...service, ...this.data.serviceOverrides[service.id] }))
+      .filter((service) => service.isActive);
+  }
+
+  async getServiceOverrides(): Promise<ServiceRecord[]> {
+    return Object.values(this.data.serviceOverrides).map(normalizeServiceRecord);
+  }
+
+  async saveServiceOverride(service: ServiceRecord): Promise<void> {
+    this.data.serviceOverrides[service.id] = structuredClone(service);
+    this.persist();
   }
 
   async listAdmins(): Promise<AdminRecord[]> {
@@ -427,6 +546,46 @@ export class LocalFileStore implements BackendStore {
     return count;
   }
 
+  async findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null> {
+    return this.data.customerAccounts.find((account) => account.id === id) ?? null;
+  }
+
+  async createCustomerSession(
+    session: Omit<CustomerSessionRecord, 'id' | 'createdAt'>,
+  ): Promise<CustomerSessionRecord> {
+    const record: CustomerSessionRecord = {
+      ...session,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.customerSessions = this.data.customerSessions.filter(
+      (existing) => existing.customerAccountId !== session.customerAccountId || existing.revokedAt,
+    );
+    this.data.customerSessions.push(record);
+    this.persist();
+    return record;
+  }
+
+  async findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null> {
+    return this.data.customerSessions.find((session) => session.tokenHash === tokenHash) ?? null;
+  }
+
+  async updateCustomerSession(
+    id: string,
+    patch: Partial<CustomerSessionRecord>,
+  ): Promise<CustomerSessionRecord | null> {
+    const index = this.data.customerSessions.findIndex((session) => session.id === id);
+    if (index < 0) return null;
+    const updated = { ...this.data.customerSessions[index]!, ...patch };
+    this.data.customerSessions[index] = updated;
+    this.persist();
+    return updated;
+  }
+
+  async revokeCustomerSession(id: string): Promise<void> {
+    await this.updateCustomerSession(id, { revokedAt: new Date().toISOString() });
+  }
+
   async upsertGoogleCustomer(input: {
     googleSub: string;
     email: string;
@@ -445,7 +604,9 @@ export class LocalFileStore implements BackendStore {
     if (existingAccount) {
       const updated: CustomerAccountRecord = {
         ...existingAccount,
-        fullName: input.fullName.trim(),
+        fullName: input.fullName.trim()
+          ? customerDisplayName(input.fullName, emailNorm)
+          : existingAccount.fullName,
         avatarUrl: input.avatarUrl ?? existingAccount.avatarUrl,
         customerId: existingAccount.customerId ?? customer?.id ?? null,
         lastLoginAt: now,
@@ -462,7 +623,7 @@ export class LocalFileStore implements BackendStore {
       customerId: customer?.id ?? null,
       googleSub: input.googleSub,
       email: emailNorm,
-      fullName: input.fullName.trim(),
+      fullName: customerDisplayName(input.fullName, emailNorm),
       avatarUrl: input.avatarUrl,
       lastLoginAt: now,
       createdAt: now,
@@ -470,6 +631,30 @@ export class LocalFileStore implements BackendStore {
     this.data.customerAccounts.push(created);
     this.persist();
     return created;
+  }
+
+  async saveCustomerEmailOtp(input: CustomerEmailOtpRecord): Promise<void> {
+    const nowMs = Date.now();
+    for (const [email, challenge] of Object.entries(this.data.customerEmailOtps ?? {})) {
+      if (new Date(challenge.expiresAt).getTime() <= nowMs) {
+        delete this.data.customerEmailOtps[email];
+      }
+    }
+    this.data.customerEmailOtps[input.email.toLowerCase()] = input;
+    this.persist();
+  }
+
+  async getCustomerEmailOtp(email: string): Promise<CustomerEmailOtpRecord | null> {
+    return this.data.customerEmailOtps?.[email.trim().toLowerCase()] ?? null;
+  }
+
+  async consumeCustomerEmailOtp(email: string, codeHash: string): Promise<boolean> {
+    const key = email.trim().toLowerCase();
+    const challenge = this.data.customerEmailOtps?.[key];
+    if (!challenge || challenge.codeHash !== codeHash) return false;
+    delete this.data.customerEmailOtps[key];
+    this.persist();
+    return true;
   }
 
   async updateCustomerAvatar(input: {
@@ -550,18 +735,26 @@ export class LocalFileStore implements BackendStore {
       quantity: inquiry.quantity,
       totalPrice: inquiry.totalPrice,
       reservationFee: inquiry.reservationFee,
-    });
+      orderFieldAnswers: Object.values(inquiry.orderFieldAnswers ?? {}).flat(),
+    }, this.data.serviceOverrides);
     const combinedItem = mergeServiceItems(
       customer.orderStatus === 'Pending' ? customer.orderItem : undefined,
       inquiry.orderItem || pricing.orderItem,
+      this.data.serviceOverrides,
     );
     customer.orderItem = combinedItem || inquiry.orderItem || pricing.orderItem;
     customer.quantity = pricing.quantity;
     customer.totalPrice = pricing.totalPrice;
     customer.reservationFee = pricing.reservationFee ?? customer.reservationFee ?? null;
     customer.orderDate = inquiry.submittedAt.slice(0, 10);
-    if (!customer.orderStatus) {
-      customer.orderStatus = 'Pending';
+    const orderStatus: ClientOrderStatus = inquiry.status === 'Completed'
+      ? 'Done'
+      : inquiry.status === 'Cancelled'
+        ? 'Cancelled'
+        : 'Pending';
+    if (customer.orderStatus !== orderStatus) {
+      customer.orderStatus = orderStatus;
+      customer.statusUpdatedAt = now;
     }
     customer.updatedAt = now;
   }
@@ -579,10 +772,12 @@ export class LocalFileStore implements BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord> {
     const now = new Date().toISOString();
+    const isGeneralInquiry = input.serviceId === 'General Inquiry';
     const emailNorm = input.email ? stripLegacyDotEmail(input.email.trim().toLowerCase()) : '';
-    const pricing = computeInquiryPricing(input);
+    const pricing = computeInquiryPricing(input, this.data.serviceOverrides);
     const rawContactTrimmed = input.contactInfo.trim();
     const contactSnapshot = mergePhoneIntoContact(
       emailNorm && !rawContactTrimmed.toLowerCase().includes(emailNorm)
@@ -618,10 +813,12 @@ export class LocalFileStore implements BackendStore {
         updatedAt: now,
       };
       this.data.customers.unshift(customer);
+    } else if (isGeneralInquiry) {
+      customer.updatedAt = now;
     } else {
       const wasPending = (customer.orderStatus ?? 'Pending') === 'Pending';
       customer.orderItem = wasPending
-        ? mergeServiceItems(customer.orderItem, pricing.orderItem)
+        ? mergeServiceItems(customer.orderItem, pricing.orderItem, this.data.serviceOverrides)
         : pricing.orderItem;
       customer.quantity = wasPending ? (customer.quantity ?? 0) + pricing.quantity : pricing.quantity;
       customer.totalPrice = wasPending
@@ -645,6 +842,7 @@ export class LocalFileStore implements BackendStore {
       (this.data.totalInquirySubmissions ?? this.data.inquiries.length) + 1;
 
     const existingIdx = this.data.inquiries.findIndex((i) =>
+      (i.serviceId === 'General Inquiry') === isGeneralInquiry &&
       sameCustomerIdentity(
         {
           name: i.customerNameSnapshot,
@@ -658,8 +856,9 @@ export class LocalFileStore implements BackendStore {
     if (existingIdx >= 0) {
       const existingInq = this.data.inquiries[existingIdx]!;
       const mergedItems = mergeServiceItems(
-        existingInq.orderItem || resolveServiceDisplayName(existingInq.serviceId),
+        existingInq.orderItem || resolveServiceDisplayName(existingInq.serviceId, this.data.serviceOverrides),
         pricing.orderItem,
+        this.data.serviceOverrides,
       );
       const appendedMsg: InquiryResponseRecord = {
         id: crypto.randomUUID(),
@@ -671,6 +870,28 @@ export class LocalFileStore implements BackendStore {
         respondedAt: now,
         ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
       };
+      if (isGeneralInquiry) {
+        const updatedInq: InquiryRecord = {
+          ...existingInq,
+          customerId: customer.id,
+          customerNameSnapshot: input.customerName.trim() || existingInq.customerNameSnapshot,
+          customerContactSnapshot: contactSnapshot || existingInq.customerContactSnapshot,
+          customerEmail: emailNorm || existingInq.customerEmail,
+          customerAvatarUrl: this.resolveLocalAvatar(
+            input.customerName,
+            contactSnapshot,
+            input.avatarUrl || existingInq.customerAvatarUrl,
+            emailNorm,
+          ),
+          archivedToHistory: false,
+          status: 'Pending',
+          updatedAt: now,
+          responses: [...existingInq.responses, appendedMsg],
+        };
+        this.data.inquiries[existingIdx] = updatedInq;
+        this.persist();
+        return updatedInq;
+      }
       const updatedInq: InquiryRecord = {
         ...existingInq,
         customerId: customer.id,
@@ -684,6 +905,10 @@ export class LocalFileStore implements BackendStore {
           emailNorm,
         ),
         serviceId: input.serviceId,
+        orderFieldAnswers: {
+          ...(existingInq.orderFieldAnswers ?? {}),
+          [input.serviceId]: input.orderFieldAnswers ?? [],
+        },
         orderItem: mergedItems,
         quantity: (existingInq.quantity ?? 0) + pricing.quantity,
         totalPrice: (existingInq.totalPrice ?? 0) + pricing.totalPrice,
@@ -737,6 +962,7 @@ export class LocalFileStore implements BackendStore {
       serviceId: input.serviceId,
       orderItem: pricing.orderItem,
       message: input.message.trim(),
+      orderFieldAnswers: { [input.serviceId]: input.orderFieldAnswers ?? [] },
       quantity: pricing.quantity,
       totalPrice: pricing.totalPrice,
       reservationFee: pricing.reservationFee,
@@ -797,8 +1023,9 @@ export class LocalFileStore implements BackendStore {
     return this.data.inquiries.find((i) => i.referenceCode === ref) ?? null;
   }
 
-  async findCustomerInquiry(input: { email?: string; name?: string; contact?: string }): Promise<InquiryRecord | null> {
+  async findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null> {
     const found = this.data.inquiries.find((i) =>
+      (!input.serviceId || i.serviceId === input.serviceId) &&
       sameCustomerIdentity(
         {
           name: i.customerNameSnapshot,
@@ -836,6 +1063,15 @@ export class LocalFileStore implements BackendStore {
       updatedAt: now,
     };
     this.data.inquiries[idx] = next;
+    const linkedCustomer = prev.customerId ? this.data.customers.find((customer) => customer.id === prev.customerId) : null;
+    if (linkedCustomer) {
+      const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
+      if (linkedCustomer.orderStatus !== orderStatus) {
+        linkedCustomer.orderStatus = orderStatus;
+        linkedCustomer.statusUpdatedAt = now;
+        linkedCustomer.updatedAt = now;
+      }
+    }
     this.persist();
     return next;
   }
@@ -867,7 +1103,8 @@ export class LocalFileStore implements BackendStore {
       quantity: prev.quantity,
       totalPrice: prev.totalPrice,
       reservationFee: prev.reservationFee,
-    });
+      orderFieldAnswers: Object.values(prev.orderFieldAnswers ?? {}).flat(),
+    }, this.data.serviceOverrides);
     const combinedItem = prev.orderItem || pricing.orderItem;
     const nextInq: InquiryRecord = {
       ...prev,
@@ -1052,7 +1289,8 @@ export class LocalFileStore implements BackendStore {
           ? 'Answered'
           : current.status);
 
-    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId);
+    const serviceOverrides = this.data.serviceOverrides;
+    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides);
     let nextQuantity = current.quantity ?? 1;
     let nextTotalPrice = current.totalPrice ?? 0;
     let nextContactSnapshot = current.customerContactSnapshot;
@@ -1064,28 +1302,34 @@ export class LocalFileStore implements BackendStore {
         explicitNames.push(...input.serviceNames);
       }
       if (input.serviceId) {
-        explicitNames.push(resolveServiceDisplayName(input.serviceId));
+        explicitNames.push(resolveServiceDisplayName(input.serviceId, serviceOverrides));
       }
       if (
         explicitNames.length > 0 ||
         /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
       ) {
-        explicitNames.push(...extractServiceNamesFromText(input.responseText));
+        explicitNames.push(...extractServiceNamesFromText(input.responseText, serviceOverrides));
       }
 
       if (explicitNames.length > 0) {
-        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames);
+        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames, serviceOverrides);
         const addQty =
           typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
             ? Math.round(input.quantity)
             : extractQtyFromMessage(input.responseText);
-        const targetMeta =
-          (input.serviceId ? SERVICE_META[input.serviceId] : undefined) ??
-          Object.values(SERVICE_META).find(
-            (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-          );
+        const targetService = input.serviceId
+          ? serviceOverrides[input.serviceId]
+          : Object.values(serviceOverrides).find(
+              (service) => service.serviceName.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
+            );
+        const targetMeta = Object.values(SERVICE_META).find(
+          (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
+        );
+        const targetUnitPrice = targetService
+          ? (targetService.basePricePhp ?? 0)
+          : (targetMeta?.unit ?? 0);
         nextQuantity += addQty;
-        nextTotalPrice += targetMeta ? targetMeta.unit * addQty : 0;
+        nextTotalPrice += targetUnitPrice * addQty;
       }
     }
 
@@ -1124,11 +1368,12 @@ export class LocalFileStore implements BackendStore {
       }
       if (input.senderRole === 'admin') {
         this.syncCustomerFromInquiry(targetClient, updated, now);
-      } else if (nextOrderItem !== (current.orderItem || resolveServiceDisplayName(current.serviceId))) {
+      } else if (nextOrderItem !== (current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides))) {
         updated.customerId = targetClient.id;
         targetClient.orderItem = mergeServiceItems(
           targetClient.orderStatus === 'Pending' ? targetClient.orderItem : undefined,
           nextOrderItem,
+          serviceOverrides,
         );
         targetClient.quantity = nextQuantity;
         targetClient.totalPrice = nextTotalPrice;
@@ -1138,6 +1383,14 @@ export class LocalFileStore implements BackendStore {
           targetClient.statusUpdatedAt = now;
         }
         targetClient.updatedAt = now;
+      }
+      if (input.senderRole === 'customer' && nextStatus === 'Pending') {
+        updated.customerId = targetClient.id;
+        if (targetClient.orderStatus !== 'Pending') {
+          targetClient.orderStatus = 'Pending';
+          targetClient.statusUpdatedAt = now;
+          targetClient.updatedAt = now;
+        }
       }
     }
 
@@ -1230,10 +1483,12 @@ export class LocalFileStore implements BackendStore {
       updatedAt: now,
     };
     this.data.customers[idx] = next;
-    if (nextStatus === 'Done') {
+    const inquiryStatus: InquiryStatus =
+      nextStatus === 'Done' ? 'Completed' : nextStatus === 'Cancelled' ? 'Cancelled' : 'Pending';
+    if (statusChanged) {
       for (const inq of this.data.inquiries) {
-        if (inq.customerId === id && inq.status !== 'Completed') {
-          inq.status = 'Completed';
+        if (inq.customerId === id && inq.status !== inquiryStatus) {
+          inq.status = inquiryStatus;
           inq.updatedAt = now;
         }
       }
@@ -1247,7 +1502,7 @@ export class LocalFileStore implements BackendStore {
     if (!exists) return null;
     this.data.customers = this.data.customers.filter((c) => c.id !== id);
     let archivedInquiryCount = 0;
-    // Preserve messages and customer identity in Message Management when deleting from Client Records
+    // Preserve messages and customer identity in Message when deleting from Customer Records
     this.data.inquiries = this.data.inquiries.map((inq) => {
       if (inq.customerId === id) {
         archivedInquiryCount += 1;
@@ -1486,6 +1741,18 @@ function mapSessionRow(row: Record<string, unknown>): AdminSessionRecord {
   };
 }
 
+function mapCustomerSessionRow(row: Record<string, unknown>): CustomerSessionRecord {
+  return {
+    id: String(row.id),
+    customerAccountId: String(row.customer_account_id),
+    tokenHash: String(row.token_hash),
+    lastActiveAt: String(row.last_active_at),
+    expiresAt: String(row.expires_at),
+    revokedAt: (row.revoked_at as string | null) ?? null,
+    createdAt: String(row.created_at),
+  };
+}
+
 function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseRecord[]): InquiryRecord {
   return {
     id: String(row.id),
@@ -1498,6 +1765,9 @@ function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseR
     serviceId: String(row.service_id),
     orderItem: row.order_item ? String(row.order_item) : resolveServiceDisplayName(String(row.service_id)),
     message: String(row.message),
+    orderFieldAnswers: row.order_field_answers && typeof row.order_field_answers === 'object' && !Array.isArray(row.order_field_answers)
+      ? row.order_field_answers as Record<string, ServiceOrderFieldAnswerRecord[]>
+      : {},
     quantity: typeof row.quantity === 'number' ? row.quantity : Number(row.quantity ?? 1),
     totalPrice: typeof row.total_price === 'number' ? row.total_price : Number(row.total_price ?? 0),
     reservationFee:
@@ -1530,13 +1800,51 @@ export class SupabaseStore implements BackendStore {
       .from('services')
       .select('id, service_name, description, is_active')
       .eq('is_active', true);
-    if (error || !data || data.length === 0) return ACTIVE_SERVICES;
-    return data.map((r) => ({
-      id: String(r.id),
-      serviceName: String(r.service_name),
-      description: String(r.description),
-      isActive: Boolean(r.is_active),
-    }));
+    const overrides = Object.fromEntries((await this.getServiceOverrides()).map((item) => [item.id, item]));
+    if (error) throw new Error(error.message || 'Unable to load the service catalog.');
+    if (!data || data.length === 0) {
+      return ACTIVE_SERVICES
+        .map((service) => normalizeServiceRecord({ ...service, ...overrides[service.id] }))
+        .filter((service) => service.isActive);
+    }
+    const defaultById = new Map(ACTIVE_SERVICES.map((service) => [service.id, service]));
+    return data.map((r) => {
+      const id = String(r.id);
+      return {
+        ...defaultById.get(id),
+        id,
+        serviceName: String(r.service_name),
+        description: String(r.description),
+        isActive: Boolean(r.is_active),
+        ...overrides[id],
+      };
+    }).map(normalizeServiceRecord).filter((service) => service.isActive && CUSTOMER_SERVICE_IDS.has(service.id));
+  }
+
+  async getServiceOverrides(): Promise<ServiceRecord[]> {
+    const { data, error } = await this.db
+      .from('service_config_overrides')
+      .select('config')
+      .order('service_id', { ascending: true });
+    if (error) throw new Error(error.message || 'Unable to load saved service settings.');
+    if (!data) return [];
+    return data.map((row) => normalizeServiceRecord(row.config as ServiceRecord));
+  }
+
+  async saveServiceOverride(service: ServiceRecord): Promise<void> {
+    const { error } = await this.db.from('service_config_overrides').upsert(
+      {
+        service_id: service.id,
+        config: service,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'service_id' },
+    );
+    if (error) throw new Error('Unable to save service settings.');
+  }
+
+  private async serviceOverridesById(): Promise<Readonly<Record<string, ServiceRecord>>> {
+    return Object.fromEntries((await this.getServiceOverrides()).map((service) => [service.id, service]));
   }
 
   async listAdmins(): Promise<AdminRecord[]> {
@@ -1674,6 +1982,67 @@ export class SupabaseStore implements BackendStore {
     return data?.length ?? 0;
   }
 
+  async findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null> {
+    const { data, error } = await this.db.from('customer_accounts').select('*').eq('id', id).maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: String(data.id),
+      customerId: (data.customer_id as string | null) ?? null,
+      googleSub: String(data.google_sub),
+      email: String(data.email),
+      fullName: String(data.full_name),
+      avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
+      lastLoginAt: String(data.last_login_at ?? data.created_at),
+      createdAt: String(data.created_at),
+    };
+  }
+
+  async createCustomerSession(
+    session: Omit<CustomerSessionRecord, 'id' | 'createdAt'>,
+  ): Promise<CustomerSessionRecord> {
+    const { data, error } = await this.db
+      .from('customer_sessions')
+      .insert({
+        customer_account_id: session.customerAccountId,
+        token_hash: session.tokenHash,
+        last_active_at: session.lastActiveAt,
+        expires_at: session.expiresAt,
+        revoked_at: session.revokedAt,
+      })
+      .select('*')
+      .single();
+    if (error || !data) throw new Error(error?.message || 'Unable to create customer session.');
+    return mapCustomerSessionRow(data);
+  }
+
+  async findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null> {
+    const { data, error } = await this.db
+      .from('customer_sessions')
+      .select('*')
+      .eq('token_hash', tokenHash)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapCustomerSessionRow(data);
+  }
+
+  async updateCustomerSession(
+    id: string,
+    patch: Partial<CustomerSessionRecord>,
+  ): Promise<CustomerSessionRecord | null> {
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.tokenHash !== undefined) dbPatch.token_hash = patch.tokenHash;
+    if (patch.lastActiveAt !== undefined) dbPatch.last_active_at = patch.lastActiveAt;
+    if (patch.expiresAt !== undefined) dbPatch.expires_at = patch.expiresAt;
+    if (patch.revokedAt !== undefined) dbPatch.revoked_at = patch.revokedAt;
+    const { data, error } = await this.db.from('customer_sessions').update(dbPatch).eq('id', id).select('*').maybeSingle();
+    if (error || !data) return null;
+    return mapCustomerSessionRow(data);
+  }
+
+  async revokeCustomerSession(id: string): Promise<void> {
+    await this.db.from('customer_sessions').update({ revoked_at: new Date().toISOString() }).eq('id', id);
+  }
+
   async upsertGoogleCustomer(input: {
     googleSub: string;
     email: string;
@@ -1688,13 +2057,47 @@ export class SupabaseStore implements BackendStore {
       .maybeSingle();
     const customerId = existingCust?.id ? String(existingCust.id) : null;
 
+    const { data: existingAccount, error: lookupError } = await this.db
+      .from('customer_accounts')
+      .select('*')
+      .eq('email', emailNorm)
+      .maybeSingle();
+    if (lookupError) throw new Error('Unable to look up customer account.');
+
+    if (existingAccount) {
+      const { data, error } = await this.db
+        .from('customer_accounts')
+        .update({
+          full_name: input.fullName.trim()
+            ? customerDisplayName(input.fullName, emailNorm)
+            : String(existingAccount.full_name),
+          avatar_url: input.avatarUrl ?? existingAccount.avatar_url ?? null,
+          customer_id: customerId ?? existingAccount.customer_id,
+          last_login_at: new Date().toISOString(),
+        })
+        .eq('id', existingAccount.id)
+        .select('*')
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Unable to update customer account.');
+      return {
+        id: String(data.id),
+        customerId: (data.customer_id as string | null) ?? null,
+        googleSub: String(data.google_sub),
+        email: String(data.email),
+        fullName: String(data.full_name),
+        avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
+        lastLoginAt: String(data.last_login_at),
+        createdAt: String(data.created_at),
+      };
+    }
+
     const { data, error } = await this.db
       .from('customer_accounts')
       .upsert(
         {
           google_sub: input.googleSub,
           email: emailNorm,
-          full_name: input.fullName.trim(),
+          full_name: customerDisplayName(input.fullName, emailNorm),
           avatar_url: input.avatarUrl ?? null,
           customer_id: customerId,
           last_login_at: new Date().toISOString(),
@@ -1714,6 +2117,48 @@ export class SupabaseStore implements BackendStore {
       lastLoginAt: String(data.last_login_at),
       createdAt: String(data.created_at),
     };
+  }
+
+  async saveCustomerEmailOtp(input: CustomerEmailOtpRecord): Promise<void> {
+    const { error } = await this.db
+      .from('customer_email_otps')
+      .upsert(
+        {
+          email: input.email.toLowerCase(),
+          code_hash: input.codeHash,
+          expires_at: input.expiresAt,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'email' },
+      );
+    if (error) throw new Error('Unable to save the email verification code.');
+  }
+
+  async getCustomerEmailOtp(email: string): Promise<CustomerEmailOtpRecord | null> {
+    const { data, error } = await this.db
+      .from('customer_email_otps')
+      .select('email, code_hash, expires_at')
+      .eq('email', email.trim().toLowerCase())
+      .maybeSingle();
+    if (error) throw new Error('Unable to read the email verification code.');
+    if (!data) return null;
+    return {
+      email: String(data.email),
+      codeHash: String(data.code_hash),
+      expiresAt: String(data.expires_at),
+    };
+  }
+
+  async consumeCustomerEmailOtp(email: string, codeHash: string): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('customer_email_otps')
+      .delete()
+      .eq('email', email.trim().toLowerCase())
+      .eq('code_hash', codeHash)
+      .select('email')
+      .maybeSingle();
+    if (error) throw new Error('Unable to consume the email verification code.');
+    return Boolean(data);
   }
 
   async updateCustomerAvatar(input: {
@@ -1749,8 +2194,10 @@ export class SupabaseStore implements BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord> {
     const emailNorm = input.email ? stripLegacyDotEmail(input.email.trim().toLowerCase()) : '';
+    const isGeneralInquiry = input.serviceId === 'General Inquiry';
     const rawContactTrimmed = input.contactInfo.trim();
     const contactSnapshot = mergePhoneIntoContact(
       emailNorm && !rawContactTrimmed.toLowerCase().includes(emailNorm)
@@ -1758,12 +2205,14 @@ export class SupabaseStore implements BackendStore {
         : rawContactTrimmed || emailNorm,
       input.message,
     );
-    const pricing = computeInquiryPricing(input);
+    const serviceOverrides = await this.serviceOverridesById();
+    const pricing = computeInquiryPricing(input, serviceOverrides);
     const now = new Date().toISOString();
 
-    const { data: allClients } = await this.db
+    const { data: allClients, error: clientsReadError } = await this.db
       .from('customers')
       .select('id, full_name, contact_info, order_item, quantity, total_price, order_status');
+    if (clientsReadError) throw new Error(clientsReadError.message || 'Unable to look up the customer record.');
     const incomingIdentity = { name: input.customerName.trim(), email: emailNorm, contact: contactSnapshot };
     const matchedClient = (allClients ?? []).find((c) =>
       sameCustomerIdentity(
@@ -1774,7 +2223,7 @@ export class SupabaseStore implements BackendStore {
 
     let customerId = matchedClient?.id ? String(matchedClient.id) : null;
     if (!customerId) {
-      const { data: createdCust } = await this.db
+      const { data: createdCust, error: customerCreateError } = await this.db
         .from('customers')
         .insert({
           full_name: input.customerName.trim(),
@@ -1790,11 +2239,12 @@ export class SupabaseStore implements BackendStore {
         })
         .select('id')
         .single();
+      if (customerCreateError || !createdCust?.id) throw new Error(customerCreateError?.message || 'Unable to save the customer record.');
       customerId = createdCust?.id ? String(createdCust.id) : null;
-    } else {
+    } else if (!isGeneralInquiry) {
       const wasPending = !matchedClient?.order_status || String(matchedClient.order_status) === 'Pending';
       const nextItem = wasPending
-        ? mergeServiceItems(String(matchedClient?.order_item ?? ''), pricing.orderItem)
+        ? mergeServiceItems(String(matchedClient?.order_item ?? ''), pricing.orderItem, serviceOverrides)
         : pricing.orderItem;
       const nextQty = wasPending
         ? Number(matchedClient?.quantity ?? 0) + pricing.quantity
@@ -1802,7 +2252,7 @@ export class SupabaseStore implements BackendStore {
       const nextPrice = wasPending
         ? Number(matchedClient?.total_price ?? 0) + pricing.totalPrice
         : pricing.totalPrice;
-      await this.db
+      const { error: customerUpdateError } = await this.db
         .from('customers')
         .update({
           order_item: nextItem,
@@ -1815,26 +2265,51 @@ export class SupabaseStore implements BackendStore {
           updated_at: now,
         })
         .eq('id', customerId);
+      if (customerUpdateError) throw new Error(customerUpdateError.message || 'Unable to update the customer record.');
+    } else {
+      const { error: customerUpdateError } = await this.db.from('customers').update({ updated_at: now }).eq('id', customerId);
+      if (customerUpdateError) throw new Error(customerUpdateError.message || 'Unable to update the customer record.');
     }
 
-    const existingInq = await this.findCustomerInquiry(incomingIdentity);
+    const existingInq = await this.findCustomerInquiry({ ...incomingIdentity, serviceId: input.serviceId });
     if (existingInq) {
-      await this.db.from('responses').insert({
+      const { error: responseError } = await this.db.from('responses').insert({
         inquiry_id: existingInq.id,
         admin_id: customerId,
         sender_role: 'customer',
         response_text: input.message.trim(),
         image_data_url: input.imageDataUrl ?? null,
       });
+      if (responseError) throw new Error(responseError.message || 'Unable to save the request attachment.');
+      if (isGeneralInquiry) {
+        const { error: inquiryUpdateError } = await this.db
+          .from('inquiries')
+          .update({
+            customer_id: customerId,
+            archived_to_history: false,
+            status: 'Pending',
+            updated_at: now,
+          })
+          .eq('id', existingInq.id);
+        if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the customer request.');
+        const updated = (await this.getInquiryById(existingInq.id)) ?? existingInq;
+        if (input.avatarUrl) updated.customerAvatarUrl = input.avatarUrl;
+        return updated;
+      }
       const mergedItem = mergeServiceItems(
-        existingInq.orderItem || resolveServiceDisplayName(existingInq.serviceId),
+        existingInq.orderItem || resolveServiceDisplayName(existingInq.serviceId, serviceOverrides),
         pricing.orderItem,
+        serviceOverrides,
       );
-      await this.db
+      const { error: inquiryUpdateError } = await this.db
         .from('inquiries')
         .update({
           customer_id: customerId,
           service_id: input.serviceId,
+          order_field_answers: {
+            ...(existingInq.orderFieldAnswers ?? {}),
+            [input.serviceId]: input.orderFieldAnswers ?? [],
+          },
           order_item: mergedItem,
           quantity: (existingInq.quantity ?? 0) + pricing.quantity,
           total_price: (existingInq.totalPrice ?? 0) + pricing.totalPrice,
@@ -1844,6 +2319,7 @@ export class SupabaseStore implements BackendStore {
           updated_at: now,
         })
         .eq('id', existingInq.id);
+      if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the customer request.');
       const updated = (await this.getInquiryById(existingInq.id)) ?? existingInq;
       if (input.avatarUrl) updated.customerAvatarUrl = input.avatarUrl;
       return updated;
@@ -1863,6 +2339,7 @@ export class SupabaseStore implements BackendStore {
         customer_contact_snapshot: contactSnapshot,
         service_id: input.serviceId,
         message: input.message.trim(),
+        order_field_answers: { [input.serviceId]: input.orderFieldAnswers ?? [] },
         quantity: pricing.quantity,
         total_price: pricing.totalPrice,
         reservation_fee: pricing.reservationFee,
@@ -1873,13 +2350,14 @@ export class SupabaseStore implements BackendStore {
     if (error || !data) throw new Error(error?.message || 'Unable to create inquiry.');
 
     if (input.imageDataUrl) {
-      await this.db.from('responses').insert({
+      const { error: attachmentError } = await this.db.from('responses').insert({
         inquiry_id: data.id,
         admin_id: null,
         sender_role: 'customer',
         response_text: '',
         image_data_url: input.imageDataUrl,
       });
+      if (attachmentError) throw new Error(attachmentError.message || 'Unable to save the request attachment.');
     }
 
     const record = (await this.getInquiryById(String(data.id))) ?? mapInquiryRow(data, []);
@@ -1892,9 +2370,10 @@ export class SupabaseStore implements BackendStore {
     if (filters?.status && filters.status !== 'All') {
       q = q.eq('status', filters.status);
     }
-    const { data: inqs } = await q;
+    const { data: inqs, error: inquiryError } = await q;
+    if (inquiryError) throw new Error(inquiryError.message || 'Unable to load customer requests.');
     if (!inqs || inqs.length === 0) return [];
-    const [{ data: resps }, { data: accounts }] = await Promise.all([
+    const [{ data: resps, error: responseError }, { data: accounts, error: accountError }] = await Promise.all([
       this.db
         .from('responses')
         .select('*')
@@ -1902,6 +2381,8 @@ export class SupabaseStore implements BackendStore {
         .order('responded_at', { ascending: true }),
       this.db.from('customer_accounts').select('customer_id, email, full_name, avatar_url'),
     ]);
+    if (responseError) throw new Error(responseError.message || 'Unable to load request conversations.');
+    if (accountError) throw new Error(accountError.message || 'Unable to load customer account details.');
 
     const avatarByCustomerId = new Map<string, string>();
     const avatarByEmail = new Map<string, string>();
@@ -1922,7 +2403,7 @@ export class SupabaseStore implements BackendStore {
         id: String(r.id),
         inquiryId: key,
         adminId: (r.admin_id as string | null) ?? null,
-        adminDisplayName: r.sender_role === 'customer' ? 'Customer' : 'RJ HUB Admin',
+        adminDisplayName: r.sender_role === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
         senderRole: (r.sender_role as 'admin' | 'customer') ?? 'admin',
         responseText: String(r.response_text),
         imageDataUrl: (r.image_data_url as string | undefined) ?? undefined,
@@ -1970,10 +2451,11 @@ export class SupabaseStore implements BackendStore {
     return all.find((i) => i.referenceCode === ref) ?? null;
   }
 
-  async findCustomerInquiry(input: { email?: string; name?: string; contact?: string }): Promise<InquiryRecord | null> {
+  async findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null> {
     const all = await this.listInquiries();
     return (
       all.find((i) =>
+        (!input.serviceId || i.serviceId === input.serviceId) &&
         sameCustomerIdentity(
           {
             name: i.customerNameSnapshot,
@@ -1987,23 +2469,40 @@ export class SupabaseStore implements BackendStore {
   }
 
   async getTotalInquirySubmissions(): Promise<number> {
-    const [{ count: inqCount }, { count: respCount }] = await Promise.all([
+    const [{ count: inqCount, error: inquiryError }, { count: respCount, error: responseError }] = await Promise.all([
       this.db.from('inquiries').select('id', { count: 'exact', head: true }),
       this.db
         .from('responses')
         .select('id', { count: 'exact', head: true })
         .eq('sender_role', 'customer'),
     ]);
+    if (inquiryError) throw new Error(inquiryError.message || 'Unable to count customer requests.');
+    if (responseError) throw new Error(responseError.message || 'Unable to count customer messages.');
     return (inqCount ?? 0) + (respCount ?? 0);
   }
 
   async updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null> {
     const now = new Date().toISOString();
+    const current = await this.getInquiryById(id);
+    if (!current) return null;
     const { error } = await this.db
       .from('inquiries')
       .update({ status, updated_at: now })
       .eq('id', id);
-    if (error) return null;
+    if (error) throw new Error(error.message || 'Unable to save the request status.');
+    if (current.customerId) {
+      const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
+      const customer = await this.getClientById(current.customerId);
+      if (customer && customer.orderStatus !== orderStatus) {
+        const updatedCustomer = await this.updateClient(current.customerId, {
+          fullName: customer.fullName,
+          contactInfo: customer.contactInfo,
+          notes: customer.notes,
+          orderStatus,
+        });
+        if (!updatedCustomer) return null;
+      }
+    }
     return this.getInquiryById(id);
   }
 
@@ -2022,17 +2521,67 @@ export class SupabaseStore implements BackendStore {
     const current = await this.getInquiryById(id);
     if (!current) return null;
     const now = new Date().toISOString();
+    const serviceOverrides = await this.serviceOverridesById();
     const pricing = computeInquiryPricing({
       serviceId: current.serviceId,
       message: current.message,
       quantity: current.quantity,
       totalPrice: current.totalPrice,
       reservationFee: current.reservationFee,
-    });
+      orderFieldAnswers: Object.values(current.orderFieldAnswers ?? {}).flat(),
+    }, serviceOverrides);
     const combinedItem = current.orderItem || pricing.orderItem;
-    await this.db
+    let client = current.customerId ? await this.getClientById(current.customerId) : null;
+    if (!client) {
+      client = (await this.listClients()).find((candidate) =>
+        sameCustomerIdentity(
+          { name: candidate.fullName, contact: candidate.contactInfo },
+          {
+            name: current.customerNameSnapshot,
+            email: current.customerEmail,
+            contact: current.customerContactSnapshot,
+          },
+        ),
+      ) ?? null;
+    }
+
+    if (client) {
+      const orderItem = mergeServiceItems(
+        client.orderStatus === 'Pending' ? client.orderItem : undefined,
+        combinedItem,
+        serviceOverrides,
+      );
+      client = await this.updateClient(client.id, {
+        fullName: current.customerNameSnapshot,
+        contactInfo: current.customerContactSnapshot,
+        notes: client.notes,
+        orderItem,
+        quantity: pricing.quantity,
+        totalPrice: pricing.totalPrice,
+        reservationFee: pricing.reservationFee,
+        orderDate: current.submittedAt.slice(0, 10),
+        orderStatus: 'Pending',
+      });
+      if (!client) throw new Error('Unable to update the customer record for this request.');
+    } else {
+      client = await this.createClient({
+        fullName: current.customerNameSnapshot,
+        contactInfo: current.customerContactSnapshot,
+        notes: '',
+        orderItem: combinedItem,
+        quantity: pricing.quantity,
+        totalPrice: pricing.totalPrice,
+        reservationFee: pricing.reservationFee,
+        orderDate: current.submittedAt.slice(0, 10),
+        orderStatus: 'Pending',
+      });
+    }
+
+    const { error: inquiryUpdateError } = await this.db
       .from('inquiries')
       .update({
+        customer_id: client.id,
+        order_item: combinedItem,
         status: current.status === 'Pending' ? 'Answered' : current.status,
         admin_seen_at: current.adminSeenAt ?? now,
         accepted_at: current.acceptedAt ?? now,
@@ -2043,22 +2592,8 @@ export class SupabaseStore implements BackendStore {
         updated_at: now,
       })
       .eq('id', id);
+    if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to save the accepted request.');
 
-    let client: CustomerRecord | null = null;
-    if (current.customerId) {
-      await this.db
-        .from('customers')
-        .update({
-          order_item: combinedItem,
-          quantity: pricing.quantity,
-          total_price: pricing.totalPrice,
-          reservation_fee: pricing.reservationFee,
-          order_date: current.submittedAt.slice(0, 10),
-          updated_at: now,
-        })
-        .eq('id', current.customerId);
-      client = await this.getClientById(current.customerId);
-    }
     const updated = await this.getInquiryById(id);
     return updated ? { inquiry: updated, client } : null;
   }
@@ -2158,6 +2693,7 @@ export class SupabaseStore implements BackendStore {
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
     const current = await this.getInquiryById(input.inquiryId);
     if (!current) return null;
+    const serviceOverrides = await this.serviceOverridesById();
     const { data: inserted, error } = await this.db
       .from('responses')
       .insert({
@@ -2169,14 +2705,16 @@ export class SupabaseStore implements BackendStore {
       })
       .select('*')
       .single();
-    if (error || !inserted) return null;
+    if (error || !inserted) throw new Error(error?.message || 'Unable to save the reply.');
 
     const now = new Date().toISOString();
     const nextStatus: InquiryStatus =
       input.nextStatus ??
-      (input.senderRole === 'admin' && current.status === 'Pending' ? 'Answered' : current.status);
+      (input.senderRole === 'customer'
+        ? current.status === 'Completed' ? 'Pending' : current.status
+        : current.status === 'Pending' ? 'Answered' : current.status);
 
-    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId);
+    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides);
     let nextQuantity = current.quantity ?? 1;
     let nextTotalPrice = current.totalPrice ?? 0;
     let nextContactSnapshot = current.customerContactSnapshot;
@@ -2188,29 +2726,35 @@ export class SupabaseStore implements BackendStore {
         explicitNames.push(...input.serviceNames);
       }
       if (input.serviceId) {
-        explicitNames.push(resolveServiceDisplayName(input.serviceId));
+        explicitNames.push(resolveServiceDisplayName(input.serviceId, serviceOverrides));
       }
       if (
         explicitNames.length > 0 ||
         /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
       ) {
-        explicitNames.push(...extractServiceNamesFromText(input.responseText));
+        explicitNames.push(...extractServiceNamesFromText(input.responseText, serviceOverrides));
       }
       if (explicitNames.length > 0) {
-        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames);
+        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames, serviceOverrides);
         const addQty =
           typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
             ? Math.round(input.quantity)
             : extractQtyFromMessage(input.responseText);
-        const targetMeta =
-          (input.serviceId ? SERVICE_META[input.serviceId] : undefined) ??
-          Object.values(SERVICE_META).find(
-            (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-          );
+        const targetService = input.serviceId
+          ? serviceOverrides[input.serviceId]
+          : Object.values(serviceOverrides).find(
+              (service) => service.serviceName.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
+            );
+        const targetMeta = Object.values(SERVICE_META).find(
+          (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
+        );
+        const targetUnitPrice = targetService
+          ? (targetService.basePricePhp ?? 0)
+          : (targetMeta?.unit ?? 0);
         nextQuantity += addQty;
-        nextTotalPrice += targetMeta ? targetMeta.unit * addQty : 0;
+        nextTotalPrice += targetUnitPrice * addQty;
         if (current.customerId) {
-          await this.db
+          const { error: customerUpdateError } = await this.db
             .from('customers')
             .update({
               order_item: nextOrderItem,
@@ -2222,11 +2766,12 @@ export class SupabaseStore implements BackendStore {
               updated_at: now,
             })
             .eq('id', current.customerId);
+          if (customerUpdateError) throw new Error(customerUpdateError.message || 'Unable to update the customer order.');
         }
       }
     }
 
-    await this.db
+    const { error: inquiryUpdateError } = await this.db
       .from('inquiries')
       .update({
         status: nextStatus,
@@ -2238,6 +2783,19 @@ export class SupabaseStore implements BackendStore {
         updated_at: now,
       })
       .eq('id', input.inquiryId);
+    if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the request conversation.');
+    if (input.senderRole === 'customer' && current.status === 'Completed' && nextStatus === 'Pending' && current.customerId) {
+      const customer = await this.getClientById(current.customerId);
+      if (customer && customer.orderStatus !== 'Pending') {
+        const reopened = await this.updateClient(current.customerId, {
+          fullName: customer.fullName,
+          contactInfo: customer.contactInfo,
+          notes: customer.notes,
+          orderStatus: 'Pending',
+        });
+        if (!reopened) throw new Error('Unable to reopen the customer order.');
+      }
+    }
     const updated = await this.getInquiryById(input.inquiryId);
     if (!updated) return null;
     updated.orderItem = nextOrderItem;
@@ -2257,10 +2815,11 @@ export class SupabaseStore implements BackendStore {
   }
 
   async listClients(search = ''): Promise<CustomerRecord[]> {
-    const { data } = await this.db
+    const { data, error } = await this.db
       .from('customers')
       .select('*')
       .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message || 'Unable to load customer records.');
     const q = search.trim().toLowerCase();
     return (data ?? [])
       .map((c) => ({
@@ -2288,7 +2847,8 @@ export class SupabaseStore implements BackendStore {
   }
 
   async getClientById(id: string): Promise<CustomerRecord | null> {
-    const { data } = await this.db.from('customers').select('*').eq('id', id).maybeSingle();
+    const { data, error } = await this.db.from('customers').select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message || 'Unable to load the customer record.');
     if (!data) return null;
     return {
       id: String(data.id),
@@ -2346,7 +2906,7 @@ export class SupabaseStore implements BackendStore {
       })
       .select('*')
       .single();
-    if (error || !data) throw new Error(error?.message || 'Unable to create client.');
+    if (error || !data) throw new Error(error?.message || 'Unable to create customer record.');
     return {
       id: String(data.id),
       fullName: String(data.full_name),
@@ -2381,6 +2941,8 @@ export class SupabaseStore implements BackendStore {
       orderStatus?: ClientOrderStatus;
     },
   ): Promise<CustomerRecord | null> {
+    const existing = await this.getClientById(id);
+    if (!existing) return null;
     const now = new Date().toISOString();
     const patch: Record<string, unknown> = {
       full_name: input.fullName.trim(),
@@ -2395,7 +2957,7 @@ export class SupabaseStore implements BackendStore {
     if (input.orderDate !== undefined) patch.order_date = input.orderDate.trim();
     if (input.orderStatus !== undefined) {
       patch.order_status = input.orderStatus;
-      patch.status_updated_at = now;
+      if (input.orderStatus !== existing.orderStatus) patch.status_updated_at = now;
     }
 
     const { data, error } = await this.db
@@ -2404,8 +2966,9 @@ export class SupabaseStore implements BackendStore {
       .eq('id', id)
       .select('*')
       .maybeSingle();
-    if (error || !data) return null;
-    return {
+    if (error) throw new Error(error.message || 'Unable to update the customer record.');
+    if (!data) return null;
+    const updated: CustomerRecord = {
       id: String(data.id),
       fullName: String(data.full_name),
       contactInfo: String(data.contact_info),
@@ -2423,46 +2986,67 @@ export class SupabaseStore implements BackendStore {
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
+    if (input.orderStatus !== undefined && input.orderStatus !== existing.orderStatus) {
+      const inquiryStatus: InquiryStatus =
+        input.orderStatus === 'Done'
+          ? 'Completed'
+          : input.orderStatus === 'Cancelled'
+            ? 'Cancelled'
+            : 'Pending';
+      const syncResult = await this.db
+        .from('inquiries')
+        .update({ status: inquiryStatus, updated_at: now })
+        .eq('customer_id', id);
+      if (syncResult.error) throw new Error(syncResult.error.message || 'Unable to sync the customer order status.');
+    }
+    return updated;
   }
 
   async deleteClient(id: string): Promise<{ deletedClientId: string; archivedInquiryCount: number } | null> {
     const existing = await this.getClientById(id);
     if (!existing) return null;
-    await this.db
+    const { error: reopenError } = await this.db
       .from('inquiries')
       .update({ status: 'Answered' })
       .eq('customer_id', id)
       .eq('status', 'Completed');
-    const { data: linked } = await this.db
+    if (reopenError) throw new Error(reopenError.message || 'Unable to preserve completed request history.');
+    const { data: linked, error: unlinkError } = await this.db
       .from('inquiries')
       .update({
         customer_id: null,
       })
       .eq('customer_id', id)
       .select('id');
-    await this.db.from('customers').delete().eq('id', id);
+    if (unlinkError) throw new Error(unlinkError.message || 'Unable to unlink the customer request history.');
+    const { error: deleteError } = await this.db.from('customers').delete().eq('id', id);
+    if (deleteError) throw new Error(deleteError.message || 'Unable to delete the customer record.');
     return { deletedClientId: id, archivedInquiryCount: linked?.length ?? 0 };
   }
 
   async deleteAllLogClients(): Promise<{ deletedCount: number; archivedInquiryCount: number }> {
-    const { data: logs } = await this.db
+    const { data: logs, error: logsError } = await this.db
       .from('customers')
       .select('id')
       .in('order_status', ['Done', 'Cancelled']);
+    if (logsError) throw new Error(logsError.message || 'Unable to load completed order logs.');
     const ids = (logs ?? []).map((r) => String(r.id));
     if (ids.length === 0) return { deletedCount: 0, archivedInquiryCount: 0 };
 
-    await this.db
+    const { error: reopenError } = await this.db
       .from('inquiries')
       .update({ status: 'Answered' })
       .in('customer_id', ids)
       .eq('status', 'Completed');
-    const { data: linked } = await this.db
+    if (reopenError) throw new Error(reopenError.message || 'Unable to preserve completed request history.');
+    const { data: linked, error: unlinkError } = await this.db
       .from('inquiries')
       .update({ customer_id: null })
       .in('customer_id', ids)
       .select('id');
-    await this.db.from('customers').delete().in('id', ids);
+    if (unlinkError) throw new Error(unlinkError.message || 'Unable to unlink the request history.');
+    const { error: deleteError } = await this.db.from('customers').delete().in('id', ids);
+    if (deleteError) throw new Error(deleteError.message || 'Unable to clear completed order logs.');
     return { deletedCount: ids.length, archivedInquiryCount: linked?.length ?? 0 };
   }
 
@@ -2477,8 +3061,10 @@ export class SupabaseStore implements BackendStore {
       )
       .map((i) => i.id);
     if (historyIds.length === 0) return { deletedCount: 0 };
-    await this.db.from('responses').delete().in('inquiry_id', historyIds);
-    await this.db.from('inquiries').delete().in('id', historyIds);
+    const { error: responseDeleteError } = await this.db.from('responses').delete().in('inquiry_id', historyIds);
+    if (responseDeleteError) throw new Error(responseDeleteError.message || 'Unable to remove message responses.');
+    const { error: inquiryDeleteError } = await this.db.from('inquiries').delete().in('id', historyIds);
+    if (inquiryDeleteError) throw new Error(inquiryDeleteError.message || 'Unable to remove message history.');
     return { deletedCount: historyIds.length };
   }
 
@@ -2522,11 +3108,12 @@ export class SupabaseStore implements BackendStore {
     page?: number;
     pageSize?: number;
   }): Promise<{ items: ActivityLogRecord[]; total: number }> {
-    const { data } = await this.db
+    const { data, error } = await this.db
       .from('activity_logs')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(500);
+    if (error) throw new Error(error.message || 'Unable to load activity logs.');
     const items = (data ?? []).map((r) => ({
       id: String(r.id),
       actorType: r.actor_type as ActivityLogRecord['actorType'],
@@ -2590,11 +3177,12 @@ export class SupabaseStore implements BackendStore {
     page?: number;
     pageSize?: number;
   }): Promise<{ items: SecurityLogRecord[]; total: number }> {
-    const { data } = await this.db
+    const { data, error } = await this.db
       .from('security_logs')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(500);
+    if (error) throw new Error(error.message || 'Unable to load security logs.');
     const items = (data ?? []).map((r) => ({
       id: String(r.id),
       eventType: String(r.event_type),

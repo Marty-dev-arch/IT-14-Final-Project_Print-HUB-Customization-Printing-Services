@@ -28,6 +28,7 @@ import type {
   InquiryResponse,
   InquiryStatus,
   ProfileUpdateDraft,
+  ServiceOrderFieldAnswer,
   ServiceItem,
 } from '../types/domain';
 import type {
@@ -225,14 +226,17 @@ export const localRepository: DataRepository = {
     const normName = trimmedName.toLowerCase();
     const normEmail = trimmedEmail.toLowerCase();
     const existingInq = snapshot.inquiries.find((i) => {
+      if ((i.serviceId === 'General Inquiry') !== isGeneralInquiry) return false;
       if (normEmail && i.customerContactSnapshot.toLowerCase().includes(normEmail)) return true;
       return Boolean(normName && i.customerNameSnapshot.trim().toLowerCase() === normName);
     });
 
-    const incomingNames = mergeServiceNames(undefined, [
-      SERVICE_BY_ID[draft.serviceId]?.serviceName ?? draft.serviceId,
-      ...extractServicesFromDraftText(trimmedMessage),
-    ]);
+    const incomingNames = isGeneralInquiry
+      ? 'General Inquiry'
+      : mergeServiceNames(undefined, [
+          SERVICE_BY_ID[draft.serviceId]?.serviceName ?? draft.serviceId,
+          ...extractServicesFromDraftText(trimmedMessage),
+        ]);
 
     if (existingInq) {
       const msgResp: InquiryResponse = {
@@ -245,8 +249,20 @@ export const localRepository: DataRepository = {
         senderRole: 'customer',
         ...(draft.imageDataUrl ? { imageDataUrl: draft.imageDataUrl } : {}),
       };
+      if (isGeneralInquiry) {
+        existingInq.customerId = customer.id;
+        existingInq.status = 'Pending';
+        existingInq.updatedAt = now;
+        existingInq.responses.push(msgResp);
+        writeStoredSnapshot(snapshot);
+        return existingInq;
+      }
       existingInq.customerId = customer.id;
       existingInq.serviceId = draft.serviceId;
+      existingInq.orderFieldAnswers = {
+        ...(existingInq.orderFieldAnswers ?? {}),
+        [draft.serviceId]: draft.orderFieldAnswers ?? [],
+      };
       existingInq.orderItem = mergeServiceNames(
         existingInq.orderItem ?? (SERVICE_BY_ID[existingInq.serviceId]?.serviceName || existingInq.serviceId),
         incomingNames,
@@ -270,8 +286,9 @@ export const localRepository: DataRepository = {
       serviceId: draft.serviceId,
       orderItem: incomingNames,
       message: trimmedMessage,
-      quantity: draft.quantity ?? 1,
-      reservationFee: draft.reservationFee ?? null,
+      orderFieldAnswers: { [draft.serviceId]: draft.orderFieldAnswers ?? [] },
+      quantity: isGeneralInquiry ? 0 : draft.quantity ?? 1,
+      reservationFee: isGeneralInquiry ? null : draft.reservationFee ?? null,
       adminSeenAt: null,
       status: 'Pending',
       isSample: false,
@@ -328,6 +345,10 @@ export const localRepository: DataRepository = {
       : trimmedContact;
     inquiry.serviceId = draft.serviceId;
     inquiry.message = trimmedMessage;
+    inquiry.orderFieldAnswers = {
+      ...(inquiry.orderFieldAnswers ?? {}),
+      [draft.serviceId]: draft.orderFieldAnswers ?? [],
+    };
     inquiry.updatedAt = now;
 
     if (inquiry.customerId) {
@@ -378,7 +399,7 @@ export const localRepository: DataRepository = {
       id: createId('resp'),
       inquiryId: inquiry.id,
       adminId: session?.admin.id ?? 'admin-system',
-      adminDisplayName: session?.admin.displayName ?? 'RJ HUB Admin',
+      adminDisplayName: session?.admin.displayName ?? 'RJ Print HUB Admin',
       responseText: responseText.trim(),
       respondedAt: now,
       senderRole: 'admin',
@@ -541,6 +562,7 @@ export const localRepository: DataRepository = {
     serviceId: string;
     orderItem?: string;
     message: string;
+    orderFieldAnswers?: Record<string, ServiceOrderFieldAnswer[]>;
     status: InquiryStatus;
     adminSeenAt?: string | null;
     quantity?: number;
@@ -584,6 +606,7 @@ export const localRepository: DataRepository = {
         SERVICE_BY_ID[remote.serviceId]?.serviceName ||
         remote.serviceId,
       message: remote.message,
+      orderFieldAnswers: remote.orderFieldAnswers ?? {},
       quantity: remote.quantity ?? 1,
       reservationFee: remote.reservationFee ?? null,
       adminSeenAt: remote.adminSeenAt ?? null,
@@ -630,7 +653,7 @@ export const localRepository: DataRepository = {
   createClient(draft: ClientDraft): Customer {
     const errors = validateClientDraft(draft);
     if (hasValidationErrors(errors)) {
-      throw new Error(Object.values(errors).find(Boolean) ?? 'Invalid client input.');
+      throw new Error(Object.values(errors).find(Boolean) ?? 'Invalid customer input.');
     }
 
     const snapshot = readStoredSnapshot();
@@ -652,13 +675,13 @@ export const localRepository: DataRepository = {
   updateClient(id: string, draft: ClientDraft): Customer {
     const errors = validateClientDraft(draft);
     if (hasValidationErrors(errors)) {
-      throw new Error(Object.values(errors).find(Boolean) ?? 'Invalid client input.');
+      throw new Error(Object.values(errors).find(Boolean) ?? 'Invalid customer input.');
     }
 
     const snapshot = readStoredSnapshot();
     const customer = snapshot.customers.find((item) => item.id === id);
     if (!customer) {
-      throw new Error('Client record not found.');
+      throw new Error('Customer record not found.');
     }
 
     const now = new Date().toISOString();
@@ -667,7 +690,7 @@ export const localRepository: DataRepository = {
     customer.notes = draft.notes.trim();
     customer.updatedAt = now;
 
-    // Keep linked inquiry snapshots aligned with active client contact updates.
+    // Keep linked inquiry snapshots aligned with active customer contact updates.
     for (const inquiry of snapshot.inquiries) {
       if (inquiry.customerId === id && !inquiry.isCustomerArchived) {
         inquiry.customerNameSnapshot = customer.fullName;
@@ -683,14 +706,14 @@ export const localRepository: DataRepository = {
     const snapshot = readStoredSnapshot();
     const exists = snapshot.customers.some((customer) => customer.id === id);
     if (!exists) {
-      throw new Error('Client record not found.');
+      throw new Error('Customer record not found.');
     }
 
     snapshot.customers = snapshot.customers.filter((customer) => customer.id !== id);
     let archivedInquiryCount = 0;
     const now = new Date().toISOString();
 
-    // Keep inquiry messages & customer snapshot intact when deleting a client record
+    // Keep inquiry messages & customer snapshot intact when deleting a customer record
     for (const inquiry of snapshot.inquiries) {
       if (inquiry.customerId === id) {
         inquiry.customerId = null;
@@ -866,6 +889,8 @@ function saveCustomerProfileEntry(session: CustomerSession) {
       fullName: session.fullName,
       email: session.email,
       avatarDataUrl: session.avatarDataUrl,
+      phoneNumber: session.phoneNumber,
+      addresses: session.addresses,
       roleTitle: session.roleTitle,
       defaultServiceId: session.defaultServiceId,
     };
@@ -875,7 +900,37 @@ function saveCustomerProfileEntry(session: CustomerSession) {
   }
 }
 
-// shortcut: Phase 1 browser Google sign-in & favorite storage; replace with Supabase OAuth in Phase 2.
+function saveCustomerSession(
+  fullName: string,
+  email: string,
+  avatarDataUrl: string | undefined,
+  provider: CustomerSession['provider'],
+): CustomerSession {
+  const cleanEmail = email.trim().toLowerCase();
+  const saved = readCustomerProfilesMap()[cleanEmail];
+  const session: CustomerSession = {
+    id: saved?.id || createId(provider === 'google' ? 'cust-google' : 'cust-email'),
+    fullName: fullName.trim() || saved?.fullName || cleanEmail.split('@')[0] || 'Customer',
+    email: cleanEmail,
+    avatarDataUrl: avatarDataUrl ?? saved?.avatarDataUrl,
+    phoneNumber: saved?.phoneNumber,
+    addresses: saved?.addresses,
+    roleTitle: saved?.roleTitle,
+    defaultServiceId: saved?.defaultServiceId,
+    provider,
+    signedInAt: new Date().toISOString(),
+  };
+  saveCustomerProfileEntry(session);
+  try {
+    window.localStorage.setItem(CUSTOMER_SESSION_STORAGE_KEY, JSON.stringify(session));
+    window.localStorage.setItem(LAST_SAVED_ACCOUNT_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return session;
+}
+
+// Browser-side customer profile and favorite storage.
 export const localCustomerPrefsService: CustomerPrefsService = {
   getFavorites(): string[] {
     try {
@@ -931,28 +986,17 @@ export const localCustomerPrefsService: CustomerPrefsService = {
     avatarDataUrl?: string,
   ): CustomerSession {
     const cleanName = fullName.trim() || 'Google Customer';
-    const cleanEmail =
-      email.trim().toLowerCase() ||
+    const cleanEmail = email.trim().toLowerCase() ||
       `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}@gmail.com`;
-    const saved = readCustomerProfilesMap()[cleanEmail];
-    const session: CustomerSession = {
-      id: saved?.id || createId('cust-google'),
-      fullName: cleanName,
-      email: cleanEmail,
-      avatarDataUrl: avatarDataUrl ?? saved?.avatarDataUrl,
-      roleTitle: saved?.roleTitle,
-      defaultServiceId: saved?.defaultServiceId,
-      provider: 'google',
-      signedInAt: new Date().toISOString(),
-    };
-    saveCustomerProfileEntry(session);
-    try {
-      window.localStorage.setItem(CUSTOMER_SESSION_STORAGE_KEY, JSON.stringify(session));
-      window.localStorage.setItem(LAST_SAVED_ACCOUNT_KEY, JSON.stringify(session));
-    } catch {
-      // Ignore storage quota errors
-    }
-    return session;
+    return saveCustomerSession(cleanName, cleanEmail, avatarDataUrl, 'google');
+  },
+
+  signInWithEmail(
+    fullName = '',
+    email = '',
+    avatarDataUrl?: string,
+  ): CustomerSession {
+    return saveCustomerSession(fullName, email, avatarDataUrl, 'email');
   },
 
   updateCustomerProfile(patch: ProfileUpdateDraft): CustomerSession {
@@ -967,6 +1011,11 @@ export const localCustomerPrefsService: CustomerPrefsService = {
           : patch.avatarDataUrl !== undefined
             ? patch.avatarDataUrl
             : existing.avatarDataUrl,
+      phoneNumber:
+        patch.phoneNumber !== undefined
+          ? patch.phoneNumber.trim() || undefined
+          : existing.phoneNumber,
+      addresses: patch.addresses !== undefined ? patch.addresses : existing.addresses,
       roleTitle: patch.roleTitle !== undefined ? patch.roleTitle.trim() : existing.roleTitle,
       defaultServiceId:
         patch.defaultServiceId !== undefined ? patch.defaultServiceId : existing.defaultServiceId,

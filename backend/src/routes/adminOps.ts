@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { BackendStore, ClientOrderStatus, InquiryStatus } from '../db/types.js';
+import type { BackendStore, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
 import {
   getClientIp,
   requireAdminSession,
@@ -7,13 +7,130 @@ import {
 } from '../middleware/auth.js';
 import {
   cleanText,
+  isSafeText,
   isValidId,
   validateClientPayload,
   validateReplyPayload,
 } from '../security/validation.js';
 
-const VALID_STATUSES = new Set<InquiryStatus>(['Pending', 'Answered', 'Completed']);
+const VALID_STATUSES = new Set<InquiryStatus>(['Pending', 'Answered', 'Completed', 'Cancelled']);
 const VALID_ORDER_STATUSES = new Set<ClientOrderStatus>(['Pending', 'Done', 'Cancelled']);
+const VALID_SERVICE_CATEGORIES = new Set(['print-paper', 'keepsakes-gifts', 'engraving-signage', 'physical-services']);
+const VALID_SERVICE_ACCENTS = new Set(['cyan', 'magenta', 'yellow']);
+const VALID_ORDER_FIELD_KINDS = new Set(['select', 'text', 'number', 'checkbox', 'date', 'textarea', 'artwork']);
+
+function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  const seen = new Set<string>();
+  let artworkCount = 0;
+  const fields: ServiceOrderFieldRecord[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const field = raw as Record<string, unknown>;
+    const key = cleanText(field.key);
+    const label = cleanText(field.label);
+    const kind = cleanText(field.kind) as ServiceOrderFieldRecord['kind'];
+    const helperText = cleanText(field.helperText);
+    const placeholder = cleanText(field.placeholder);
+    const defaultValue = cleanText(field.defaultValue);
+    const options = Array.isArray(field.options)
+      ? field.options.map((option) => cleanText(option)).filter(Boolean)
+      : undefined;
+    if (
+      !/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) ||
+      label.length < 1 || label.length > 80 || !VALID_ORDER_FIELD_KINDS.has(kind) ||
+      helperText.length > 240 || placeholder.length > 160 || defaultValue.length > 160 ||
+      typeof field.required !== 'boolean' ||
+      (field.requiredWithoutArtwork !== undefined && typeof field.requiredWithoutArtwork !== 'boolean') ||
+      (options && (options.length > 20 || options.some((option) => option.length > 80 || !isSafeText(option)))) ||
+      (kind === 'select' && (!options || options.length === 0)) ||
+      (kind === 'select' && defaultValue && !options?.includes(defaultValue)) ||
+      [label, helperText, placeholder, defaultValue].some((text) => !isSafeText(text))
+    ) return null;
+    seen.add(key);
+    if (kind === 'artwork' && ++artworkCount > 1) return null;
+    fields.push({
+      key,
+      label,
+      kind,
+      ...(options ? { options } : {}),
+      ...(placeholder ? { placeholder } : {}),
+      required: field.required,
+      ...(field.requiredWithoutArtwork === true ? { requiredWithoutArtwork: true } : {}),
+      ...(defaultValue ? { defaultValue } : {}),
+      ...(helperText ? { helperText } : {}),
+    });
+  }
+  return fields;
+}
+
+function parseServiceOverride(id: string, input: unknown): ServiceRecord | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const body = input as Record<string, unknown>;
+  const serviceName = cleanText(body.serviceName);
+  const description = cleanText(body.description);
+  const category = cleanText(body.category);
+  const categoryLabel = cleanText(body.categoryLabel);
+  const accent = cleanText(body.accent);
+  const pastelHex = cleanText(body.pastelHex).toUpperCase();
+  const pricePhp = cleanText(body.pricePhp);
+  const reservationFeePhp = cleanText(body.reservationFeePhp);
+  const imageSrc = cleanText(body.imageSrc);
+  const sizeNote = cleanText(body.sizeNote);
+  const inquiryGuidance = cleanText(body.inquiryGuidance);
+  const orderFields = body.orderFields === undefined ? undefined : parseOrderFields(body.orderFields);
+  const slug = cleanText(body.slug);
+  const code = cleanText(body.code);
+  const parseAmount = (value: unknown) => {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1_000_000 ? parsed : Number.NaN;
+  };
+  const basePricePhp = parseAmount(body.basePricePhp);
+  const reservationFeeAmount = parseAmount(body.reservationFeeAmount);
+  const safeFields = [serviceName, description, categoryLabel, pricePhp, reservationFeePhp, imageSrc, sizeNote, inquiryGuidance, slug, code];
+  const imageAllowed = !imageSrc || /^\/services\/[\w./-]+$/.test(imageSrc) || /^https:\/\//i.test(imageSrc);
+
+  if (
+    !isValidId(id) ||
+    serviceName.length < 2 || serviceName.length > 100 ||
+    description.length > 1000 ||
+    !VALID_SERVICE_CATEGORIES.has(category) ||
+    categoryLabel.length < 2 || categoryLabel.length > 80 ||
+    !VALID_SERVICE_ACCENTS.has(accent) ||
+    !/^#[0-9A-F]{6}$/.test(pastelHex) ||
+    pricePhp.length > 120 || reservationFeePhp.length > 120 || imageSrc.length > 500 ||
+    sizeNote.length > 160 || inquiryGuidance.length > 500 ||
+    !/^[a-z0-9-]{3,80}$/i.test(slug) || !/^[a-z0-9-]{1,12}$/i.test(code) ||
+    Number.isNaN(basePricePhp) || Number.isNaN(reservationFeeAmount) ||
+    (body.orderFields !== undefined && orderFields === null) ||
+    typeof body.isActive !== 'boolean' || !imageAllowed ||
+    safeFields.some((value) => !isSafeText(value))
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    slug,
+    code,
+    serviceName,
+    category,
+    categoryLabel,
+    accent,
+    pastelHex,
+    pricePhp,
+    basePricePhp,
+    reservationFeePhp,
+    reservationFeeAmount,
+    imageSrc,
+    sizeNote,
+    description,
+    inquiryGuidance,
+    ...(orderFields !== undefined && orderFields !== null ? { orderFields } : {}),
+    isActive: body.isActive,
+  };
+}
 
 function isInquiryUnreadByAdmin(inq: {
   submittedAt: string;
@@ -46,9 +163,15 @@ function buildChartSeries(
   }>,
 ) {
   const now = new Date();
-  const resolvedDates = clients
-    .filter((c) => c.orderStatus === 'Done' || c.orderStatus === 'Cancelled')
-    .map((c) => c.statusUpdatedAt ?? c.updatedAt);
+  const linkedClientIds = new Set(
+    inquiries.map((i) => i.customerId).filter((id): id is string => Boolean(id)),
+  );
+  const resolvedDates = inquiries
+    .filter((inquiry) => inquiry.status === 'Completed' || inquiry.status === 'Cancelled')
+    .map((inquiry) => inquiry.updatedAt);
+  resolvedDates.push(...clients
+    .filter((c) => !linkedClientIds.has(c.id) && (c.orderStatus === 'Done' || c.orderStatus === 'Cancelled'))
+    .map((c) => c.statusUpdatedAt ?? c.updatedAt));
 
   const countInRange = (dates: string[], startMs: number, endMs: number) =>
     dates.filter((iso) => {
@@ -56,9 +179,6 @@ function buildChartSeries(
       return t >= startMs && t < endMs;
     }).length;
 
-  const linkedClientIds = new Set(
-    inquiries.map((i) => i.customerId).filter((id): id is string => Boolean(id)),
-  );
   const incomingDates = [
     ...inquiries.map((i) => i.submittedAt),
     ...clients
@@ -103,66 +223,81 @@ function buildChartSeries(
   return { daily, weekly, monthly };
 }
 
-function extractPersonTokens(name?: string, email?: string, contact?: string): string[] {
-  const tokens: string[] = [];
-  const normName = (name || '').trim().toLowerCase();
-  if (normName) tokens.push(`name:${normName}`);
-  const normEmail = (
-    email ||
-    /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(contact || '')?.[0] ||
-    ''
-  )
-    .replace(/google\.customer@gmail\.com/gi, 'googlecustomer@gmail.com')
-    .trim()
-    .toLowerCase();
-  if (normEmail) tokens.push(`email:${normEmail}`);
-  const digits = (contact || '').replace(/[\s()-]/g, '');
-  const phoneMatch = /0\d{9,10}/.exec(digits);
-  if (phoneMatch?.[0]) tokens.push(`phone:${phoneMatch[0]}`);
-  return tokens;
-}
-
-function countUniquePeople(
-  inquiries: Array<{ customerNameSnapshot: string; customerEmail?: string; customerContactSnapshot: string }>,
-  clients: Array<{ fullName: string; contactInfo: string }>,
-): number {
-  const tokenSets = [
-    ...inquiries.map((i) =>
-      extractPersonTokens(i.customerNameSnapshot, i.customerEmail, i.customerContactSnapshot),
-    ),
-    ...clients.map((c) => extractPersonTokens(c.fullName, undefined, c.contactInfo)),
-  ].filter((t) => t.length > 0);
-
-  const parent = tokenSets.map((_, idx) => idx);
-  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
-  const union = (a: number, b: number) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[rb] = ra;
-  };
-
-  const firstOwner = new Map<string, number>();
-  tokenSets.forEach((tokens, idx) => {
-    for (const tok of tokens) {
-      const owner = firstOwner.get(tok);
-      if (owner !== undefined) {
-        union(owner, idx);
-      } else {
-        firstOwner.set(tok, idx);
-      }
-    }
-  });
-
-  const roots = new Set<number>();
-  for (let i = 0; i < tokenSets.length; i += 1) {
-    roots.add(find(i));
-  }
-  return roots.size;
-}
-
 export function createAdminOpsRouter(store: BackendStore): Router {
   const router = Router();
   router.use(requireAdminSession(store, { minStage: 'mfa_verified' }));
+
+  router.get(
+    '/services',
+    requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
+    async (_req, res) => {
+      res.json({ overrides: await store.getServiceOverrides() });
+    },
+  );
+
+  router.patch(
+    '/services/:id',
+    requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
+    async (req: AuthenticatedAdminRequest, res) => {
+      const rawId = req.params.id;
+      const serviceId = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
+      const service = parseServiceOverride(serviceId, req.body);
+      if (!service) {
+        res.status(400).json({ error: 'Service settings are invalid. Check the fields and try again.' });
+        return;
+      }
+
+      await store.saveServiceOverride(service);
+      await store.appendActivityLog({
+        actorType: 'admin',
+        actorId: req.admin!.id,
+        actorIdentity: req.admin!.email,
+        category: 'services',
+        action: 'SERVICE_SETTINGS_UPDATED',
+        description: `Updated service settings for ${service.serviceName}.`,
+        targetType: 'service',
+        targetId: service.id,
+        metadata: { isActive: service.isActive, pricePhp: service.pricePhp },
+      });
+      res.json({ service });
+    },
+  );
+
+  router.delete(
+    '/services/:id',
+    requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
+    async (req: AuthenticatedAdminRequest, res) => {
+      const rawId = req.params.id;
+      const serviceId = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
+      if (!isValidId(serviceId)) {
+        res.status(400).json({ error: 'Service ID is invalid.' });
+        return;
+      }
+
+      const overrides = await store.getServiceOverrides();
+      const service = overrides.find((item) => item.id === serviceId)
+        ?? (await store.getServices()).find((item) => item.id === serviceId);
+      if (!service) {
+        res.status(404).json({ error: 'Service was not found.' });
+        return;
+      }
+
+      const deletedService: ServiceRecord = { ...service, isActive: false, isDeleted: true };
+      await store.saveServiceOverride(deletedService);
+      await store.appendActivityLog({
+        actorType: 'admin',
+        actorId: req.admin!.id,
+        actorIdentity: req.admin!.email,
+        category: 'services',
+        action: 'SERVICE_DELETED',
+        description: `Removed ${service.serviceName} from the customer service catalog.`,
+        targetType: 'service',
+        targetId: service.id,
+        metadata: { isActive: false, isDeleted: true },
+      });
+      res.json({ service: deletedService });
+    },
+  );
 
   // Dashboard Summary + Real-Data Charts
   router.get('/dashboard', async (_req, res) => {
@@ -174,19 +309,24 @@ export function createAdminOpsRouter(store: BackendStore): Router {
 
     let pending = 0;
     let answered = 0;
+    let completed = 0;
+    let cancelled = 0;
     const linkedClientIds = new Set(
       inquiries.map((i) => i.customerId).filter((id): id is string => Boolean(id)),
     );
     for (const inq of inquiries) {
       if (inq.status === 'Pending') pending += 1;
       else if (inq.status === 'Answered') answered += 1;
+      else if (inq.status === 'Completed') completed += 1;
+      else if (inq.status === 'Cancelled') cancelled += 1;
     }
     for (const client of clients) {
-      if (!linkedClientIds.has(client.id) && (client.orderStatus ?? 'Pending') === 'Pending') {
-        pending += 1;
-      }
+      if (linkedClientIds.has(client.id)) continue;
+      const orderStatus = client.orderStatus ?? 'Pending';
+      if (orderStatus === 'Pending') pending += 1;
+      else if (orderStatus === 'Done') completed += 1;
+      else if (orderStatus === 'Cancelled') cancelled += 1;
     }
-    const completed = clients.filter((c) => c.orderStatus === 'Done').length;
 
     const chartSeries = buildChartSeries(inquiries, clients);
     const dailyVolume = chartSeries.daily.map((d) => ({
@@ -201,15 +341,16 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       count: inquiries.filter((i) => i.serviceId === s.id).length,
     }));
 
-    const uniqueTotal = countUniquePeople(inquiries, clients);
+    const total = inquiries.length + clients.filter((client) => !linkedClientIds.has(client.id)).length;
     const unreadInquiries = inquiries.filter(isInquiryUnreadByAdmin);
 
     res.json({
       counts: {
-        total: uniqueTotal,
+        total,
         pending,
         answered,
         completed,
+        cancelled,
         clients: clients.length,
       },
       dailyVolume,
@@ -324,7 +465,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       actorIdentity: req.admin!.email,
       category: 'inquiries',
       action: 'INQUIRY_ACCEPTED',
-      description: `Accepted inquiry ${outcome.inquiry.referenceCode} into Client Records.`,
+      description: `Accepted inquiry ${outcome.inquiry.referenceCode} into Customer Records.`,
       targetType: 'inquiry',
       targetId: outcome.inquiry.id,
       metadata: { referenceCode: outcome.inquiry.referenceCode },
@@ -515,7 +656,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     res.status(201).json(saved);
   });
 
-  // Client Records Management (sorted, paginated, role + reauth guarded delete)
+  // Customer Records Management (sorted, paginated, role + reauth guarded delete)
   router.get('/clients', async (req, res) => {
     const search = cleanText(req.query.search);
     const scope = cleanText(req.query.scope);
@@ -639,7 +780,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     }
     const client = await store.getClientById(id);
     if (!client) {
-      res.status(404).json({ error: 'Client not found.' });
+      res.status(404).json({ error: 'Customer not found.' });
       return;
     }
     const inquiries = await store.getClientInquiries(id);
@@ -678,7 +819,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       actorIdentity: req.admin!.email,
       category: 'clients',
       action: 'CLIENT_CREATED',
-      description: `Created client record for ${created.fullName}.`,
+      description: `Created customer record for ${created.fullName}.`,
       targetType: 'client',
       targetId: created.id,
       metadata: {},
@@ -694,7 +835,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     }
     const existing = await store.getClientById(id);
     if (!existing) {
-      res.status(404).json({ error: 'Client record not found.' });
+      res.status(404).json({ error: 'Customer record not found.' });
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -736,19 +877,29 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       ...(VALID_ORDER_STATUSES.has(orderStatusRaw) ? { orderStatus: orderStatusRaw } : {}),
     });
     if (!updated) {
-      res.status(404).json({ error: 'Client record not found.' });
+      res.status(404).json({ error: 'Customer record not found.' });
       return;
     }
+    const statusChanged = updated.orderStatus !== existing.orderStatus;
+    const statusAction = statusChanged
+      ? updated.orderStatus === 'Done'
+        ? 'ORDER_COMPLETED'
+        : updated.orderStatus === 'Cancelled'
+          ? 'ORDER_CANCELLED'
+          : 'ORDER_REOPENED'
+      : 'CLIENT_UPDATED';
     await store.appendActivityLog({
       actorType: 'admin',
       actorId: req.admin!.id,
       actorIdentity: req.admin!.email,
-      category: 'clients',
-      action: 'CLIENT_UPDATED',
-      description: `Updated client record ${updated.fullName}.`,
+      category: statusChanged ? 'orders' : 'clients',
+      action: statusAction,
+      description: statusChanged
+        ? `Marked ${updated.orderItem || updated.fullName} for ${updated.fullName} as ${updated.orderStatus === 'Done' ? 'completed' : updated.orderStatus === 'Cancelled' ? 'cancelled' : 'pending'}.`
+        : `Updated customer record ${updated.fullName}.`,
       targetType: 'client',
       targetId: updated.id,
-      metadata: { orderStatus: updated.orderStatus },
+      metadata: { previousOrderStatus: existing.orderStatus, orderStatus: updated.orderStatus },
     });
     res.json({ client: updated });
   });
@@ -768,7 +919,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         actorIdentity: req.admin!.email,
         category: 'clients',
         action: 'CLIENT_LOGS_CLEARED',
-        description: `Deleted ${outcome.deletedCount} completed/cancelled client log(s); preserved ${outcome.archivedInquiryCount} linked message threads.`,
+        description: `Deleted ${outcome.deletedCount} completed/cancelled customer log(s); preserved ${outcome.archivedInquiryCount} linked message threads.`,
         targetType: 'client',
         targetId: null,
         metadata: outcome,
@@ -792,7 +943,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       }
       const outcome = await store.deleteClient(id);
       if (!outcome) {
-        res.status(404).json({ error: 'Client record not found.' });
+        res.status(404).json({ error: 'Customer record not found.' });
         return;
       }
       await store.appendActivityLog({

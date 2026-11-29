@@ -6,6 +6,8 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { LogsPage } from './pages/LogsPages';
 import { MessagesPage } from './pages/MessagesPage';
+import { OrderRequestPage } from './pages/OrderRequestPage';
+import { ServicesSetupPage } from './pages/ServicesSetupPage';
 
 export function App() {
   return (
@@ -16,8 +18,10 @@ export function App() {
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/order-request" element={<OrderRequestPage />} />
           <Route path="/clients" element={<ClientsPage />} />
           <Route path="/logs" element={<LogsPage />} />
+          <Route path="/services-setup" element={<ServicesSetupPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

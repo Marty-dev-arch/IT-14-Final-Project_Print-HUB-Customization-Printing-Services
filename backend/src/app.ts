@@ -36,7 +36,7 @@ export function createApp(customStore?: BackendStore): Express {
     }),
   );
   app.use(cookieParser());
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   app.use('/api', createPublicRouter(store));
   app.use('/api/admin/auth', createAdminAuthRouter(store));

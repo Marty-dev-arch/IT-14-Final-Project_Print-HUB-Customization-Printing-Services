@@ -4,6 +4,7 @@ import {
   localCustomerPrefsService,
   localRepository,
 } from '../services/localRepository';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { InquiryStatusCounts, StoreSnapshot } from '../services/repository';
 import type {
   AdminCreateDraft,
@@ -48,7 +49,7 @@ interface AppStoreContextValue {
   closeInquiryChat: () => void;
   listInquiries: (filters?: InquiryFilters) => Inquiry[];
   getInquiryById: (id: string) => Inquiry | undefined;
-  createInquiry: (draft: InquiryDraft) => Inquiry;
+  createInquiry: (draft: InquiryDraft) => Promise<Inquiry>;
   updateInquiry: (id: string, draft: InquiryDraft) => Inquiry;
   updateInquiryStatus: (id: string, status: InquiryStatus) => Inquiry;
   addInquiryReply: (
@@ -69,7 +70,7 @@ interface AppStoreContextValue {
       serviceNames?: string[];
       quantity?: number;
     },
-  ) => { inquiry: Inquiry; response: InquiryResponse };
+  ) => Promise<{ inquiry: Inquiry; response: InquiryResponse }>;
   syncActiveInquiryFromBackend: (referenceCode: string) => Promise<void>;
   listClients: (search?: string) => Customer[];
   getClientById: (id: string) => Customer | undefined;
@@ -82,6 +83,7 @@ interface AppStoreContextValue {
   registerAdmin: (draft: AdminCreateDraft) => AdminSession;
   signOut: () => void;
   signInCustomerWithGoogle: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
+  signInCustomerWithEmail: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
   updateProfile: (patch: ProfileUpdateDraft) => void;
   signOutCustomer: () => void;
 }
@@ -157,47 +159,56 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!customerSession) return;
-    const emailNorm = customerSession.email.trim().toLowerCase();
-    const nameNorm = customerSession.fullName.trim().toLowerCase();
-    const localMatch = localRepository.listInquiries().find((i) => {
-      if (emailNorm && i.customerContactSnapshot.toLowerCase().includes(emailNorm)) return true;
-      return Boolean(nameNorm && i.customerNameSnapshot.trim().toLowerCase() === nameNorm);
-    });
-    if (localMatch && !activeChatInquiryId) {
-      setActiveChatInquiryIdState(localMatch.id);
-    }
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
-    const qs = new URLSearchParams({
-      ...(customerSession.email ? { email: customerSession.email } : {}),
-      ...(customerSession.fullName ? { name: customerSession.fullName } : {}),
-    });
-    fetch(`/api/inquiries/by-customer?${qs.toString()}`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0] | null } | null) => {
-        if (data?.inquiry) {
-          const synced = localRepository.upsertRemoteInquiry(data.inquiry);
-          setSnapshot(localRepository.getSnapshot());
-          setActiveChatInquiryIdState(synced.id);
-          try {
-            window.localStorage.setItem(ACTIVE_CHAT_INQUIRY_KEY, synced.id);
-          } catch {
-            // ignore
-          }
-        } else if (data && data.inquiry === null && localMatch) {
-          const ageMs = Date.now() - new Date(localMatch.submittedAt).getTime();
-          if (ageMs > 10_000 && localRepository.removeInquiryByRef(localMatch.referenceCode)) {
-            setSnapshot(localRepository.getSnapshot());
+    let active = true;
+    void fetch('/api/auth/customer/me', { credentials: 'include' })
+      .then(async (res) => {
+        if (!active) return;
+        if (!res.ok) {
+          if (customerSession) {
+            localCustomerPrefsService.signOutCustomer();
+            setCustomerSession(null);
             setActiveChatInquiryIdState(null);
-            try {
-              window.localStorage.removeItem(ACTIVE_CHAT_INQUIRY_KEY);
-            } catch {
-              // ignore
-            }
           }
+          return;
         }
+        const data = (await res.json()) as { customer?: { fullName?: string; email?: string; avatarUrl?: string } };
+        if (!data.customer?.email) return;
+        const serverEmail = data.customer.email.trim().toLowerCase();
+        if (customerSession?.email.trim().toLowerCase() !== serverEmail) setActiveChatInquiryIdState(null);
+        const hydrated = localCustomerPrefsService.signInWithEmail(
+          data.customer.fullName,
+          serverEmail,
+          data.customer.avatarUrl,
+        );
+        setCustomerSession(hydrated);
       })
       .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!customerSession || IS_JSDOM_ENV || typeof fetch !== 'function') return;
+    let active = true;
+    const syncRequests = async () => {
+      try {
+        const res = await fetch('/api/inquiries/mine', { credentials: 'include' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { inquiries?: Parameters<typeof localRepository.upsertRemoteInquiry>[0][] };
+        if (!active || !Array.isArray(data.inquiries)) return;
+        const synced = data.inquiries.map((inquiry) => localRepository.upsertRemoteInquiry(inquiry));
+        setSnapshot(localRepository.getSnapshot());
+        if (synced.length && !activeChatInquiryId) {
+          setActiveChatInquiryIdState(synced[0]!.id);
+          try { window.localStorage.setItem(ACTIVE_CHAT_INQUIRY_KEY, synced[0]!.id); } catch { /* ignore */ }
+        }
+      } catch {
+        // Keep the last server-confirmed request list during a temporary outage.
+      }
+    };
+    void syncRequests();
+    const stopPolling = startVisiblePolling(syncRequests, 15000);
+    return () => { active = false; stopPolling(); };
   }, [customerSession, activeChatInquiryId]);
 
   const setActiveChatInquiryId = useCallback((id: string | null) => {
@@ -225,10 +236,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const openInquiryChat = useCallback(
     (serviceId = '', draft?: ChatDraftPayload) => {
-      if (!customerSession && !session) {
-        setSignInPromptOpen(true);
-        return;
-      }
       const target = serviceId || customerSession?.defaultServiceId || '';
       if (target) {
         setChatServiceId(target);
@@ -236,10 +243,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (draft) {
         setPendingChatDraft(draft);
       }
+      if (!customerSession && !session) {
+        setSignInPromptOpen(true);
+        return;
+      }
       setIsChatOpen(true);
     },
     [customerSession, session],
   );
+
+  useEffect(() => {
+    if (!pendingChatDraft || !isAuthenticated || isChatOpen) return;
+    setIsChatOpen(true);
+  }, [pendingChatDraft, isAuthenticated, isChatOpen]);
 
   const clearPendingChatDraft = useCallback(() => {
     setPendingChatDraft(null);
@@ -251,10 +267,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const toggleFavoriteService = useCallback(
     (serviceId: string) => {
-      if (!customerSession && !session) {
-        setSignInPromptOpen(true);
-        return;
-      }
       const nextIds = localCustomerPrefsService.toggleFavorite(serviceId);
       setFavoriteServiceIds(nextIds);
       setFavoriteQuantities((prev) => {
@@ -272,7 +284,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [customerSession, session],
+    [],
   );
 
   const setFavoriteQuantity = useCallback((serviceId: string, quantity: number) => {
@@ -323,58 +335,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createInquiry = useCallback(
-    (draft: InquiryDraft) => {
-      const created = localRepository.createInquiry(draft);
+    async (draft: InquiryDraft) => {
+      if (IS_JSDOM_ENV || typeof fetch !== 'function') {
+        const local = localRepository.createInquiry(draft);
+        refreshSnapshot();
+        return local;
+      }
+      const res = await fetch('/api/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          customerName: draft.customerName,
+          contactInfo: draft.contactInfo,
+          email: draft.email,
+          serviceId: draft.serviceId,
+          message: draft.message,
+          orderFieldAnswers: draft.orderFieldAnswers ?? [],
+          quantity: draft.quantity ?? 1,
+          wantsReservation: draft.wantsReservation ?? false,
+          reservationFee: draft.reservationFee ?? null,
+          imageDataUrl: draft.imageDataUrl ?? undefined,
+          avatarUrl: customerSession?.avatarDataUrl ?? undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({})) as {
+        error?: string;
+        inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
+      };
+      if (!res.ok || !data.inquiry) throw new Error(data.error || 'Unable to save your request. Please try again.');
+      const synced = localRepository.upsertRemoteInquiry(data.inquiry);
       refreshSnapshot();
+      setActiveChatInquiryId(synced.id);
       setPublicInquiryCount((prev) => {
         const next = prev + 1;
-        try {
-          window.localStorage.setItem(PUBLIC_INQUIRY_COUNT_KEY, String(next));
-        } catch {
-          // ignore
-        }
+        try { window.localStorage.setItem(PUBLIC_INQUIRY_COUNT_KEY, String(next)); } catch { /* ignore */ }
         return next;
       });
-      if (
-        typeof fetch === 'function' &&
-        (typeof navigator === 'undefined' || !navigator.userAgent?.includes('jsdom'))
-      ) {
-        void (async () => {
-          try {
-            const res = await fetch('/api/inquiries', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({
-                customerName: draft.customerName,
-                contactInfo: draft.contactInfo,
-                email: draft.email,
-                serviceId: draft.serviceId,
-                message: draft.message,
-                quantity: draft.quantity ?? 1,
-                wantsReservation: draft.wantsReservation ?? false,
-                reservationFee: draft.reservationFee ?? null,
-                imageDataUrl: draft.imageDataUrl ?? undefined,
-                referenceCode: created.referenceCode,
-                avatarUrl: customerSession?.avatarDataUrl ?? undefined,
-              }),
-            });
-            if (res.ok) {
-              const data = (await res.json()) as {
-                inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
-              };
-              if (data.inquiry) {
-                const synced = localRepository.upsertRemoteInquiry(data.inquiry);
-                refreshSnapshot();
-                setActiveChatInquiryId(synced.id);
-              }
-            }
-          } catch {
-            // Keep local optimistic inquiry when offline
-          }
-        })();
-      }
-      return created;
+      return synced;
     },
     [customerSession?.avatarDataUrl, refreshSnapshot, setActiveChatInquiryId],
   );
@@ -412,7 +410,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addCustomerMessage = useCallback(
-    (
+    async (
       inquiryId: string,
       messageText: string,
       senderName?: string,
@@ -425,94 +423,48 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         quantity?: number;
       },
     ) => {
-      const result = localRepository.addCustomerMessage(
-        inquiryId,
-        messageText,
-        senderName,
-        imageDataUrl,
-        reservationOpts,
-      );
-      refreshSnapshot();
-      if (
-        typeof fetch === 'function' &&
-        (typeof navigator === 'undefined' || !navigator.userAgent?.includes('jsdom'))
-      ) {
-        void (async () => {
-          try {
-            const res = await fetch(
-              `/api/inquiries/by-ref/${encodeURIComponent(result.inquiry.referenceCode)}/messages`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({
-                  messageText,
-                  senderName,
-                  imageDataUrl,
-                  wantsReservation: reservationOpts?.wantsReservation,
-                  reservationFee: reservationOpts?.reservationFee,
-                  serviceId: reservationOpts?.serviceId,
-                  serviceNames: reservationOpts?.serviceNames,
-                  quantity: reservationOpts?.quantity,
-                }),
-              },
-            );
-            if (res.status === 404) {
-              const phonePart = /0\d{9,10}/.exec(
-                result.inquiry.customerContactSnapshot.replace(/[\s()-]/g, ''),
-              )?.[0];
-              const emailPart =
-                customerSession?.email ||
-                /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(
-                  result.inquiry.customerContactSnapshot,
-                )?.[0];
-              const trimmedMsg = messageText.trim();
-              const safeMsg =
-                trimmedMsg.length >= 10
-                  ? trimmedMsg
-                  : result.inquiry.message.length >= 10
-                    ? `${result.inquiry.message}${trimmedMsg ? `\nFollow-up: ${trimmedMsg}` : ''}`
-                    : `Customer inquiry: ${trimmedMsg || 'Attached image'}`;
-              const createRes = await fetch('/api/inquiries', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({
-                  customerName:
-                    customerSession?.fullName || senderName || result.inquiry.customerNameSnapshot,
-                  contactInfo: phonePart || emailPart || '09170000000',
-                  email: emailPart || undefined,
-                  serviceId: reservationOpts?.serviceId || result.inquiry.serviceId || 'General Inquiry',
-                  message: safeMsg,
-                  quantity: reservationOpts?.quantity ?? result.inquiry.quantity ?? 1,
-                  wantsReservation: reservationOpts?.wantsReservation ?? false,
-                  reservationFee:
-                    reservationOpts?.reservationFee ?? result.inquiry.reservationFee ?? null,
-                  imageDataUrl: imageDataUrl ?? undefined,
-                  referenceCode: result.inquiry.referenceCode,
-                  avatarUrl: customerSession?.avatarDataUrl ?? undefined,
-                }),
-              });
-              if (createRes.ok) {
-                const createdData = (await createRes.json()) as {
-                  inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
-                };
-                if (createdData.inquiry) {
-                  const synced = localRepository.upsertRemoteInquiry(createdData.inquiry);
-                  refreshSnapshot();
-                  setActiveChatInquiryId(synced.id);
-                }
-                setPublicInquiryCount((prev) => prev + 1);
-              }
-            }
-          } catch {
-            // Keep local optimistic message if offline
-          }
-        })();
+      const local = localRepository.listInquiries().find((item) => item.id === inquiryId);
+      if (!local) throw new Error('Request not found. Refresh your requests and try again.');
+      if (IS_JSDOM_ENV || typeof fetch !== 'function') {
+        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, reservationOpts);
+        refreshSnapshot();
+        return result;
       }
-      return result;
+      const res = await fetch(`/api/inquiries/by-ref/${encodeURIComponent(local.referenceCode)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          messageText,
+          senderName,
+          imageDataUrl,
+          wantsReservation: reservationOpts?.wantsReservation,
+          reservationFee: reservationOpts?.reservationFee,
+          serviceId: reservationOpts?.serviceId,
+          serviceNames: reservationOpts?.serviceNames,
+          quantity: reservationOpts?.quantity,
+        }),
+      });
+      const data = await res.json().catch(() => ({})) as {
+        error?: string;
+        inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
+        response?: InquiryResponse;
+      };
+      if (!res.ok || !data.inquiry || !data.response) {
+        throw new Error(data.error || 'Unable to send your message. Please try again.');
+      }
+      const synced = localRepository.upsertRemoteInquiry(data.inquiry);
+      refreshSnapshot();
+      setPublicInquiryCount((prev) => prev + 1);
+      return {
+        inquiry: synced,
+        response: {
+          ...data.response,
+          adminId: data.response.adminId ?? 'customer',
+        },
+      };
     },
-    [customerSession?.avatarDataUrl, customerSession?.email, customerSession?.fullName, refreshSnapshot, setActiveChatInquiryId],
+    [refreshSnapshot],
   );
 
   const syncActiveInquiryFromBackend = useCallback(
@@ -656,6 +608,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [customerSession, setActiveChatInquiryId],
   );
 
+  const signInCustomerWithEmail = useCallback(
+    (fullName?: string, email?: string, avatarDataUrl?: string) => {
+      const nextSession = localCustomerPrefsService.signInWithEmail(fullName, email, avatarDataUrl);
+      if (customerSession && customerSession.email.toLowerCase() !== nextSession.email.toLowerCase()) {
+        setActiveChatInquiryId(null);
+      }
+      setCustomerSession(nextSession);
+      setSignInPromptOpen(false);
+      return nextSession;
+    },
+    [customerSession, setActiveChatInquiryId],
+  );
+
   const updateProfile = useCallback(
     (patch: ProfileUpdateDraft) => {
       if (session && !customerSession) {
@@ -690,6 +655,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const signOutCustomer = useCallback(() => {
+    if (!IS_JSDOM_ENV && typeof fetch === 'function') {
+      void fetch('/api/auth/customer/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    }
     localCustomerPrefsService.signOutCustomer();
     setCustomerSession(null);
     if (!session) {
@@ -743,6 +711,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       registerAdmin,
       signOut,
       signInCustomerWithGoogle,
+      signInCustomerWithEmail,
       updateProfile,
       signOutCustomer,
     }),
@@ -789,6 +758,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       registerAdmin,
       signOut,
       signInCustomerWithGoogle,
+      signInCustomerWithEmail,
       updateProfile,
       signOutCustomer,
     ],

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { User } from 'lucide-react';
 
 interface ProfileAvatarProps {
@@ -20,20 +21,27 @@ export function ProfileAvatar({
   showOnline = false,
 }: ProfileAvatarProps) {
   const initial = name?.trim().charAt(0).toUpperCase();
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const hasLoadedAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <span className={`relative inline-flex shrink-0 ${SIZE_CLASSES[size]}`}>
       <span
         className={`inline-flex h-full w-full items-center justify-center overflow-hidden rounded-full ${
-          avatarUrl
+          hasLoadedAvatar
             ? 'border border-[var(--line)] bg-[var(--surface-soft)]'
             : name
               ? 'bg-[#2C3A47] font-semibold text-white'
               : 'border border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-strong)]'
         }`}
       >
-        {avatarUrl ? (
-          <img src={avatarUrl} alt={name ?? 'User avatar'} className="h-full w-full object-cover" />
+        {hasLoadedAvatar ? (
+          <img
+            src={avatarUrl}
+            alt={name ? `${name}'s profile photo` : 'User avatar'}
+            className="h-full w-full object-cover"
+            onError={() => setFailedAvatarUrl(avatarUrl ?? null)}
+          />
         ) : initial ? (
           <span>{initial}</span>
         ) : (
