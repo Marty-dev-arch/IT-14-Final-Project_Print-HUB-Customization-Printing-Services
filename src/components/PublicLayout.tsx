@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, Check, CheckCheck, ChevronDown, ClipboardList, Heart, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Settings, Trash2, User, X } from 'lucide-react';
-import { DuotoneHeartIcon } from './DuotoneIcons';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../data/services';
@@ -323,37 +322,6 @@ export function PublicLayout() {
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!isAuthenticated) {
-                  setProfileMenuOpen(false);
-                  openSignInPrompt();
-                  return;
-                }
-                setFavoritesOpen((prev) => !prev);
-                setProfileMenuOpen(false);
-              }}
-              aria-expanded={favoritesOpen}
-              aria-label={`Favorite services (${favoriteServices.length})`}
-              title="Favorite Services"
-              className={`relative inline-flex h-11 w-11 items-center justify-center rounded-[10px] border transition-colors cursor-pointer ${favoritesOpen
-                ? 'border-transparent bg-[#38BDF8] text-black'
-                : 'border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-strong)] hover:border-transparent hover:bg-[#38BDF8]'
-                }`}
-            >
-              <DuotoneHeartIcon
-                filled={favoriteServices.length > 0}
-                className={`h-5 w-5 ${favoriteServices.length > 0 ? 'text-black' : ''}`}
-                aria-hidden="true"
-              />
-              {favoriteServices.length > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-white bg-[#38BDF8] px-1 text-[11px] font-bold leading-none text-black tabular-nums">
-                  {favoriteServices.length}
-                </span>
-              )}
-            </button>
 
             {/* Click Profile Avatar Trigger & Menu Card */}
             <div className="relative">
