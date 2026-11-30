@@ -1826,7 +1826,8 @@
   }
 
   .mug-product-card__details {
-    height: 50%;
+    height: 46%;
+    padding: 10px 12px 9px;
   }
 
   .sintra-product-card__details {
