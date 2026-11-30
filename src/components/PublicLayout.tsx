@@ -531,13 +531,13 @@ export function PublicLayout() {
               <div className="hidden items-center gap-2 sm:flex">
                 <Link
                   to="/login"
-                  className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-4 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-white"
+                  className="btn-printula-soft min-h-11 px-4 py-2.5 text-sm"
                 >
                   {t('Log In')}
                 </Link>
                 <Link
                   to="/login?mode=signup"
-                  className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-[#0D0C22] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33]"
+                  className="btn-printula min-h-11 !px-4 !py-2.5 !text-sm !leading-none"
                 >
                   {t('Sign Up')}
                 </Link>
@@ -703,14 +703,14 @@ export function PublicLayout() {
                   <Link
                     to="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-4 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-white"
+                    className="btn-printula-soft min-h-11 w-full px-4 py-2.5 text-sm"
                   >
                     {t('Log In')}
                   </Link>
                   <Link
                     to="/login?mode=signup"
                     onClick={() => setMobileOpen(false)}
-                    className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-[#0D0C22] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33]"
+                    className="btn-printula min-h-11 w-full !px-4 !py-2.5 !text-sm !leading-none"
                   >
                     {t('Sign Up')}
                   </Link>
