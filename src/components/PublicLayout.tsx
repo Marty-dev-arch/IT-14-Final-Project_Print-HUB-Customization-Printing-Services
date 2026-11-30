@@ -255,6 +255,8 @@ export function PublicLayout() {
 
           {/* Right: Customer notifications + profile menu */}
           <div className="flex items-center gap-2.5 shrink-0">
+            {isSignedIn ? (
+              <>
             <div className="relative max-[360px]:hidden">
               <button
                 type="button"
@@ -524,6 +526,24 @@ export function PublicLayout() {
               )}
             </div>
 
+              </>
+            ) : (
+              <div className="hidden items-center gap-2 sm:flex">
+                <Link
+                  to="/login"
+                  className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-4 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-white"
+                >
+                  {t('Log In')}
+                </Link>
+                <Link
+                  to="/login?mode=signup"
+                  className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-[#0D0C22] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33]"
+                >
+                  {t('Sign Up')}
+                </Link>
+              </div>
+            )}
+
 
             <button
               type="button"
@@ -678,7 +698,24 @@ export function PublicLayout() {
                     {activeName ?? t('Account')}
                   </Link>
                 </>
-              ) : null}
+              ) : (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileOpen(false)}
+                    className="inline-flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-4 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-white"
+                  >
+                    {t('Log In')}
+                  </Link>
+                  <Link
+                    to="/login?mode=signup"
+                    onClick={() => setMobileOpen(false)}
+                    className="inline-flex min-h-11 items-center justify-center rounded-[10px] bg-[#0D0C22] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33]"
+                  >
+                    {t('Sign Up')}
+                  </Link>
+                </div>
+              )}
             </nav>
         </div>
       </header>
