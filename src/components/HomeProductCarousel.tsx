@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Layers, Sparkles } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAppStore } from '../context/AppStoreContext';
 import type { ChatDraftPayload } from '../types/domain';
 import './home-product-carousel.css';
 
@@ -41,10 +42,16 @@ export function HomeProductCarousel() {
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
   const navigate = useNavigate();
+  const { customerSession } = useAppStore();
 
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
-    navigate('/request', { state: { serviceId, draft } });
-  }, [navigate]);
+    const requestState = { serviceId, draft };
+    if (!customerSession) {
+      navigate('/login', { state: { returnTo: '/request', returnState: requestState } });
+      return;
+    }
+    navigate('/request', { state: requestState });
+  }, [customerSession, navigate]);
 
   const handleMugRequest = useCallback((draft: ChatDraftPayload) => {
     openRequestForm('mug-customization', draft);

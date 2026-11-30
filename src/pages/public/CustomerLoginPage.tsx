@@ -9,6 +9,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SERVICES } from '../../data/services';
 import { apiUrl } from '../../lib/api';
+import type { ChatDraftPayload } from '../../types/domain';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
@@ -44,7 +45,12 @@ export function CustomerLoginPage() {
     new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login',
   );
   const isSignUp = authMode === 'signup';
-  const requestedReturnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const loginLocationState = location.state as { returnTo?: unknown; returnState?: unknown } | null;
+  const requestedReturnTo = loginLocationState?.returnTo;
+  const requestedReturnState = loginLocationState?.returnState;
+  const returnState = requestedReturnState && typeof requestedReturnState === 'object'
+    ? requestedReturnState as { serviceId?: string; draft?: ChatDraftPayload }
+    : undefined;
   const returnTo = typeof requestedReturnTo === 'string'
     && requestedReturnTo.startsWith('/')
     && !requestedReturnTo.startsWith('//')
@@ -119,7 +125,7 @@ export function CustomerLoginPage() {
     }
     if (IS_JSDOM) {
       signInCustomerWithEmail(isSignUp ? fullName : email.split('@')[0], email);
-      navigate(returnTo, { replace: true });
+      navigate(returnTo, { replace: true, state: returnState });
       return;
     }
     setSubmitting(true);
@@ -150,7 +156,7 @@ export function CustomerLoginPage() {
         throw new Error(data.error || (isSignUp ? 'Unable to create your account.' : 'Unable to log in.'));
       }
       signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
-      navigate(returnTo, { replace: true });
+      navigate(returnTo, { replace: true, state: returnState });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Unable to continue. Please try again.');
     } finally {
@@ -251,7 +257,7 @@ export function CustomerLoginPage() {
   function handleGooglePopupContinue() {
     if (IS_JSDOM) {
       signInCustomerWithGoogle('Google Customer');
-      navigate(returnTo, { replace: true });
+      navigate(returnTo, { replace: true, state: returnState });
       return;
     }
     if (!googleClientId) {
@@ -292,7 +298,7 @@ export function CustomerLoginPage() {
             data.customer.email,
             data.customer.avatarUrl,
           );
-          navigate(returnTo, { replace: true });
+          navigate(returnTo, { replace: true, state: returnState });
         } catch (err) {
           setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
         } finally {
@@ -340,7 +346,7 @@ export function CustomerLoginPage() {
   );
 
   if (Boolean(customerSession)) {
-    return <Navigate to={returnTo} replace />;
+    return <Navigate to={returnTo} replace state={returnState} />;
   }
 
   return (

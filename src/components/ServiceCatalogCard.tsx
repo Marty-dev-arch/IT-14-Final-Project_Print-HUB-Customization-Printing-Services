@@ -24,7 +24,7 @@ function getPriceParts(price: string) {
 export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const { favoriteServiceIds, toggleFavoriteService } = useAppStore();
+  const { favoriteServiceIds, toggleFavoriteService, customerSession } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
   const price = getPriceParts(service.pricePhp);
   const images = SERVICE_GALLERY_IMAGES[service.id]
@@ -41,17 +41,21 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
     return () => window.clearInterval(interval);
   }, [images.length, isHovered]);
 
-  const openOrder = () =>
-    navigate('/request', {
-      state: {
-        serviceId: service.id,
-        draft: {
-          text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
-          quantity: 1,
-          serviceNames: [service.serviceName],
-        },
+  const openOrder = () => {
+    const requestState = {
+      serviceId: service.id,
+      draft: {
+        text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
+        quantity: 1,
+        serviceNames: [service.serviceName],
       },
-    });
+    };
+    if (!customerSession) {
+      navigate('/login', { state: { returnTo: '/request', returnState: requestState } });
+      return;
+    }
+    navigate('/request', { state: requestState });
+  };
 
   return (
     <article

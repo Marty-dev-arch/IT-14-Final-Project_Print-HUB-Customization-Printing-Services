@@ -73,16 +73,19 @@ export function HomePage() {
   const openServiceRequest = (serviceId: string) => {
     const service = services.find((item) => item.id === serviceId);
     if (!service) return;
-    navigate('/request', {
-      state: {
-        serviceId: service.id,
-        draft: {
-          text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
-          quantity: 1,
-          serviceNames: [service.serviceName],
-        },
+    const requestState = {
+      serviceId: service.id,
+      draft: {
+        text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
+        quantity: 1,
+        serviceNames: [service.serviceName],
       },
-    });
+    };
+    if (!customerSession) {
+      navigate('/login', { state: { returnTo: '/request', returnState: requestState } });
+      return;
+    }
+    navigate('/request', { state: requestState });
   };
 
   return (

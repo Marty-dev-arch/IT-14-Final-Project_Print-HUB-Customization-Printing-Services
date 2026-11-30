@@ -15,7 +15,7 @@ export function ServiceRequestPage() {
   const { t } = useLanguage();
   const location = useLocation();
   const { serviceSlug } = useParams<{ serviceSlug?: string }>();
-  const { services } = useAppStore();
+  const { services, customerSession } = useAppStore();
   const [requestSubmitted, setRequestSubmitted] = useState(false);
   const [shareNotice, setShareNotice] = useState('');
   const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
@@ -43,6 +43,15 @@ export function ServiceRequestPage() {
   }, [location.key, service?.id]);
 
   if (!service || !draft) return <Navigate to="/services" replace />;
+  if (!customerSession) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ returnTo: location.pathname, returnState: location.state }}
+      />
+    );
+  }
 
   const productTitle = service.serviceName;
   const isMugOrder = service.id === 'mug-customization';
