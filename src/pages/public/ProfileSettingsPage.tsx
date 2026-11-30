@@ -577,7 +577,7 @@ export function ProfileSettingsPage() {
                     </div>
                   ) : customerSession?.provider === 'email' ? (
                     <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">
-                      {t('This account uses email-only sign-in and has no password to change.')}
+                      {t('Sign out, then use Forgot password on the sign-in page to reset your password.')}
                     </p>
                   ) : (
                     <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { startVisiblePolling } from '../lib/visiblePolling';
+import { apiUrl } from '../lib/api';
 import {
   ArrowLeft,
   Ban,
@@ -356,7 +357,7 @@ export function InquiryChatWidget() {
     let active = true;
     const pollHealth = async () => {
       try {
-        const res = await fetch('/api/health', { credentials: 'include' });
+        const res = await fetch(apiUrl('/api/health'), { credentials: 'include' });
         if (!res.ok) return;
         const data = (await res.json()) as { adminOnline?: boolean };
         if (active && typeof data.adminOnline === 'boolean') {

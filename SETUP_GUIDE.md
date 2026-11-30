@@ -19,6 +19,13 @@ This repository contains **three isolated deployable applications** wired to one
    - `supabase/migrations/0005_workflow_reservation_and_logs.sql`
    - `supabase/migrations/0006_service_catalog_overrides.sql`
    - `supabase/migrations/0007_customer_email_otps.sql`
+   - `supabase/migrations/0008_service_order_form_answers.sql`
+   - `supabase/migrations/0009_approved_service_catalog.sql`
+   - `supabase/migrations/0010_physical_services.sql`
+   - `supabase/migrations/0011_customer_sessions_and_cancelled_requests.sql`
+   - `supabase/migrations/0012_customer_addresses.sql`
+   - `supabase/migrations/0013_service_role_privileges.sql`
+   - `supabase/migrations/0014_customer_password_accounts.sql`
 3. From **Project Settings → API**, copy:
    - `Project URL` (`SUPABASE_URL` / `VITE_SUPABASE_URL`)
    - `anon public` key (`VITE_SUPABASE_ANON_KEY`)
@@ -52,8 +59,8 @@ Copy `backend/.env.example` to `backend/.env`:
 ```env
 NODE_ENV=production
 PORT=3001
-ALLOWED_ADMIN_ORIGINS=https://admin.rjhubprinting.com
-ALLOWED_PUBLIC_ORIGINS=https://rjhubprinting.com
+ADMIN_ORIGIN=https://admin.rjhubprinting.com
+PUBLIC_ORIGIN=https://rjhubprinting.com
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>
 GOOGLE_CLIENT_ID=<google-oauth-client-id>
@@ -77,7 +84,7 @@ Generate random 32-byte (64-hex) secrets with Node:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Email Log In and Sign Up use Brevo SMTP. In Brevo, authenticate your sending domain, create/verify a transactional sender, then open **Settings → SMTP & API → SMTP** and copy the SMTP login and generate an SMTP key. Use the SMTP key (not the API key or your Brevo account password) for `SMTP_PASS`. Brevo's relay is `smtp-relay.brevo.com` on port `587`; `SMTP_SECURE=false` enables STARTTLS. Set `EMAIL_FROM` to the verified sender address. The free plan currently allows 300 email sends per day. The Google OAuth client secret does not send email. Keep all mail credentials and `CUSTOMER_EMAIL_OTP_SECRET` in the backend environment only.
+Customer Sign Up verifies email ownership with a one-time code, and Forgot Password sends a reset code; ordinary email/password Log In does not send email. These code flows use Brevo SMTP. In Brevo, authenticate your sending domain, create/verify a transactional sender, then open **Settings → SMTP & API → SMTP** and copy the SMTP login and generate an SMTP key. Use the SMTP key (not the API key or your Brevo account password) for `SMTP_PASS`. Brevo's relay is `smtp-relay.brevo.com` on port `587`; `SMTP_SECURE=false` enables STARTTLS. Set `EMAIL_FROM` to the verified sender address. The Google OAuth client secret does not send email. Keep all mail credentials and `CUSTOMER_EMAIL_OTP_SECRET` in the backend environment only.
 
 ### B. Public Customer Site (root `.env`)
 

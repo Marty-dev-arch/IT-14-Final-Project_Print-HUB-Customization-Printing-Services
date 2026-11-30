@@ -8,6 +8,7 @@ import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SERVICES } from '../../data/services';
+import { apiUrl } from '../../lib/api';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
@@ -54,12 +55,23 @@ export function CustomerLoginPage() {
 
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
-  const [authStep, setAuthStep] = useState<'email' | 'code'>('email');
-  const [identifierInput, setIdentifierInput] = useState('');
-  const [fullNameInput, setFullNameInput] = useState('');
-  const [pendingEmail, setPendingEmail] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
+  const [authStep, setAuthStep] = useState<'form' | 'signup-code' | 'forgot-email' | 'reset-code'>('form');
+  const [emailInput, setEmailInput] = useState('');
+  const [firstNameInput, setFirstNameInput] = useState('');
+  const [middleNameInput, setMiddleNameInput] = useState('');
+  const [lastNameInput, setLastNameInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [pendingSignupEmail, setPendingSignupEmail] = useState('');
+  const [signupCode, setSignupCode] = useState('');
+  const [pendingResetEmail, setPendingResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Load Google Identity Services for the custom button shown below the form.
@@ -77,71 +89,228 @@ export function CustomerLoginPage() {
     document.head.appendChild(script);
   }, [googleClientId, customerSession]);
 
-  async function startEmailVerification(email: string) {
-    const cleanEmail = email.trim().toLowerCase();
+  async function handleCredentialSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = emailInput.trim().toLowerCase();
+    const fullName = [firstNameInput.trim(), middleNameInput.trim(), lastNameInput.trim()].filter(Boolean).join(' ');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAuthError('Enter a valid email address.');
+      return;
+    }
+    if (passwordInput.length < 8 || passwordInput.length > 128) {
+      setAuthError('Password must be between 8 and 128 characters.');
+      return;
+    }
+    if (isSignUp) {
+      if (!firstNameInput.trim() || !lastNameInput.trim()) {
+        setAuthError('Enter your first and last name.');
+        return;
+      }
+      if (!/^09\d{9}$/.test(phoneInput.replace(/\D/g, ''))) {
+        setAuthError('Enter an 11-digit Philippine mobile number starting with 09.');
+        return;
+      }
+      if (passwordInput !== confirmPasswordInput) {
+        setAuthError('Passwords do not match.');
+        return;
+      }
+      if (!termsAccepted) {
+        setAuthError('Accept the Terms of Service and Privacy Policy to create an account.');
+        return;
+      }
+    }
     if (IS_JSDOM) {
-      signInCustomerWithEmail(isSignUp ? fullNameInput.trim() : '', cleanEmail);
+      signInCustomerWithEmail(isSignUp ? fullName : email.split('@')[0], email);
       navigate(returnTo, { replace: true });
       return;
     }
     setSubmitting(true);
     setAuthError(null);
+    setAuthNotice(null);
     try {
-      const apiRes = await fetch('/api/auth/email/send-code', {
+      const apiRes = await fetch(apiUrl(isSignUp ? '/api/auth/email/signup' : '/api/auth/email/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          email: cleanEmail,
-          fullName: isSignUp ? fullNameInput.trim() : undefined,
-          mode: isSignUp ? 'signup' : 'login',
-        }),
+        body: JSON.stringify(isSignUp
+          ? {
+              email,
+              firstName: firstNameInput.trim(),
+              middleName: middleNameInput.trim() || undefined,
+              lastName: lastNameInput.trim(),
+              phoneNumber: phoneInput.replace(/\D/g, ''),
+              password: passwordInput,
+              termsAccepted,
+            }
+          : { email, password: passwordInput }),
       });
-      const data = (await apiRes.json()) as { error?: string };
+      const data = (await apiRes.json()) as {
+        customer?: { fullName: string; email: string; avatarUrl?: string };
+        message?: string;
+        error?: string;
+      };
       if (!apiRes.ok) {
-        throw new Error(data.error || 'Unable to send a verification code.');
+        throw new Error(data.error || (isSignUp ? 'Unable to create your account.' : 'Unable to log in.'));
       }
-      setPendingEmail(cleanEmail);
-      setVerificationCode('');
-      setAuthStep('code');
+      if (isSignUp) {
+        setPendingSignupEmail(email);
+        setSignupCode('');
+        setAuthNotice(data.message || 'A verification code has been sent to your email.');
+        setAuthStep('signup-code');
+        return;
+      }
+      if (!data.customer) throw new Error(data.error || 'Unable to log in.');
+      signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+      navigate(returnTo, { replace: true });
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to send a verification code.');
+      setAuthError(err instanceof Error ? err.message : 'Unable to continue. Please try again.');
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleEmailCodeSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSignupCodeSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\d{4}$/.test(verificationCode)) {
+    if (!/^\d{4}$/.test(signupCode)) {
       setAuthError('Enter the four-digit code sent to your email.');
       return;
     }
     setSubmitting(true);
     setAuthError(null);
     try {
-      const apiRes = await fetch('/api/auth/email/verify-code', {
+      const apiRes = await fetch(apiUrl('/api/auth/email/verify-code'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          email: pendingEmail,
-          code: verificationCode,
-          fullName: isSignUp ? fullNameInput.trim() : undefined,
-          mode: isSignUp ? 'signup' : 'login',
-        }),
+        body: JSON.stringify({ email: pendingSignupEmail, code: signupCode }),
       });
       const data = (await apiRes.json()) as {
         customer?: { fullName: string; email: string; avatarUrl?: string };
         error?: string;
       };
-      if (!apiRes.ok || !data.customer) {
-        throw new Error(data.error || 'Email verification failed.');
-      }
+      if (!apiRes.ok || !data.customer) throw new Error(data.error || 'Email verification failed.');
       signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
       navigate(returnTo, { replace: true });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Email verification failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendSignupVerificationCode() {
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const apiRes = await fetch(apiUrl('/api/auth/email/signup'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: pendingSignupEmail,
+          firstName: firstNameInput.trim(),
+          middleName: middleNameInput.trim() || undefined,
+          lastName: lastNameInput.trim(),
+          phoneNumber: phoneInput.replace(/\D/g, ''),
+          password: passwordInput,
+          termsAccepted,
+        }),
+      });
+      const data = (await apiRes.json()) as { message?: string; error?: string };
+      if (!apiRes.ok) throw new Error(data.error || 'Unable to resend the verification code.');
+      setSignupCode('');
+      setAuthNotice(data.message || 'A verification code has been sent to your email.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to resend the verification code.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleForgotPasswordSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = emailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAuthError('Enter a valid email address.');
+      return;
+    }
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const apiRes = await fetch(apiUrl('/api/auth/password/forgot'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = (await apiRes.json()) as { error?: string; message?: string };
+      if (!apiRes.ok) {
+        throw new Error(data.error || 'Unable to send reset instructions.');
+      }
+      setPendingResetEmail(email);
+      setResetCode('');
+      setAuthNotice(data.message || 'If an account exists for that email, password reset instructions have been sent.');
+      setAuthStep('reset-code');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send reset instructions.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendPasswordResetCode() {
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const apiRes = await fetch(apiUrl('/api/auth/password/forgot'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: pendingResetEmail }),
+      });
+      const data = (await apiRes.json()) as { error?: string; message?: string };
+      if (!apiRes.ok) throw new Error(data.error || 'Unable to send another reset code.');
+      setResetCode('');
+      setAuthNotice(data.message || 'If an account exists for that email, password reset instructions have been sent.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send another reset code.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResetPasswordSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^\d{4}$/.test(resetCode)) {
+      setAuthError('Enter the four-digit code sent to your email.');
+      return;
+    }
+    if (resetPassword.length < 8 || resetPassword.length > 128) {
+      setAuthError('Password must be between 8 and 128 characters.');
+      return;
+    }
+    if (resetPassword !== confirmResetPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const apiRes = await fetch(apiUrl('/api/auth/password/reset'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: pendingResetEmail, code: resetCode, password: resetPassword }),
+      });
+      const data = (await apiRes.json()) as { message?: string; error?: string };
+      if (!apiRes.ok) throw new Error(data.error || 'Unable to reset password.');
+      setEmailInput(pendingResetEmail);
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+      setResetPassword('');
+      setConfirmResetPassword('');
+      setAuthMode('login');
+      setAuthStep('form');
+      setAuthNotice(data.message || 'Password updated. You can now log in with your new password.');
+      navigate('/login', { replace: true, state: location.state });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to reset password.');
     } finally {
       setSubmitting(false);
     }
@@ -173,7 +342,7 @@ export function CustomerLoginPage() {
         setSubmitting(true);
         setAuthError(null);
         try {
-          const apiRes = await fetch('/api/auth/google', {
+          const apiRes = await fetch(apiUrl('/api/auth/google'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
@@ -202,29 +371,19 @@ export function CustomerLoginPage() {
     client.requestCode();
   }
 
-  function handleIdentifierSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const raw = identifierInput.trim().toLowerCase();
-    if (isSignUp) {
-      const fullName = fullNameInput.trim();
-      if (!fullName) {
-        setAuthError('Enter your full name.');
-        return;
-      }
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
-      setAuthError('Enter a valid email address.');
-      return;
-    }
-    void startEmailVerification(raw);
-  }
-
   const handleAuthModeChange = (mode: CustomerAuthMode) => {
     setAuthMode(mode);
     setAuthError(null);
-    setIdentifierInput('');
-    setFullNameInput('');
-    setAuthStep('email');
+    setAuthNotice(null);
+    setEmailInput('');
+    setFirstNameInput('');
+    setMiddleNameInput('');
+    setLastNameInput('');
+    setPhoneInput('');
+    setPasswordInput('');
+    setConfirmPasswordInput('');
+    setTermsAccepted(false);
+    setAuthStep('form');
     navigate(mode === 'signup' ? '/login?mode=signup' : '/login', {
       replace: true,
       state: location.state,
@@ -276,9 +435,13 @@ export function CustomerLoginPage() {
           </div>
 
           <h1 className="heading-style-h3 text-center">
-            {authStep === 'code'
+            {authStep === 'signup-code'
               ? t('Check your email')
-              : t(customerSession ? 'Your account' : isSignUp ? 'Create your account' : 'Welcome back')}
+              : authStep === 'forgot-email'
+              ? t('Forgot password?')
+              : authStep === 'reset-code'
+                ? t('Reset your password')
+                : t(customerSession ? 'Your account' : isSignUp ? 'Create your account' : 'Welcome back')}
           </h1>
 
           {authError && (
@@ -287,6 +450,12 @@ export function CustomerLoginPage() {
               className="mt-4 rounded-[10px] border border-[#C8004B] bg-[#FFF5F8] px-4 py-2.5 text-sm font-medium text-[#A3003D]"
             >
               {authError}
+            </div>
+          )}
+
+          {authNotice && (
+            <div role="status" className="mt-4 rounded-[10px] border border-[#B9E5C8] bg-[#F0FBF4] px-4 py-2.5 text-sm font-medium text-[#176B38]">
+              {authNotice}
             </div>
           )}
 
@@ -327,164 +496,270 @@ export function CustomerLoginPage() {
             </div>
           ) : (
             <div className="mt-6">
-              {authStep === 'email' ? (
+              {authStep === 'form' ? (
                 <>
-                <div role="tablist" aria-label={t('Account access')} className="mb-5 grid grid-cols-2 rounded-full bg-[#F1F3F5] p-1">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={!isSignUp}
-                    onClick={() => handleAuthModeChange('login')}
-                    className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${!isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
-                  >
-                    {t('Log In')}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isSignUp}
-                    onClick={() => handleAuthModeChange('signup')}
-                    className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
-                  >
-                    {t('Sign Up')}
-                  </button>
-                </div>
-              <form onSubmit={handleIdentifierSubmit} className="space-y-4">
-                {isSignUp && (
-                  <div>
-                    <label htmlFor="customer-full-name" className="sr-only">
-                      {t('Full name')}
-                    </label>
-                    <input
-                      id="customer-full-name"
-                      type="text"
-                      autoComplete="name"
-                      maxLength={100}
-                      required
-                      value={fullNameInput}
-                      onChange={(event) => {
-                        setFullNameInput(event.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder={t('Full name')}
-                      className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
-                    />
+                  <div role="tablist" aria-label={t('Account access')} className="mb-5 grid grid-cols-2 rounded-full bg-[#F1F3F5] p-1">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!isSignUp}
+                      onClick={() => handleAuthModeChange('login')}
+                      className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${!isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
+                    >
+                      {t('Log In')}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isSignUp}
+                      onClick={() => handleAuthModeChange('signup')}
+                      className={`rounded-full px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] ${isSignUp ? 'bg-white text-[#0D0C22] shadow-sm' : 'text-[#6E6D7A] hover:text-[#0D0C22]'}`}
+                    >
+                      {t('Sign Up')}
+                    </button>
                   </div>
-                )}
 
-                <div>
-                  <label htmlFor="customer-display-name" className="sr-only">
-                    {t('Email address')}
-                  </label>
-                  <input
-                    id="customer-display-name"
-                    type="email"
-                    autoComplete="email"
-                    maxLength={120}
-                    required
-                    inputMode="email"
-                    value={identifierInput}
-                    onChange={(event) => {
-                      setIdentifierInput(event.target.value);
-                      if (authError) setAuthError(null);
-                    }}
-                    placeholder={t('Email address')}
-                    className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
-                  />
-                </div>
+                  <form onSubmit={handleCredentialSubmit} className="space-y-3.5">
+                    {isSignUp && (
+                      <>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor="customer-first-name" className="sr-only">{t('First name')}</label>
+                            <input
+                              id="customer-first-name"
+                              type="text"
+                              autoComplete="given-name"
+                              maxLength={60}
+                              required
+                              value={firstNameInput}
+                              onChange={(event) => { setFirstNameInput(event.target.value); setAuthError(null); }}
+                              placeholder={t('First name')}
+                              className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="customer-middle-name" className="sr-only">{t('Middle name (optional)')}</label>
+                            <input
+                              id="customer-middle-name"
+                              type="text"
+                              autoComplete="additional-name"
+                              maxLength={60}
+                              value={middleNameInput}
+                              onChange={(event) => { setMiddleNameInput(event.target.value); setAuthError(null); }}
+                              placeholder={t('Middle name (optional)')}
+                              className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor="customer-last-name" className="sr-only">{t('Last name')}</label>
+                          <input
+                            id="customer-last-name"
+                            type="text"
+                            autoComplete="family-name"
+                            maxLength={60}
+                            required
+                            value={lastNameInput}
+                            onChange={(event) => { setLastNameInput(event.target.value); setAuthError(null); }}
+                            placeholder={t('Last name')}
+                            className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="customer-phone" className="sr-only">{t('Phone number')}</label>
+                          <input
+                            id="customer-phone"
+                            type="tel"
+                            autoComplete="tel"
+                            inputMode="tel"
+                            maxLength={20}
+                            required
+                            value={phoneInput}
+                            onChange={(event) => { setPhoneInput(event.target.value); setAuthError(null); }}
+                            placeholder={t('Phone number')}
+                            className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] cursor-pointer disabled:opacity-60"
-                >
-                  {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {t(isSignUp ? 'Create account' : 'Log In')}
-                </button>
-              </form>
+                    <div>
+                      <label htmlFor="customer-email" className="sr-only">{t('Gmail address')}</label>
+                      <input
+                        id="customer-email"
+                        type="email"
+                        autoComplete="email"
+                        maxLength={120}
+                        required
+                        inputMode="email"
+                        value={emailInput}
+                        onChange={(event) => { setEmailInput(event.target.value); setAuthError(null); }}
+                        placeholder={t('Gmail address')}
+                        className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="customer-password" className="sr-only">{t('Password')}</label>
+                      <input
+                        id="customer-password"
+                        type="password"
+                        autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                        minLength={8}
+                        maxLength={128}
+                        required
+                        value={passwordInput}
+                        onChange={(event) => { setPasswordInput(event.target.value); setAuthError(null); }}
+                        placeholder={t('Password')}
+                        className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                      />
+                    </div>
+                    {isSignUp ? (
+                      <>
+                        <div>
+                          <label htmlFor="customer-confirm-password" className="sr-only">{t('Confirm password')}</label>
+                          <input
+                            id="customer-confirm-password"
+                            type="password"
+                            autoComplete="new-password"
+                            minLength={8}
+                            maxLength={128}
+                            required
+                            value={confirmPasswordInput}
+                            onChange={(event) => { setConfirmPasswordInput(event.target.value); setAuthError(null); }}
+                            placeholder={t('Confirm password')}
+                            className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                          />
+                        </div>
+                        <div className="flex items-start gap-2.5 text-xs leading-5 text-[var(--ink-muted)]">
+                          <input
+                            id="customer-terms-accepted"
+                            type="checkbox"
+                            required
+                            checked={termsAccepted}
+                            onChange={(event) => { setTermsAccepted(event.target.checked); setAuthError(null); }}
+                            className="mt-1 h-4 w-4 shrink-0 accent-[#0D0C22]"
+                          />
+                          <p>
+                            <label htmlFor="customer-terms-accepted">{t('I agree to the')}{' '}</label>
+                            <button type="button" onClick={() => setLegalModal('terms')} className="font-medium text-black underline underline-offset-2">{t('Terms of Service')}</button>
+                            {' '}{t('and')}{' '}
+                            <button type="button" onClick={() => setLegalModal('privacy')} className="font-medium text-black underline underline-offset-2">{t('Privacy Policy')}</button>.
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="-mt-1 flex justify-end">
+                        <button type="button" onClick={() => { setAuthStep('forgot-email'); setAuthError(null); setAuthNotice(null); }} className="text-xs font-medium text-[#1683a2] underline underline-offset-2 hover:text-[#0D0C22]">
+                          {t('Forgot password?')}
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] cursor-pointer disabled:opacity-60"
+                    >
+                      {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {t(isSignUp ? 'Create account' : 'Log In')}
+                    </button>
+                  </form>
 
-              <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
-                <span className="h-px flex-1 bg-[#EAEAEA]" />
-                <span>{t('or')}</span>
-                <span className="h-px flex-1 bg-[#EAEAEA]" />
-              </div>
-
-              {googleAuthOption}
-
-              <p className="mt-5 text-center text-xs leading-5 text-[var(--ink-muted)]">
-                {t('By continuing, you agree to our')}{' '}
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('terms')}
-                  className="font-medium text-black underline underline-offset-2 cursor-pointer"
-                >
-                  {t('Terms')}
-                </button>{' '}
-                and{' '}
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('privacy')}
-                  className="font-medium text-black underline underline-offset-2 cursor-pointer"
-                >
-                  {t('Privacy Policy')}
-                </button>
-                .
-              </p>
+                  {!isSignUp && (
+                    <>
+                      <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
+                        <span className="h-px flex-1 bg-[#EAEAEA]" />
+                        <span>{t('or')}</span>
+                        <span className="h-px flex-1 bg-[#EAEAEA]" />
+                      </div>
+                      {googleAuthOption}
+                    </>
+                  )}
                 </>
-              ) : (
+              ) : authStep === 'signup-code' ? (
                 <div>
-                  <p className="mt-3 text-center text-sm leading-6 text-[var(--ink-muted)]">
-                    {t('We sent a four-digit verification code to')} <span className="font-semibold text-[var(--ink-strong)]">{pendingEmail}</span>. {t('The code expires in 10 minutes.')}
+                  <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">
+                    {t('We sent a verification code to')} <span className="font-semibold text-[var(--ink-strong)]">{pendingSignupEmail}</span>. {t('The code expires in 10 minutes.')}
                   </p>
-                  <form onSubmit={handleEmailCodeSubmit} className="mt-6 space-y-4">
-                    <label htmlFor="customer-email-code" className="sr-only">
-                      {t('Four-digit verification code')}
-                    </label>
+                  <form onSubmit={handleSignupCodeSubmit} className="mt-5 space-y-4">
+                    <label htmlFor="customer-signup-code" className="sr-only">{t('Four-digit verification code')}</label>
                     <input
-                      id="customer-email-code"
+                      id="customer-signup-code"
                       type="text"
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       pattern="[0-9]{4}"
                       maxLength={4}
                       required
-                      value={verificationCode}
-                      onChange={(event) => {
-                        setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 4));
-                        if (authError) setAuthError(null);
-                      }}
+                      value={signupCode}
+                      onChange={(event) => { setSignupCode(event.target.value.replace(/\D/g, '').slice(0, 4)); setAuthError(null); }}
                       placeholder="0000"
                       className="h-14 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-center text-xl font-semibold tracking-[0.6em] text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                     />
-                    <button
-                      type="submit"
-                      disabled={submitting || verificationCode.length !== 4}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] cursor-pointer disabled:opacity-60"
-                    >
+                    <button type="submit" disabled={submitting || signupCode.length !== 4} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                      {t('Verify email')}
+                      {t('Verify email and create account')}
                     </button>
                   </form>
                   <div className="mt-4 flex items-center justify-between gap-3 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIdentifierInput(pendingEmail);
-                        setAuthStep('email');
-                        setAuthError(null);
-                      }}
-                      className="font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black"
-                    >
-                      {t('Change email')}
+                    <button type="button" onClick={() => { setAuthStep('form'); setAuthError(null); }} className="font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black">{t('Back to sign up')}</button>
+                    <button type="button" disabled={submitting} onClick={() => void resendSignupVerificationCode()} className="font-semibold text-[#1683a2] hover:underline disabled:opacity-60">{t('Resend code')}</button>
+                  </div>
+                </div>
+              ) : authStep === 'forgot-email' ? (
+                <div>
+                  <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">{t('Enter the email address linked to your account. We’ll send a password reset code if the account exists.')}</p>
+                  <form onSubmit={handleForgotPasswordSubmit} className="mt-5 space-y-4">
+                    <label htmlFor="forgot-email" className="sr-only">{t('Gmail address')}</label>
+                    <input
+                      id="forgot-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      maxLength={120}
+                      value={emailInput}
+                      onChange={(event) => { setEmailInput(event.target.value); setAuthError(null); }}
+                      placeholder={t('Gmail address')}
+                      className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                    />
+                    <button type="submit" disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
+                      {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {t('Send reset code')}
                     </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void startEmailVerification(pendingEmail)}
-                      className="font-semibold text-[#1683a2] hover:underline disabled:opacity-60"
-                    >
-                      {t('Resend code')}
+                  </form>
+                  <button type="button" onClick={() => { setAuthStep('form'); setAuthError(null); }} className="mt-4 w-full text-center text-sm font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black">{t('Back to log in')}</button>
+                </div>
+              ) : (
+                <div>
+                  <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">
+                    {t('Enter the four-digit reset code sent to')} <span className="font-semibold text-[var(--ink-strong)]">{pendingResetEmail}</span>.
+                  </p>
+                  <form onSubmit={handleResetPasswordSubmit} className="mt-5 space-y-3.5">
+                    <label htmlFor="customer-reset-code" className="sr-only">{t('Four-digit reset code')}</label>
+                    <input
+                      id="customer-reset-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{4}"
+                      maxLength={4}
+                      required
+                      value={resetCode}
+                      onChange={(event) => { setResetCode(event.target.value.replace(/\D/g, '').slice(0, 4)); setAuthError(null); }}
+                      placeholder="0000"
+                      className="h-14 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-center text-xl font-semibold tracking-[0.6em] text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                    />
+                    <label htmlFor="customer-new-password" className="sr-only">{t('New password')}</label>
+                    <input id="customer-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); setAuthError(null); }} placeholder={t('New password')} className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                    <label htmlFor="customer-confirm-reset-password" className="sr-only">{t('Confirm new password')}</label>
+                    <input id="customer-confirm-reset-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmResetPassword} onChange={(event) => { setConfirmResetPassword(event.target.value); setAuthError(null); }} placeholder={t('Confirm new password')} className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                    <button type="submit" disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
+                      {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {t('Reset password')}
                     </button>
+                  </form>
+                  <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+                    <button type="button" onClick={() => { setEmailInput(pendingResetEmail); setAuthStep('forgot-email'); setAuthError(null); }} className="font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black">{t('Change email')}</button>
+                    <button type="button" disabled={submitting} onClick={() => void resendPasswordResetCode()} className="font-semibold text-[#1683a2] hover:underline disabled:opacity-60">{t('Send another code')}</button>
                   </div>
                 </div>
               )}

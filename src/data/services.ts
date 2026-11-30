@@ -1,4 +1,5 @@
 import type { ServiceItem } from '../types/domain';
+import { apiUrl } from '../lib/api';
 
 const DEFAULT_SERVICES: readonly ServiceItem[] = [
   {
@@ -356,8 +357,7 @@ export let SERVICE_BY_ID: Readonly<Record<string, ServiceItem>> = Object.fromEnt
 
 export async function loadServiceOverrides(): Promise<void> {
   try {
-    const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
-    const response = await fetch(`${baseUrl}/api/service-overrides`, { credentials: 'include' });
+    const response = await fetch(apiUrl('/api/service-overrides'), { credentials: 'include' });
     if (!response.ok) return;
     const payload = (await response.json()) as { overrides?: Array<Partial<ServiceItem> & { id: string }> };
     const overrides = new Map((payload.overrides ?? []).map((service) => [service.id, service]));

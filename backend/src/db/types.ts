@@ -60,9 +60,13 @@ export interface AdminSessionRecord {
 export interface CustomerAccountRecord {
   id: string;
   customerId: string | null;
-  googleSub: string;
+  googleSub: string | null;
   email: string;
   fullName: string;
+  middleName?: string;
+  phoneNumber?: string;
+  passwordHash?: string;
+  termsAcceptedAt?: string;
   avatarUrl?: string;
   lastLoginAt: string;
   createdAt: string;
@@ -106,6 +110,8 @@ export interface CustomerEmailOtpRecord {
   email: string;
   codeHash: string;
   expiresAt: string;
+  purpose?: 'signup' | 'password_reset';
+  payload?: Record<string, string>;
 }
 
 export interface ServiceRecord {
@@ -243,11 +249,22 @@ export interface BackendStore {
     avatarUrl?: string;
   }): Promise<CustomerAccountRecord>;
   findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null>;
+  findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null>;
+  createPasswordCustomer(input: {
+    email: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
+    phoneNumber: string;
+    passwordHash: string;
+  }): Promise<CustomerAccountRecord>;
+  updateCustomerPassword(email: string, passwordHash: string): Promise<boolean>;
   listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]>;
   createCustomerAddress(customerAccountId: string, input: CustomerAddressInput): Promise<CustomerAddressRecord>;
   deleteCustomerAddress(customerAccountId: string, addressId: string): Promise<boolean>;
   importCustomerAddresses(customerAccountId: string, addresses: CustomerAddressInput[]): Promise<CustomerAddressImportResult>;
   createCustomerSession(session: Omit<CustomerSessionRecord, 'id' | 'createdAt'>): Promise<CustomerSessionRecord>;
+  revokeCustomerSessionsForAccount(customerAccountId: string): Promise<void>;
   findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null>;
   updateCustomerSession(id: string, patch: Partial<CustomerSessionRecord>): Promise<CustomerSessionRecord | null>;
   revokeCustomerSession(id: string): Promise<void>;

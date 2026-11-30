@@ -5,7 +5,8 @@ import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
 import { enforceRateLimit } from '../security/rateLimit.js';
-import { sendCustomerEmailCode } from '../services/email.js';
+import { hashCustomerPassword, verifyCustomerPassword } from '../security/password.js';
+import { sendCustomerEmailCode, sendCustomerPasswordResetCode } from '../services/email.js';
 import {
   cleanText,
   isValidEmail,
@@ -96,6 +97,14 @@ async function isAnyAdminOnline(store: BackendStore): Promise<boolean> {
 export function createPublicRouter(store: BackendStore): Router {
   const router = Router();
   const isProd = process.env.NODE_ENV === 'production';
+  const cookieDomain = process.env.COOKIE_DOMAIN?.trim() || undefined;
+  const customerCookieOptions = {
+    httpOnly: true,
+    sameSite: isProd ? 'none' as const : 'lax' as const,
+    secure: isProd,
+    path: '/',
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
+  };
   const emailOtpLifetimeMs = 10 * 60 * 1000;
 
   function hashCustomerEmailCode(email: string, code: string): string {
@@ -118,10 +127,7 @@ export function createPublicRouter(store: BackendStore): Router {
       revokedAt: null,
     });
     res.cookie(CUSTOMER_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProd,
-      path: '/',
+      ...customerCookieOptions,
       maxAge: 24 * 60 * 60 * 1000,
     });
   }
@@ -132,13 +138,13 @@ export function createPublicRouter(store: BackendStore): Router {
     const customerSession = await store.findCustomerSessionByTokenHash(sha256Hex(token));
     if (!customerSession || customerSession.revokedAt || Date.now() >= new Date(customerSession.expiresAt).getTime()) {
       if (customerSession && !customerSession.revokedAt) await store.revokeCustomerSession(customerSession.id);
-      res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
+      res.clearCookie(CUSTOMER_COOKIE_NAME, customerCookieOptions);
       return null;
     }
     const account = await store.findCustomerAccountById(customerSession.customerAccountId);
     if (!account) {
       await store.revokeCustomerSession(customerSession.id);
-      res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
+      res.clearCookie(CUSTOMER_COOKIE_NAME, customerCookieOptions);
       return null;
     }
     if (Date.now() - new Date(customerSession.lastActiveAt).getTime() > 60_000) {
@@ -259,28 +265,52 @@ export function createPublicRouter(store: BackendStore): Router {
     res.status(201).json({ review });
   });
 
-  router.post('/auth/email/send-code', async (req, res) => {
+  router.post('/auth/email/signup', async (req, res) => {
     const ip = getClientIp(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = cleanText(body.email).toLowerCase();
-    const mode = body.mode === 'signup' ? 'signup' : body.mode === 'login' ? 'login' : '';
-    const fullName = cleanText(body.fullName);
+    const firstName = cleanText(body.firstName);
+    const middleName = cleanText(body.middleName);
+    const lastName = cleanText(body.lastName);
+    const phoneNumber = cleanText(body.phoneNumber).replace(/\D/g, '');
+    const password = typeof body.password === 'string' ? body.password : '';
+    const termsAccepted = body.termsAccepted === true;
+    const requestedFullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
 
     if (!isValidEmail(email)) {
       res.status(400).json({ error: 'Enter a valid email address.' });
       return;
     }
-    if (!mode || (mode === 'signup' && (fullName.length < 2 || fullName.length > 100))) {
-      res.status(400).json({ error: mode ? 'Enter your full name.' : 'Choose Log In or Sign Up.' });
+    if (
+      firstName.length < 1 || firstName.length > 60 || !isSafeText(firstName) ||
+      lastName.length < 1 || lastName.length > 60 || !isSafeText(lastName) ||
+      middleName.length > 60 || !isSafeText(middleName) ||
+      requestedFullName.length > 100 ||
+      !isValidPhPhone(phoneNumber)
+    ) {
+      res.status(400).json({ error: 'Enter valid first and last names and a Philippine mobile number starting with 09.' });
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+      return;
+    }
+    if (!termsAccepted) {
+      res.status(400).json({ error: 'Accept the Terms of Service and Privacy Policy to create an account.' });
       return;
     }
 
-    const ipLimit = await enforceRateLimit(store, 'pub_customer_otp_send_ip', [ip], 10, 900);
-    const emailLimit = await enforceRateLimit(store, 'pub_customer_otp_send_email', [email], 3, 900);
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_signup_ip', [ip], 5, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_signup_email', [email], 3, 900);
     if (!ipLimit.allowed || !emailLimit.allowed) {
       const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
       res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({ error: 'Too many code requests. Please wait before trying again.' });
+      res.status(429).json({ error: 'Too many sign-up attempts. Please wait before trying again.' });
+      return;
+    }
+
+    if (await store.findCustomerAccountByEmail(email)) {
+      res.status(409).json({ error: 'An account with this email already exists. Log in or use Forgot password.' });
       return;
     }
 
@@ -297,8 +327,21 @@ export function createPublicRouter(store: BackendStore): Router {
     const code = String(randomInt(0, 10_000)).padStart(4, '0');
     const codeHash = hashCustomerEmailCode(email, code);
     const expiresAt = new Date(Date.now() + emailOtpLifetimeMs).toISOString();
-    await store.saveCustomerEmailOtp({ email, codeHash, expiresAt });
-
+    const passwordHash = await hashCustomerPassword(password);
+    await store.saveCustomerEmailOtp({
+      email,
+      codeHash,
+      expiresAt,
+      purpose: 'signup',
+      payload: {
+        firstName,
+        middleName,
+        lastName,
+        phoneNumber,
+        passwordHash,
+        termsAcceptedAt: new Date().toISOString(),
+      },
+    });
     try {
       await sendCustomerEmailCode(email, code);
     } catch {
@@ -306,8 +349,7 @@ export function createPublicRouter(store: BackendStore): Router {
       res.status(502).json({ error: 'We could not send the verification email. Please try again shortly.' });
       return;
     }
-
-    res.json({ message: 'Verification code sent.', expiresInSeconds: emailOtpLifetimeMs / 1000 });
+    res.json({ message: 'A verification code has been sent to your email.', expiresInSeconds: emailOtpLifetimeMs / 1000 });
   });
 
   router.post('/auth/email/verify-code', async (req, res) => {
@@ -315,39 +357,24 @@ export function createPublicRouter(store: BackendStore): Router {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = cleanText(body.email).toLowerCase();
     const code = cleanText(body.code);
-    const mode = body.mode === 'signup' ? 'signup' : body.mode === 'login' ? 'login' : '';
-    const fullName = cleanText(body.fullName);
-
-    if (!isValidEmail(email) || !/^\d{4}$/.test(code) || !mode) {
+    if (!isValidEmail(email) || !/^\d{4}$/.test(code)) {
       res.status(400).json({ error: 'Enter the four-digit code sent to your email.' });
       return;
     }
-    if (mode === 'signup' && (fullName.length < 2 || fullName.length > 100)) {
-      res.status(400).json({ error: 'Enter your full name before verifying your email.' });
-      return;
-    }
-    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
-    if (!otpSecret || otpSecret.length < 32) {
-      res.status(503).json({ error: 'Email verification is not configured yet. Please contact the shop.' });
-      return;
-    }
-
-    const ipLimit = await enforceRateLimit(store, 'pub_customer_otp_verify_ip', [ip], 15, 900);
-    const emailLimit = await enforceRateLimit(store, 'pub_customer_otp_verify_email', [email], 5, 900);
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_signup_verify_ip', [ip], 15, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_signup_verify_email', [email], 5, 900);
     if (!ipLimit.allowed || !emailLimit.allowed) {
       const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
       res.setHeader('Retry-After', String(retryAfterSec));
       res.status(429).json({ error: 'Too many code attempts. Request a new code later.' });
       return;
     }
-
     const challenge = await store.getCustomerEmailOtp(email);
-    if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
-      if (challenge) await store.consumeCustomerEmailOtp(email, challenge.codeHash);
-      res.status(400).json({ error: 'This code has expired. Request a new one.' });
+    if (!challenge || challenge.purpose !== 'signup' || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      if (challenge?.purpose === 'signup') await store.consumeCustomerEmailOtp(email, challenge.codeHash);
+      res.status(400).json({ error: 'This verification code has expired. Request a new one.' });
       return;
     }
-
     const codeHash = hashCustomerEmailCode(email, code);
     if (!timingSafeEqualStr(codeHash, challenge.codeHash)) {
       res.status(400).json({ error: 'That code is incorrect. Check the email and try again.' });
@@ -357,19 +384,92 @@ export function createPublicRouter(store: BackendStore): Router {
       res.status(400).json({ error: 'This code was already used. Request a new one.' });
       return;
     }
+    const payload = challenge.payload;
+    const firstName = payload?.firstName?.trim() ?? '';
+    const middleName = payload?.middleName?.trim() ?? '';
+    const lastName = payload?.lastName?.trim() ?? '';
+    const phoneNumber = payload?.phoneNumber?.replace(/\D/g, '') ?? '';
+    const passwordHash = payload?.passwordHash ?? '';
+    const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
+    if (
+      !firstName || !lastName || fullName.length > 100 || !isSafeText(fullName) ||
+      !isValidPhPhone(phoneNumber) || !/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/.test(passwordHash)
+    ) {
+      res.status(400).json({ error: 'This sign-up request is invalid. Please start again.' });
+      return;
+    }
 
-    const account = await store.upsertGoogleCustomer({
-      googleSub: `email-${sha256Hex(email)}`,
-      email,
-      fullName: mode === 'signup' ? fullName : '',
-    });
+    let account: CustomerAccountRecord;
+    try {
+      account = await store.createPasswordCustomer({
+        email,
+        firstName,
+        middleName: middleName || undefined,
+        lastName,
+        phoneNumber,
+        passwordHash,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('already exists')) {
+        res.status(409).json({ error: 'An account with this email already exists. Log in instead.' });
+        return;
+      }
+      throw error;
+    }
+
     await store.appendActivityLog({
       actorType: 'customer',
       actorId: account.id,
       actorIdentity: account.email,
       category: 'customer_auth',
-      action: 'CUSTOMER_EMAIL_OTP_SIGNIN',
-      description: `Customer ${account.fullName} verified their email and signed in.`,
+      action: 'CUSTOMER_PASSWORD_SIGNUP',
+      description: `Customer ${account.fullName} created an account after verifying their email.`,
+      targetType: 'customer_account',
+      targetId: account.id,
+      metadata: { ip, termsAccepted: Boolean(payload?.termsAcceptedAt) },
+    });
+    await issueCustomerSession(account, res);
+    res.status(201).json({
+      customer: { id: account.id, fullName: account.fullName, email: account.email },
+    });
+  });
+
+  router.post('/auth/email/login', async (req, res) => {
+    const ip = getClientIp(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = cleanText(body.email).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!isValidEmail(email) || password.length < 1 || password.length > 128) {
+      res.status(400).json({ error: 'Enter your email and password.' });
+      return;
+    }
+
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_password_login_ip', [ip], 20, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_password_login_email', [email], 10, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many sign-in attempts. Please wait before trying again.' });
+      return;
+    }
+
+    const account = await store.findCustomerAccountByEmail(email);
+    const passwordMatches = account?.passwordHash
+      ? await verifyCustomerPassword(password, account.passwordHash)
+      : false;
+    if (!account || !passwordMatches) {
+      res.status(401).json({ error: 'Email or password is incorrect. Google-only accounts can use Continue with Google.' });
+      return;
+    }
+
+    await store.appendActivityLog({
+      actorType: 'customer',
+      actorId: account.id,
+      actorIdentity: account.email,
+      category: 'customer_auth',
+      action: 'CUSTOMER_PASSWORD_LOGIN',
+      description: `Customer ${account.fullName} signed in with email and password.`,
       targetType: 'customer_account',
       targetId: account.id,
       metadata: { ip },
@@ -384,6 +484,111 @@ export function createPublicRouter(store: BackendStore): Router {
         avatarUrl: account.avatarUrl,
       },
     });
+  });
+
+  router.post('/auth/password/forgot', async (req, res) => {
+    const ip = getClientIp(req);
+    const email = cleanText((req.body as Record<string, unknown> | undefined)?.email).toLowerCase();
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_password_reset_send_ip', [ip], 10, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_password_reset_send_email', [email], 3, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many reset requests. Please wait before trying again.' });
+      return;
+    }
+    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
+    const emailDeliveryConfigured = Boolean(
+      otpSecret && otpSecret.length >= 32 && process.env.EMAIL_FROM?.trim() &&
+      process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim(),
+    );
+    if (!emailDeliveryConfigured) {
+      res.status(503).json({ error: 'Password reset email is not configured yet. Please contact the shop.' });
+      return;
+    }
+
+    const account = await store.findCustomerAccountByEmail(email);
+    if (account) {
+      const code = String(randomInt(0, 10_000)).padStart(4, '0');
+      const codeHash = hashCustomerEmailCode(email, code);
+      const expiresAt = new Date(Date.now() + emailOtpLifetimeMs).toISOString();
+      await store.saveCustomerEmailOtp({ email, codeHash, expiresAt, purpose: 'password_reset' });
+      try {
+        await sendCustomerPasswordResetCode(email, code);
+      } catch {
+        await store.consumeCustomerEmailOtp(email, codeHash);
+        res.status(502).json({ error: 'We could not send the reset email. Please try again shortly.' });
+        return;
+      }
+    }
+    res.json({ message: 'If an account exists for that email, password reset instructions have been sent.' });
+  });
+
+  router.post('/auth/password/reset', async (req, res) => {
+    const ip = getClientIp(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = cleanText(body.email).toLowerCase();
+    const code = cleanText(body.code);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!isValidEmail(email) || !/^\d{4}$/.test(code) || password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Enter a valid reset code and a password between 8 and 128 characters.' });
+      return;
+    }
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_password_reset_verify_ip', [ip], 15, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_password_reset_verify_email', [email], 5, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many code attempts. Request a new reset code later.' });
+      return;
+    }
+    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
+    if (!otpSecret || otpSecret.length < 32) {
+      res.status(503).json({ error: 'Password reset is not configured yet. Please contact the shop.' });
+      return;
+    }
+    const challenge = await store.getCustomerEmailOtp(email);
+    if (!challenge || challenge.purpose !== 'password_reset' || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      if (challenge?.purpose === 'password_reset') await store.consumeCustomerEmailOtp(email, challenge.codeHash);
+      res.status(400).json({ error: 'This code has expired. Request a new one.' });
+      return;
+    }
+    const codeHash = hashCustomerEmailCode(email, code);
+    if (!timingSafeEqualStr(codeHash, challenge.codeHash)) {
+      res.status(400).json({ error: 'That code is incorrect. Check the email and try again.' });
+      return;
+    }
+    if (!(await store.consumeCustomerEmailOtp(email, codeHash))) {
+      res.status(400).json({ error: 'This code was already used. Request a new one.' });
+      return;
+    }
+    const account = await store.findCustomerAccountByEmail(email);
+    if (!account) {
+      res.status(400).json({ error: 'This reset request is no longer valid. Request a new code.' });
+      return;
+    }
+    const updated = await store.updateCustomerPassword(email, await hashCustomerPassword(password));
+    if (!updated) {
+      res.status(400).json({ error: 'This reset request is no longer valid. Request a new code.' });
+      return;
+    }
+    await store.revokeCustomerSessionsForAccount(account.id);
+    await store.appendActivityLog({
+      actorType: 'customer',
+      actorId: account.id,
+      actorIdentity: account.email,
+      category: 'customer_auth',
+      action: 'CUSTOMER_PASSWORD_RESET',
+      description: `Customer ${account.fullName} reset their password.`,
+      targetType: 'customer_account',
+      targetId: account.id,
+      metadata: { ip },
+    });
+    res.json({ message: 'Password updated. You can now log in with your new password.' });
   });
 
   router.post('/auth/google', async (req, res) => {
@@ -657,7 +862,7 @@ export function createPublicRouter(store: BackendStore): Router {
       const current = await store.findCustomerSessionByTokenHash(sha256Hex(token));
       if (current && !current.revokedAt) await store.revokeCustomerSession(current.id);
     }
-    res.clearCookie(CUSTOMER_COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/' });
+    res.clearCookie(CUSTOMER_COOKIE_NAME, customerCookieOptions);
     res.json({ ok: true });
   });
 

@@ -5,6 +5,7 @@ import {
   localRepository,
 } from '../services/localRepository';
 import { startVisiblePolling } from '../lib/visiblePolling';
+import { apiUrl } from '../lib/api';
 import type { InquiryStatusCounts, StoreSnapshot } from '../services/repository';
 import type {
   AdminCreateDraft,
@@ -151,7 +152,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const legacyAddresses = localCustomerPrefsService.getLegacyCustomerAddresses(cleanEmail);
     if (legacyAddresses.length > 0) {
       try {
-        const migration = await fetch('/api/auth/customer/addresses/import', {
+        const migration = await fetch(apiUrl('/api/auth/customer/addresses/import'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -166,7 +167,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     }
     try {
-      const response = await fetch('/api/auth/customer/addresses', { credentials: 'include' });
+      const response = await fetch(apiUrl('/api/auth/customer/addresses'), { credentials: 'include' });
       if (!response.ok) return;
       const data = (await response.json()) as { addresses?: CustomerAddress[] };
       if (!Array.isArray(data.addresses)) return;
@@ -180,7 +181,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
-    fetch('/api/health', { credentials: 'include' })
+    fetch(apiUrl('/api/health'), { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { totalInquiries?: number } | null) => {
         if (d && typeof d.totalInquiries === 'number') {
@@ -198,7 +199,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
     let active = true;
-    void fetch('/api/auth/customer/me', { credentials: 'include' })
+    void fetch(apiUrl('/api/auth/customer/me'), { credentials: 'include' })
       .then(async (res) => {
         if (!active) return;
         if (!res.ok) {
@@ -230,7 +231,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     let active = true;
     const syncRequests = async () => {
       try {
-        const res = await fetch('/api/inquiries/mine', { credentials: 'include' });
+        const res = await fetch(apiUrl('/api/inquiries/mine'), { credentials: 'include' });
         if (!res.ok) return;
         const data = (await res.json()) as { inquiries?: Parameters<typeof localRepository.upsertRemoteInquiry>[0][] };
         if (!active || !Array.isArray(data.inquiries)) return;
@@ -379,7 +380,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         refreshSnapshot();
         return local;
       }
-      const res = await fetch('/api/inquiries', {
+      const res = await fetch(apiUrl('/api/inquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -468,7 +469,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         refreshSnapshot();
         return result;
       }
-      const res = await fetch(`/api/inquiries/by-ref/${encodeURIComponent(local.referenceCode)}/messages`, {
+      const res = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(local.referenceCode)}/messages`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -515,7 +516,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       try {
-        const res = await fetch(`/api/inquiries/by-ref/${encodeURIComponent(referenceCode)}`, {
+        const res = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(referenceCode)}`), {
           credentials: 'include',
         });
         if (res.status === 404) {
@@ -675,7 +676,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         typeof fetch === 'function' &&
         (typeof navigator === 'undefined' || !navigator.userAgent?.includes('jsdom'))
       ) {
-        void fetch('/api/auth/profile', {
+        void fetch(apiUrl('/api/auth/profile'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -696,7 +697,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const signOutCustomer = useCallback(() => {
     if (!IS_JSDOM_ENV && typeof fetch === 'function') {
-      void fetch('/api/auth/customer/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+      void fetch(apiUrl('/api/auth/customer/logout'), { method: 'POST', credentials: 'include' }).catch(() => undefined);
     }
     localCustomerPrefsService.signOutCustomer();
     setCustomerSession(null);
@@ -710,7 +711,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const saveCustomerAddress = useCallback(async (address: CustomerAddress): Promise<CustomerAddress> => {
     if (!customerSession) throw new Error('Sign in to save an address.');
     if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address saving is unavailable right now.');
-    const response = await fetch('/api/auth/customer/addresses', {
+    const response = await fetch(apiUrl('/api/auth/customer/addresses'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -734,7 +735,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const removeCustomerAddress = useCallback(async (addressId: string): Promise<void> => {
     if (!customerSession) throw new Error('Sign in to manage saved addresses.');
     if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address management is unavailable right now.');
-    const response = await fetch(`/api/auth/customer/addresses/${encodeURIComponent(addressId)}`, {
+    const response = await fetch(apiUrl(`/api/auth/customer/addresses/${encodeURIComponent(addressId)}`), {
       method: 'DELETE',
       credentials: 'include',
     });

@@ -555,6 +555,54 @@ export class LocalFileStore implements BackendStore {
     return this.data.customerAccounts.find((account) => account.id === id) ?? null;
   }
 
+  async findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null> {
+    const normalized = stripLegacyDotEmail(email.trim().toLowerCase());
+    return this.data.customerAccounts.find((account) => account.email.toLowerCase() === normalized) ?? null;
+  }
+
+  async createPasswordCustomer(input: {
+    email: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
+    phoneNumber: string;
+    passwordHash: string;
+  }): Promise<CustomerAccountRecord> {
+    const email = stripLegacyDotEmail(input.email.trim().toLowerCase());
+    if (this.data.customerAccounts.some((account) => account.email.toLowerCase() === email)) {
+      throw new Error('An account with this email already exists. Log in instead.');
+    }
+    const middleName = input.middleName?.trim() || undefined;
+    const fullName = [input.firstName.trim(), middleName, input.lastName.trim()].filter(Boolean).join(' ');
+    const now = new Date().toISOString();
+    const customer = this.data.customers.find((item) => normalizeContact(item.contactInfo) === email);
+    const account: CustomerAccountRecord = {
+      id: crypto.randomUUID(),
+      customerId: customer?.id ?? null,
+      googleSub: null,
+      email,
+      fullName,
+      middleName,
+      phoneNumber: input.phoneNumber,
+      passwordHash: input.passwordHash,
+      termsAcceptedAt: now,
+      lastLoginAt: now,
+      createdAt: now,
+    };
+    this.data.customerAccounts.push(account);
+    this.persist();
+    return account;
+  }
+
+  async updateCustomerPassword(email: string, passwordHash: string): Promise<boolean> {
+    const account = await this.findCustomerAccountByEmail(email);
+    if (!account) return false;
+    account.passwordHash = passwordHash;
+    account.lastLoginAt = new Date().toISOString();
+    this.persist();
+    return true;
+  }
+
   async listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]> {
     return this.data.customerAddresses
       .filter((address) => address.customerAccountId === customerAccountId)
@@ -616,6 +664,16 @@ export class LocalFileStore implements BackendStore {
     this.data.customerSessions.push(record);
     this.persist();
     return record;
+  }
+
+  async revokeCustomerSessionsForAccount(customerAccountId: string): Promise<void> {
+    const now = new Date().toISOString();
+    this.data.customerSessions = this.data.customerSessions.map((session) =>
+      session.customerAccountId === customerAccountId && !session.revokedAt
+        ? { ...session, revokedAt: now }
+        : session,
+    );
+    this.persist();
   }
 
   async findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null> {
@@ -2053,13 +2111,90 @@ export class SupabaseStore implements BackendStore {
     return {
       id: String(data.id),
       customerId: (data.customer_id as string | null) ?? null,
-      googleSub: String(data.google_sub),
+      googleSub: (data.google_sub as string | null) ?? null,
       email: String(data.email),
       fullName: String(data.full_name),
+      middleName: (data.middle_name as string | undefined) ?? undefined,
+      phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      passwordHash: (data.password_hash as string | undefined) ?? undefined,
+      termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
       lastLoginAt: String(data.last_login_at ?? data.created_at),
       createdAt: String(data.created_at),
     };
+  }
+
+  async findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null> {
+    const normalized = stripLegacyDotEmail(email.trim().toLowerCase());
+    const { data, error } = await this.db.from('customer_accounts').select('*').eq('email', normalized).maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: String(data.id),
+      customerId: (data.customer_id as string | null) ?? null,
+      googleSub: (data.google_sub as string | null) ?? null,
+      email: String(data.email),
+      fullName: String(data.full_name),
+      middleName: (data.middle_name as string | undefined) ?? undefined,
+      phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      passwordHash: (data.password_hash as string | undefined) ?? undefined,
+      termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
+      avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
+      lastLoginAt: String(data.last_login_at ?? data.created_at),
+      createdAt: String(data.created_at),
+    };
+  }
+
+  async createPasswordCustomer(input: {
+    email: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
+    phoneNumber: string;
+    passwordHash: string;
+  }): Promise<CustomerAccountRecord> {
+    const email = stripLegacyDotEmail(input.email.trim().toLowerCase());
+    const middleName = input.middleName?.trim() || null;
+    const fullName = [input.firstName.trim(), middleName, input.lastName.trim()].filter(Boolean).join(' ');
+    const { data: customer } = await this.db.from('customers').select('id').eq('contact_info', email).maybeSingle();
+    const now = new Date().toISOString();
+    const { data, error } = await this.db.from('customer_accounts').insert({
+      customer_id: customer?.id ?? null,
+      google_sub: null,
+      email,
+      full_name: fullName,
+      middle_name: middleName,
+      phone_number: input.phoneNumber,
+      password_hash: input.passwordHash,
+      terms_accepted_at: now,
+      last_login_at: now,
+    }).select('*').single();
+    if (error || !data) {
+      if (error?.code === '23505') throw new Error('An account with this email already exists. Log in instead.');
+      throw new Error(error?.message || 'Unable to create customer account.');
+    }
+    return {
+      id: String(data.id),
+      customerId: (data.customer_id as string | null) ?? null,
+      googleSub: (data.google_sub as string | null) ?? null,
+      email: String(data.email),
+      fullName: String(data.full_name),
+      middleName: (data.middle_name as string | undefined) ?? undefined,
+      phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      passwordHash: (data.password_hash as string | undefined) ?? undefined,
+      termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
+      avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
+      lastLoginAt: String(data.last_login_at ?? data.created_at),
+      createdAt: String(data.created_at),
+    };
+  }
+
+  async updateCustomerPassword(email: string, passwordHash: string): Promise<boolean> {
+    const { data, error } = await this.db.from('customer_accounts')
+      .update({ password_hash: passwordHash, last_login_at: new Date().toISOString() })
+      .eq('email', stripLegacyDotEmail(email.trim().toLowerCase()))
+      .select('id');
+    if (error) throw new Error('Unable to update customer password.');
+    return Boolean(data?.length);
   }
 
   async listCustomerAddresses(customerAccountId: string): Promise<CustomerAddressRecord[]> {
@@ -2132,6 +2267,14 @@ export class SupabaseStore implements BackendStore {
       .single();
     if (error || !data) throw new Error(error?.message || 'Unable to create customer session.');
     return mapCustomerSessionRow(data);
+  }
+
+  async revokeCustomerSessionsForAccount(customerAccountId: string): Promise<void> {
+    const { error } = await this.db.from('customer_sessions')
+      .update({ revoked_at: new Date().toISOString() })
+      .eq('customer_account_id', customerAccountId)
+      .is('revoked_at', null);
+    if (error) throw new Error('Unable to revoke customer sessions.');
   }
 
   async findCustomerSessionByTokenHash(tokenHash: string): Promise<CustomerSessionRecord | null> {
@@ -2246,6 +2389,8 @@ export class SupabaseStore implements BackendStore {
           email: input.email.toLowerCase(),
           code_hash: input.codeHash,
           expires_at: input.expiresAt,
+          purpose: input.purpose ?? 'password_reset',
+          payload: input.payload ?? null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'email' },
@@ -2256,7 +2401,7 @@ export class SupabaseStore implements BackendStore {
   async getCustomerEmailOtp(email: string): Promise<CustomerEmailOtpRecord | null> {
     const { data, error } = await this.db
       .from('customer_email_otps')
-      .select('email, code_hash, expires_at')
+      .select('email, code_hash, expires_at, purpose, payload')
       .eq('email', email.trim().toLowerCase())
       .maybeSingle();
     if (error) throw new Error('Unable to read the email verification code.');
@@ -2265,6 +2410,10 @@ export class SupabaseStore implements BackendStore {
       email: String(data.email),
       codeHash: String(data.code_hash),
       expiresAt: String(data.expires_at),
+      purpose: data.purpose === 'signup' ? 'signup' : 'password_reset',
+      payload: data.payload && typeof data.payload === 'object' && !Array.isArray(data.payload)
+        ? data.payload as Record<string, string>
+        : undefined,
     };
   }
 

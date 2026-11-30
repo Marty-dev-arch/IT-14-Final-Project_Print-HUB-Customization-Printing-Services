@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Quote, Star } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import type { CustomerReview } from '../types/domain';
 import { ScrollReveal } from './ScrollReveal';
+import { apiUrl } from '../lib/api';
 
 const REVIEWS_STORAGE_KEY = 'rjhub_reviews_v1';
 
@@ -47,7 +48,7 @@ export function ReviewSlider() {
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom')) return;
-    fetch('/api/reviews')
+    fetch(apiUrl('/api/reviews'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { reviews?: CustomerReview[] } | null) => {
         if (data?.reviews) {
@@ -106,7 +107,7 @@ export function ReviewSlider() {
     if (!(typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom'))) {
       setSubmitting(true);
       try {
-        const res = await fetch('/api/reviews', {
+        const res = await fetch(apiUrl('/api/reviews'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
