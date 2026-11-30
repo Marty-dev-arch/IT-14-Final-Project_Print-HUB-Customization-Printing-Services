@@ -931,7 +931,7 @@ export function InteractivePhotoKeychain({
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       const previousMugFrameHeight = window.matchMedia('(max-width: 520px)').matches
-        ? 350
+        ? 240
         : height * 0.68;
       camera.zoom = Math.min(1, previousMugFrameHeight / height);
       camera.position.set(0.04, 0.57, 3.75);

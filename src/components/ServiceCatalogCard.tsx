@@ -32,6 +32,9 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const loopedImages = images.length > 1 ? [...images, ...images] : images;
   const [isHovered, setIsHovered] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const description = t(service.description);
+  const canExpandDescription = description.length > 52;
 
   useEffect(() => {
     if (!isHovered || images.length < 2) return;
@@ -125,7 +128,19 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         <div className="service-catalog-card__copy">
           <p className="service-catalog-card__category">{t(service.categoryLabel)}</p>
           <h2 className="service-catalog-card__name">{t(service.serviceName)}</h2>
-          <p className="service-catalog-card__description">{t(service.description)}</p>
+          <p className={`service-catalog-card__description${descriptionExpanded ? ' is-expanded' : ''}`}>
+            {description}
+          </p>
+          {canExpandDescription && (
+            <button
+              type="button"
+              className="service-catalog-card__read-more"
+              onClick={() => setDescriptionExpanded((expanded) => !expanded)}
+              aria-expanded={descriptionExpanded}
+            >
+              {t(descriptionExpanded ? 'Read less' : 'Read more')}
+            </button>
+          )}
         </div>
 
         <footer className="service-catalog-card__footer">
