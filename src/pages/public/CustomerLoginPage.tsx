@@ -10,6 +10,7 @@ import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SERVICES } from '../../data/services';
 import { apiUrl } from '../../lib/api';
 import type { ChatDraftPayload } from '../../types/domain';
+import './customer-login.css';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
@@ -459,8 +460,8 @@ export function CustomerLoginPage() {
                     {isSignUp && (
                       <>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div>
-                            <label htmlFor="customer-first-name" className="sr-only">{t('First name')}</label>
+                          <div className="auth-floating-field">
+                            <label htmlFor="customer-first-name" className="auth-floating-label">{t('First name')}</label>
                             <input
                               id="customer-first-name"
                               type="text"
@@ -469,12 +470,12 @@ export function CustomerLoginPage() {
                               required
                               value={firstNameInput}
                               onChange={(event) => { setFirstNameInput(event.target.value); setAuthError(null); }}
-                              placeholder={t('First name')}
+                              placeholder=" "
                               className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                             />
                           </div>
-                          <div>
-                            <label htmlFor="customer-middle-name" className="sr-only">{t('Middle name (optional)')}</label>
+                          <div className="auth-floating-field">
+                            <label htmlFor="customer-middle-name" className="auth-floating-label">{t('Middle name (optional)')}</label>
                             <input
                               id="customer-middle-name"
                               type="text"
@@ -482,13 +483,13 @@ export function CustomerLoginPage() {
                               maxLength={60}
                               value={middleNameInput}
                               onChange={(event) => { setMiddleNameInput(event.target.value); setAuthError(null); }}
-                              placeholder={t('Middle name (optional)')}
+                              placeholder=" "
                               className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                             />
                           </div>
                         </div>
-                        <div>
-                          <label htmlFor="customer-last-name" className="sr-only">{t('Last name')}</label>
+                        <div className="auth-floating-field">
+                          <label htmlFor="customer-last-name" className="auth-floating-label">{t('Last name')}</label>
                           <input
                             id="customer-last-name"
                             type="text"
@@ -497,12 +498,12 @@ export function CustomerLoginPage() {
                             required
                             value={lastNameInput}
                             onChange={(event) => { setLastNameInput(event.target.value); setAuthError(null); }}
-                            placeholder={t('Last name')}
+                            placeholder=" "
                             className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                           />
                         </div>
-                        <div>
-                          <label htmlFor="customer-phone" className="sr-only">{t('Phone number')}</label>
+                        <div className="auth-floating-field">
+                          <label htmlFor="customer-phone" className="auth-floating-label">{t('Phone number')}</label>
                           <input
                             id="customer-phone"
                             type="tel"
@@ -512,15 +513,15 @@ export function CustomerLoginPage() {
                             required
                             value={phoneInput}
                             onChange={(event) => { setPhoneInput(event.target.value); setAuthError(null); }}
-                            placeholder={t('Phone number')}
+                            placeholder=" "
                             className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                           />
                         </div>
                       </>
                     )}
 
-                    <div>
-                      <label htmlFor="customer-email" className="sr-only">{t('Gmail address')}</label>
+                    <div className="auth-floating-field">
+                      <label htmlFor="customer-email" className="auth-floating-label">{t('Gmail address')}</label>
                       <input
                         id="customer-email"
                         type="email"
@@ -530,12 +531,12 @@ export function CustomerLoginPage() {
                         inputMode="email"
                         value={emailInput}
                         onChange={(event) => { setEmailInput(event.target.value); setAuthError(null); }}
-                        placeholder={t('Gmail address')}
+                        placeholder=" "
                         className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                       />
                     </div>
-                    <div>
-                      <label htmlFor="customer-password" className="sr-only">{t('Password')}</label>
+                    <div className="auth-floating-field">
+                      <label htmlFor="customer-password" className="auth-floating-label">{t('Password')}</label>
                       <input
                         id="customer-password"
                         type="password"
@@ -545,14 +546,14 @@ export function CustomerLoginPage() {
                         required
                         value={passwordInput}
                         onChange={(event) => { setPasswordInput(event.target.value); setAuthError(null); }}
-                        placeholder={t('Password')}
+                        placeholder=" "
                         className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                       />
                     </div>
                     {isSignUp ? (
                       <>
-                        <div>
-                          <label htmlFor="customer-confirm-password" className="sr-only">{t('Confirm password')}</label>
+                        <div className="auth-floating-field">
+                          <label htmlFor="customer-confirm-password" className="auth-floating-label">{t('Confirm password')}</label>
                           <input
                             id="customer-confirm-password"
                             type="password"
@@ -562,7 +563,7 @@ export function CustomerLoginPage() {
                             required
                             value={confirmPasswordInput}
                             onChange={(event) => { setConfirmPasswordInput(event.target.value); setAuthError(null); }}
-                            placeholder={t('Confirm password')}
+                            placeholder=" "
                             className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                           />
                         </div>
@@ -615,18 +616,20 @@ export function CustomerLoginPage() {
                 <div>
                   <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">{t('Enter the email address linked to your account. We’ll send a password reset code if the account exists.')}</p>
                   <form onSubmit={handleForgotPasswordSubmit} className="mt-5 space-y-4">
-                    <label htmlFor="forgot-email" className="sr-only">{t('Gmail address')}</label>
-                    <input
-                      id="forgot-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      maxLength={120}
-                      value={emailInput}
-                      onChange={(event) => { setEmailInput(event.target.value); setAuthError(null); }}
-                      placeholder={t('Gmail address')}
-                      className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
-                    />
+                    <div className="auth-floating-field">
+                      <label htmlFor="forgot-email" className="auth-floating-label">{t('Gmail address')}</label>
+                      <input
+                        id="forgot-email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        maxLength={120}
+                        value={emailInput}
+                        onChange={(event) => { setEmailInput(event.target.value); setAuthError(null); }}
+                        placeholder=" "
+                        className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                      />
+                    </div>
                     <button type="submit" disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                       {t('Send reset code')}
@@ -654,10 +657,14 @@ export function CustomerLoginPage() {
                       placeholder="0000"
                       className="h-14 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-center text-xl font-semibold tracking-[0.6em] text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                     />
-                    <label htmlFor="customer-new-password" className="sr-only">{t('New password')}</label>
-                    <input id="customer-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); setAuthError(null); }} placeholder={t('New password')} className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
-                    <label htmlFor="customer-confirm-reset-password" className="sr-only">{t('Confirm new password')}</label>
-                    <input id="customer-confirm-reset-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmResetPassword} onChange={(event) => { setConfirmResetPassword(event.target.value); setAuthError(null); }} placeholder={t('Confirm new password')} className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                    <div className="auth-floating-field">
+                      <label htmlFor="customer-new-password" className="auth-floating-label">{t('New password')}</label>
+                      <input id="customer-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                    </div>
+                    <div className="auth-floating-field">
+                      <label htmlFor="customer-confirm-reset-password" className="auth-floating-label">{t('Confirm new password')}</label>
+                      <input id="customer-confirm-reset-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmResetPassword} onChange={(event) => { setConfirmResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                    </div>
                     <button type="submit" disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                       {t('Reset password')}

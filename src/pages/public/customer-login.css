@@ -1,0 +1,38 @@
+.auth-floating-field {
+  position: relative;
+}
+
+.auth-floating-label {
+  position: absolute;
+  top: 50%;
+  left: 1rem;
+  z-index: 1;
+  max-width: calc(100% - 2rem);
+  overflow: hidden;
+  padding-inline: 0;
+  transform: translateY(-50%);
+  color: #9ca3af;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  background: transparent;
+  transition: top 160ms ease, left 160ms ease, padding 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.auth-floating-field:hover .auth-floating-label,
+.auth-floating-field:focus-within .auth-floating-label,
+.auth-floating-field:has(> input:not(:placeholder-shown)) .auth-floating-label {
+  top: 0;
+  left: 0.75rem;
+  padding-inline: 0.25rem;
+  background: #fefefe;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-floating-label {
+    transition: none;
+  }
+}
