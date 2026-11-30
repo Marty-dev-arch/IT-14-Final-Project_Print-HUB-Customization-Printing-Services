@@ -531,13 +531,13 @@ export function PublicLayout() {
               <div className="hidden items-center gap-2 sm:flex">
                 <Link
                   to="/login"
-                  className="btn-printula-soft min-h-11 px-4 py-2.5 text-sm"
+                  className="btn-printula-soft inline-flex h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none"
                 >
                   {t('Log In')}
                 </Link>
                 <Link
                   to="/login?mode=signup"
-                  className="btn-printula min-h-11 !px-4 !py-2.5 !text-sm !leading-none"
+                  className="btn-printula inline-flex h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none"
                 >
                   {t('Sign Up')}
                 </Link>
@@ -703,14 +703,14 @@ export function PublicLayout() {
                   <Link
                     to="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="btn-printula-soft min-h-11 w-full px-4 py-2.5 text-sm"
+                    className="btn-printula-soft inline-flex h-10 w-full shrink-0 !px-2 !py-0 !text-sm !leading-none"
                   >
                     {t('Log In')}
                   </Link>
                   <Link
                     to="/login?mode=signup"
                     onClick={() => setMobileOpen(false)}
-                    className="btn-printula min-h-11 w-full !px-4 !py-2.5 !text-sm !leading-none"
+                    className="btn-printula inline-flex h-10 w-full shrink-0 !px-2 !py-0 !text-sm !leading-none"
                   >
                     {t('Sign Up')}
                   </Link>
