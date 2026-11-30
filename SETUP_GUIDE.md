@@ -84,7 +84,7 @@ Generate random 32-byte (64-hex) secrets with Node:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Customer Sign Up verifies email ownership with a one-time code, and Forgot Password sends a reset code; ordinary email/password Log In does not send email. These code flows use Brevo SMTP. In Brevo, authenticate your sending domain, create/verify a transactional sender, then open **Settings → SMTP & API → SMTP** and copy the SMTP login and generate an SMTP key. Use the SMTP key (not the API key or your Brevo account password) for `SMTP_PASS`. Brevo's relay is `smtp-relay.brevo.com` on port `587`; `SMTP_SECURE=false` enables STARTTLS. Set `EMAIL_FROM` to the verified sender address. The Google OAuth client secret does not send email. Keep all mail credentials and `CUSTOMER_EMAIL_OTP_SECRET` in the backend environment only.
+Customer Sign Up creates the account immediately without email verification. Forgot Password sends a reset code through Brevo SMTP. In Brevo, authenticate your sending domain, create/verify a transactional sender, then open **Settings → SMTP & API → SMTP** and copy the SMTP login and generate an SMTP key. Use the SMTP key (not the API key or your Brevo account password) for `SMTP_PASS`. Brevo's relay is `smtp-relay.brevo.com` on port `587`; `SMTP_SECURE=false` enables STARTTLS. Set `EMAIL_FROM` to the verified sender address. The Google OAuth client secret does not send email. Keep all mail credentials and `CUSTOMER_EMAIL_OTP_SECRET` in the backend environment only.
 
 ### B. Public Customer Site (root `.env`)
 

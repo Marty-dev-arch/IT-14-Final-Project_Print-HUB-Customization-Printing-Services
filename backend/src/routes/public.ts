@@ -6,7 +6,7 @@ import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.j
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
 import { enforceRateLimit } from '../security/rateLimit.js';
 import { hashCustomerPassword, verifyCustomerPassword } from '../security/password.js';
-import { sendCustomerEmailCode, sendCustomerPasswordResetCode } from '../services/email.js';
+import { sendCustomerPasswordResetCode } from '../services/email.js';
 import {
   cleanText,
   isValidEmail,
@@ -155,8 +155,13 @@ export function createPublicRouter(store: BackendStore): Router {
 
   function customerOwnsInquiry(account: CustomerAccountRecord, inquiry: InquiryRecord): boolean {
     const inquiryEmail = (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).trim().toLowerCase();
+    // Password accounts are created without proving control of their email address.
+    // Let them access requests submitted after account creation, but do not expose
+    // older email-matched requests that could belong to someone else.
+    const canUseEmailMatch = Boolean(account.googleSub) ||
+      new Date(inquiry.submittedAt).getTime() >= new Date(account.createdAt).getTime();
     return Boolean(
-      (inquiryEmail && inquiryEmail === account.email.trim().toLowerCase()) ||
+      (canUseEmailMatch && inquiryEmail && inquiryEmail === account.email.trim().toLowerCase()) ||
       (account.customerId && inquiry.customerId === account.customerId),
     );
   }
@@ -314,91 +319,6 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
 
-    const otpSecret = process.env.CUSTOMER_EMAIL_OTP_SECRET?.trim();
-    const emailDeliveryConfigured = Boolean(
-      otpSecret && otpSecret.length >= 32 && process.env.EMAIL_FROM?.trim() &&
-      process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim(),
-    );
-    if (!emailDeliveryConfigured) {
-      res.status(503).json({ error: 'Email verification is not configured yet. Please contact the shop.' });
-      return;
-    }
-
-    const code = String(randomInt(0, 10_000)).padStart(4, '0');
-    const codeHash = hashCustomerEmailCode(email, code);
-    const expiresAt = new Date(Date.now() + emailOtpLifetimeMs).toISOString();
-    const passwordHash = await hashCustomerPassword(password);
-    await store.saveCustomerEmailOtp({
-      email,
-      codeHash,
-      expiresAt,
-      purpose: 'signup',
-      payload: {
-        firstName,
-        middleName,
-        lastName,
-        phoneNumber,
-        passwordHash,
-        termsAcceptedAt: new Date().toISOString(),
-      },
-    });
-    try {
-      await sendCustomerEmailCode(email, code);
-    } catch {
-      await store.consumeCustomerEmailOtp(email, codeHash);
-      res.status(502).json({ error: 'We could not send the verification email. Please try again shortly.' });
-      return;
-    }
-    res.json({ message: 'A verification code has been sent to your email.', expiresInSeconds: emailOtpLifetimeMs / 1000 });
-  });
-
-  router.post('/auth/email/verify-code', async (req, res) => {
-    const ip = getClientIp(req);
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const email = cleanText(body.email).toLowerCase();
-    const code = cleanText(body.code);
-    if (!isValidEmail(email) || !/^\d{4}$/.test(code)) {
-      res.status(400).json({ error: 'Enter the four-digit code sent to your email.' });
-      return;
-    }
-    const ipLimit = await enforceRateLimit(store, 'pub_customer_signup_verify_ip', [ip], 15, 900);
-    const emailLimit = await enforceRateLimit(store, 'pub_customer_signup_verify_email', [email], 5, 900);
-    if (!ipLimit.allowed || !emailLimit.allowed) {
-      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
-      res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({ error: 'Too many code attempts. Request a new code later.' });
-      return;
-    }
-    const challenge = await store.getCustomerEmailOtp(email);
-    if (!challenge || challenge.purpose !== 'signup' || new Date(challenge.expiresAt).getTime() <= Date.now()) {
-      if (challenge?.purpose === 'signup') await store.consumeCustomerEmailOtp(email, challenge.codeHash);
-      res.status(400).json({ error: 'This verification code has expired. Request a new one.' });
-      return;
-    }
-    const codeHash = hashCustomerEmailCode(email, code);
-    if (!timingSafeEqualStr(codeHash, challenge.codeHash)) {
-      res.status(400).json({ error: 'That code is incorrect. Check the email and try again.' });
-      return;
-    }
-    if (!(await store.consumeCustomerEmailOtp(email, codeHash))) {
-      res.status(400).json({ error: 'This code was already used. Request a new one.' });
-      return;
-    }
-    const payload = challenge.payload;
-    const firstName = payload?.firstName?.trim() ?? '';
-    const middleName = payload?.middleName?.trim() ?? '';
-    const lastName = payload?.lastName?.trim() ?? '';
-    const phoneNumber = payload?.phoneNumber?.replace(/\D/g, '') ?? '';
-    const passwordHash = payload?.passwordHash ?? '';
-    const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
-    if (
-      !firstName || !lastName || fullName.length > 100 || !isSafeText(fullName) ||
-      !isValidPhPhone(phoneNumber) || !/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/.test(passwordHash)
-    ) {
-      res.status(400).json({ error: 'This sign-up request is invalid. Please start again.' });
-      return;
-    }
-
     let account: CustomerAccountRecord;
     try {
       account = await store.createPasswordCustomer({
@@ -407,12 +327,12 @@ export function createPublicRouter(store: BackendStore): Router {
         middleName: middleName || undefined,
         lastName,
         phoneNumber,
-        passwordHash,
+        passwordHash: await hashCustomerPassword(password),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('already exists')) {
-        res.status(409).json({ error: 'An account with this email already exists. Log in instead.' });
+        res.status(409).json({ error: 'An account with this email already exists. Log in or use Forgot password.' });
         return;
       }
       throw error;
@@ -424,10 +344,10 @@ export function createPublicRouter(store: BackendStore): Router {
       actorIdentity: account.email,
       category: 'customer_auth',
       action: 'CUSTOMER_PASSWORD_SIGNUP',
-      description: `Customer ${account.fullName} created an account after verifying their email.`,
+      description: `Customer ${account.fullName} created an account.`,
       targetType: 'customer_account',
       targetId: account.id,
-      metadata: { ip, termsAccepted: Boolean(payload?.termsAcceptedAt) },
+      metadata: { ip, termsAccepted: true, emailVerified: false },
     });
     await issueCustomerSession(account, res);
     res.status(201).json({
@@ -997,13 +917,16 @@ export function createPublicRouter(store: BackendStore): Router {
     res.status(201).json({ inquiry });
   });
 
-  async function listCustomerInquiries(email: string, customerId: string | null) {
+  async function listCustomerInquiries(account: CustomerAccountRecord) {
+    const email = account.email.trim().toLowerCase();
     return (await store.listInquiries())
       .filter((inquiry) => {
         const inquiryEmail = (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).toLowerCase();
+        const canUseEmailMatch = Boolean(account.googleSub) ||
+          new Date(inquiry.submittedAt).getTime() >= new Date(account.createdAt).getTime();
         return !inquiry.isCustomerArchived && Boolean(
-          (email && inquiryEmail === email.toLowerCase()) ||
-          (customerId && inquiry.customerId === customerId),
+          (canUseEmailMatch && email && inquiryEmail === email.toLowerCase()) ||
+          (account.customerId && inquiry.customerId === account.customerId),
         );
       })
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -1015,7 +938,7 @@ export function createPublicRouter(store: BackendStore): Router {
       res.status(401).json({ error: 'Customer sign-in required to view requests.' });
       return;
     }
-    const inquiries = await listCustomerInquiries(account.email, account.customerId);
+    const inquiries = await listCustomerInquiries(account);
     const adminOnline = await isAnyAdminOnline(store);
     res.json({
       adminOnline,
@@ -1029,7 +952,7 @@ export function createPublicRouter(store: BackendStore): Router {
       res.status(401).json({ error: 'Customer sign-in required to view requests.' });
       return;
     }
-    const inquiries = await listCustomerInquiries(account.email, account.customerId);
+    const inquiries = await listCustomerInquiries(account);
     res.json({ adminOnline: await isAnyAdminOnline(store), inquiries: inquiries.map(customerInquiryPayload), inquiry: inquiries[0] ? customerInquiryPayload(inquiries[0]) : null });
   });
 

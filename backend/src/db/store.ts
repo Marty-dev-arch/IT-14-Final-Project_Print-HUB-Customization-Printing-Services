@@ -575,10 +575,10 @@ export class LocalFileStore implements BackendStore {
     const middleName = input.middleName?.trim() || undefined;
     const fullName = [input.firstName.trim(), middleName, input.lastName.trim()].filter(Boolean).join(' ');
     const now = new Date().toISOString();
-    const customer = this.data.customers.find((item) => normalizeContact(item.contactInfo) === email);
     const account: CustomerAccountRecord = {
       id: crypto.randomUUID(),
-      customerId: customer?.id ?? null,
+      // Signup email is not verified; do not link this account to an existing CRM record.
+      customerId: null,
       googleSub: null,
       email,
       fullName,
@@ -2155,10 +2155,10 @@ export class SupabaseStore implements BackendStore {
     const email = stripLegacyDotEmail(input.email.trim().toLowerCase());
     const middleName = input.middleName?.trim() || null;
     const fullName = [input.firstName.trim(), middleName, input.lastName.trim()].filter(Boolean).join(' ');
-    const { data: customer } = await this.db.from('customers').select('id').eq('contact_info', email).maybeSingle();
     const now = new Date().toISOString();
     const { data, error } = await this.db.from('customer_accounts').insert({
-      customer_id: customer?.id ?? null,
+      // Signup email is not verified; do not link this account to an existing CRM record.
+      customer_id: null,
       google_sub: null,
       email,
       full_name: fullName,

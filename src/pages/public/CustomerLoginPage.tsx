@@ -55,7 +55,7 @@ export function CustomerLoginPage() {
 
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
-  const [authStep, setAuthStep] = useState<'form' | 'signup-code' | 'forgot-email' | 'reset-code'>('form');
+  const [authStep, setAuthStep] = useState<'form' | 'forgot-email' | 'reset-code'>('form');
   const [emailInput, setEmailInput] = useState('');
   const [firstNameInput, setFirstNameInput] = useState('');
   const [middleNameInput, setMiddleNameInput] = useState('');
@@ -64,8 +64,6 @@ export function CustomerLoginPage() {
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [pendingSignupEmail, setPendingSignupEmail] = useState('');
-  const [signupCode, setSignupCode] = useState('');
   const [pendingResetEmail, setPendingResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [resetPassword, setResetPassword] = useState('');
@@ -146,81 +144,15 @@ export function CustomerLoginPage() {
       });
       const data = (await apiRes.json()) as {
         customer?: { fullName: string; email: string; avatarUrl?: string };
-        message?: string;
         error?: string;
       };
-      if (!apiRes.ok) {
+      if (!apiRes.ok || !data.customer) {
         throw new Error(data.error || (isSignUp ? 'Unable to create your account.' : 'Unable to log in.'));
       }
-      if (isSignUp) {
-        setPendingSignupEmail(email);
-        setSignupCode('');
-        setAuthNotice(data.message || 'A verification code has been sent to your email.');
-        setAuthStep('signup-code');
-        return;
-      }
-      if (!data.customer) throw new Error(data.error || 'Unable to log in.');
       signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
       navigate(returnTo, { replace: true });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Unable to continue. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleSignupCodeSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!/^\d{4}$/.test(signupCode)) {
-      setAuthError('Enter the four-digit code sent to your email.');
-      return;
-    }
-    setSubmitting(true);
-    setAuthError(null);
-    try {
-      const apiRes = await fetch(apiUrl('/api/auth/email/verify-code'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email: pendingSignupEmail, code: signupCode }),
-      });
-      const data = (await apiRes.json()) as {
-        customer?: { fullName: string; email: string; avatarUrl?: string };
-        error?: string;
-      };
-      if (!apiRes.ok || !data.customer) throw new Error(data.error || 'Email verification failed.');
-      signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
-      navigate(returnTo, { replace: true });
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Email verification failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function resendSignupVerificationCode() {
-    setSubmitting(true);
-    setAuthError(null);
-    try {
-      const apiRes = await fetch(apiUrl('/api/auth/email/signup'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: pendingSignupEmail,
-          firstName: firstNameInput.trim(),
-          middleName: middleNameInput.trim() || undefined,
-          lastName: lastNameInput.trim(),
-          phoneNumber: phoneInput.replace(/\D/g, ''),
-          password: passwordInput,
-          termsAccepted,
-        }),
-      });
-      const data = (await apiRes.json()) as { message?: string; error?: string };
-      if (!apiRes.ok) throw new Error(data.error || 'Unable to resend the verification code.');
-      setSignupCode('');
-      setAuthNotice(data.message || 'A verification code has been sent to your email.');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to resend the verification code.');
     } finally {
       setSubmitting(false);
     }
@@ -435,9 +367,7 @@ export function CustomerLoginPage() {
           </div>
 
           <h1 className="heading-style-h3 text-center">
-            {authStep === 'signup-code'
-              ? t('Check your email')
-              : authStep === 'forgot-email'
+            {authStep === 'forgot-email'
               ? t('Forgot password?')
               : authStep === 'reset-code'
                 ? t('Reset your password')
@@ -675,36 +605,6 @@ export function CustomerLoginPage() {
                     </>
                   )}
                 </>
-              ) : authStep === 'signup-code' ? (
-                <div>
-                  <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">
-                    {t('We sent a verification code to')} <span className="font-semibold text-[var(--ink-strong)]">{pendingSignupEmail}</span>. {t('The code expires in 10 minutes.')}
-                  </p>
-                  <form onSubmit={handleSignupCodeSubmit} className="mt-5 space-y-4">
-                    <label htmlFor="customer-signup-code" className="sr-only">{t('Four-digit verification code')}</label>
-                    <input
-                      id="customer-signup-code"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      required
-                      value={signupCode}
-                      onChange={(event) => { setSignupCode(event.target.value.replace(/\D/g, '').slice(0, 4)); setAuthError(null); }}
-                      placeholder="0000"
-                      className="h-14 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-center text-xl font-semibold tracking-[0.6em] text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
-                    />
-                    <button type="submit" disabled={submitting || signupCode.length !== 4} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
-                      {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                      {t('Verify email and create account')}
-                    </button>
-                  </form>
-                  <div className="mt-4 flex items-center justify-between gap-3 text-sm">
-                    <button type="button" onClick={() => { setAuthStep('form'); setAuthError(null); }} className="font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black">{t('Back to sign up')}</button>
-                    <button type="button" disabled={submitting} onClick={() => void resendSignupVerificationCode()} className="font-semibold text-[#1683a2] hover:underline disabled:opacity-60">{t('Resend code')}</button>
-                  </div>
-                </div>
               ) : authStep === 'forgot-email' ? (
                 <div>
                   <p className="text-center text-sm leading-6 text-[var(--ink-muted)]">{t('Enter the email address linked to your account. We’ll send a password reset code if the account exists.')}</p>
