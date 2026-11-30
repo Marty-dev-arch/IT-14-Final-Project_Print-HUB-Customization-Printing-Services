@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { AdminRecord, AuthStage, BackendStore } from '../db/types.js';
 import {
   ABSOLUTE_TIMEOUT_MS,
@@ -36,9 +36,20 @@ function formatIncorrectPinError(remaining: number): string {
   return `Incorrect 6-digit PIN. ${remaining} ${unit} remaining.`;
 }
 
-function setSessionCookies(res: Response, rawSessionToken: string, rawCsrfToken: string) {
+function cookieDomainForRequest(req: Request): string | undefined {
+  const configured = process.env.COOKIE_DOMAIN?.trim().replace(/^\./, '').toLowerCase();
+  if (!configured) return undefined;
+
+  const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const requestHost = ((forwardedHost || req.get('host') || req.hostname || '').split(':')[0] ?? '')
+    .toLowerCase()
+    .replace(/\.$/, '');
+  return requestHost === configured || requestHost.endsWith(`.${configured}`) ? `.${configured}` : undefined;
+}
+
+function setSessionCookies(req: Request, res: Response, rawSessionToken: string, rawCsrfToken: string) {
   const isProd = process.env.NODE_ENV === 'production';
-  const domain = process.env.COOKIE_DOMAIN?.trim() || undefined;
+  const domain = cookieDomainForRequest(req);
   const base = {
     sameSite: 'strict' as const,
     secure: isProd,
@@ -50,8 +61,8 @@ function setSessionCookies(res: Response, rawSessionToken: string, rawCsrfToken:
   res.cookie(CSRF_COOKIE_NAME, rawCsrfToken, { ...base, httpOnly: false });
 }
 
-function clearSessionCookies(res: Response) {
-  const domain = process.env.COOKIE_DOMAIN?.trim() || undefined;
+function clearSessionCookies(req: Request, res: Response) {
+  const domain = cookieDomainForRequest(req);
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/', ...(domain ? { domain } : {}) });
   res.clearCookie(CSRF_COOKIE_NAME, { path: '/', ...(domain ? { domain } : {}) });
 }
@@ -201,7 +212,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       details: {},
     });
 
-    setSessionCookies(res, rawSession, rawCsrf);
+    setSessionCookies(req, res, rawSession, rawCsrf);
     res.json({
       stage: 'authenticated',
       admin: sanitizeAdminPublic(matched, 'mfa_verified'),
@@ -312,7 +323,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       details: {},
     });
 
-    setSessionCookies(res, rawSession, rawCsrf);
+    setSessionCookies(req, res, rawSession, rawCsrf);
     res.json({
       stage: 'pin_required',
       admin: sanitizeAdminPublic(admin, 'password_ok'),
@@ -374,7 +385,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
         });
         if (locked) {
           await store.revokeSession(session.id);
-          clearSessionCookies(res);
+          clearSessionCookies(req, res);
           res.setHeader('Retry-After', String(COOLDOWN_MINUTES * 60));
           res.status(423).json({
             error: `Maximum ${MAX_PIN_ATTEMPTS} PIN attempts exceeded. Cooldown active for ${COOLDOWN_MINUTES} minutes.`,
@@ -419,7 +430,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
         });
       }
 
-      setSessionCookies(res, newRawToken, newRawCsrf);
+      setSessionCookies(req, res, newRawToken, newRawCsrf);
       res.json({
         stage: admin.mfaEnabled ? 'mfa_required' : 'authenticated',
         admin: sanitizeAdminPublic(admin, nextStage),
@@ -509,7 +520,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
         details: {},
       });
 
-      setSessionCookies(res, newRawToken, newRawCsrf);
+      setSessionCookies(req, res, newRawToken, newRawCsrf);
       res.json({
         stage: 'authenticated',
         admin: sanitizeAdminPublic(admin, 'mfa_verified'),
@@ -680,7 +691,7 @@ export function createAdminAuthRouter(store: BackendStore): Router {
         targetId: session.id,
         details: {},
       });
-      clearSessionCookies(res);
+      clearSessionCookies(req, res);
       res.json({ ok: true });
     },
   );

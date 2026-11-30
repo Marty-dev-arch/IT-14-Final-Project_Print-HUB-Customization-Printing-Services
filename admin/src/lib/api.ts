@@ -1,4 +1,7 @@
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+// Production calls go through the admin site's same-origin Vercel rewrite so
+// browser session cookies are first-party. Vite's dev server still uses the
+// configured backend URL when one is provided.
+const BASE_URL = (import.meta.env.PROD ? '' : import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
 function readCookie(name: string): string {
   const prefix = `${name}=`;
