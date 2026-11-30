@@ -265,7 +265,7 @@ export function InteractiveMug({
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       const previousFrameHeight = window.matchMedia('(max-width: 520px)').matches
-        ? 180
+        ? 240
         : height * 0.68;
       camera.zoom = Math.min(1, previousFrameHeight / height);
       camera.updateProjectionMatrix();
