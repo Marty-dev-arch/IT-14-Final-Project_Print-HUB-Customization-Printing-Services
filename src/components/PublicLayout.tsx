@@ -328,6 +328,10 @@ export function PublicLayout() {
               <button
                 type="button"
                 onClick={() => {
+                  if (!isSignedIn) {
+                    navigate('/login');
+                    return;
+                  }
                   setProfileMenuOpen((prev) => !prev);
                   setSettingsMenuOpen(false);
                   setLanguageMenuOpen(false);
@@ -498,26 +502,7 @@ export function PublicLayout() {
                         </div>
                       )}
                     </div>
-                    ) : (
-                      <div className="mt-5 grid grid-cols-2 gap-2">
-                        <Link
-                          to="/login"
-                          role="menuitem"
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="inline-flex items-center justify-center rounded-full bg-[#0D0C22] px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
-                        >
-                          {t('Log In')}
-                        </Link>
-                        <Link
-                          to="/login?mode=signup"
-                          role="menuitem"
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="inline-flex items-center justify-center rounded-full border border-[var(--line)] bg-white px-3 py-2.5 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]"
-                        >
-                          {t('Sign Up')}
-                        </Link>
-                      </div>
-                    )}
+                    ) : null}
 
                     {isSignedIn && (
                       <div className="mt-3 border-t border-[var(--line)] pt-3 space-y-1">
@@ -693,24 +678,7 @@ export function PublicLayout() {
                     {activeName ?? t('Account')}
                   </Link>
                 </>
-              ) : (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="btn-printula w-full"
-                  >
-                    {t('Log In')}
-                  </Link>
-                  <Link
-                    to="/login?mode=signup"
-                    onClick={() => setMobileOpen(false)}
-                    className="inline-flex w-full items-center justify-center rounded-full border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--ink-strong)] transition-colors hover:bg-[var(--surface-soft)]"
-                  >
-                    {t('Sign Up')}
-                  </Link>
-                </div>
-              )}
+              ) : null}
             </nav>
         </div>
       </header>
