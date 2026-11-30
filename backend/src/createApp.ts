@@ -16,6 +16,7 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
       process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:5173',
       process.env.ADMIN_ORIGIN?.trim() || 'http://localhost:5174',
       'https://rj-print-hub-customer.vercel.app',
+      'https://rj-print-hub-admin.vercel.app',
       'https://rjhubprinting.com',
       'https://admin.rjhubprinting.com',
     ].filter(Boolean),
