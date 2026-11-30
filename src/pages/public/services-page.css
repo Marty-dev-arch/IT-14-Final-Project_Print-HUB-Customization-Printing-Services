@@ -809,9 +809,15 @@
     gap: 14px 12px;
   }
 
+  .what-we-print-grid__item {
+    height: auto;
+    align-self: start;
+  }
+
   .service-catalog-card {
     height: auto;
     min-height: 0;
+    align-self: start;
     border-radius: 13px;
   }
 
@@ -820,11 +826,13 @@
   }
 
   .service-catalog-card__body {
+    display: block;
     flex: none;
     padding: 10px 10px 0;
   }
 
   .service-catalog-card__copy {
+    display: flow-root;
     flex: none;
     overflow: visible;
   }
