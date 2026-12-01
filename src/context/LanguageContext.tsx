@@ -546,6 +546,8 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Last name': 'Apelyido',
   'Gmail address': 'Gmail address',
   'Password': 'Password',
+  'Show password': 'Ipakita ang password',
+  'Hide password': 'Itago ang password',
   'Confirm password': 'Kumpirmahin ang password',
   'Confirm new password': 'Kumpirmahin ang bagong password',
   'New password': 'Bagong password',

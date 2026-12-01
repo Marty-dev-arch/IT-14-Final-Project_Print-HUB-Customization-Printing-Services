@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
 import { ServiceArtwork } from '../../components/ServiceArtwork';
 import { StudioModal } from '../../components/StudioModal';
@@ -14,6 +14,22 @@ import './customer-login.css';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
+
+function PasswordVisibilityToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
+  const { t } = useLanguage();
+
+  return (
+    <button
+      type="button"
+      className="auth-password-toggle"
+      onClick={onToggle}
+      aria-label={t(visible ? 'Hide password' : 'Show password')}
+      aria-pressed={visible}
+    >
+      {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+    </button>
+  );
+}
 
 const IS_JSDOM = typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom');
 
@@ -70,11 +86,15 @@ export function CustomerLoginPage() {
   const [phoneInput, setPhoneInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [pendingResetEmail, setPendingResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [resetPassword, setResetPassword] = useState('');
   const [confirmResetPassword, setConfirmResetPassword] = useState('');
+  const [resetPasswordVisible, setResetPasswordVisible] = useState(false);
+  const [confirmResetPasswordVisible, setConfirmResetPasswordVisible] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -539,7 +559,7 @@ export function CustomerLoginPage() {
                       <label htmlFor="customer-password" className="auth-floating-label">{t('Password')}</label>
                       <input
                         id="customer-password"
-                        type="password"
+                        type={passwordVisible ? 'text' : 'password'}
                         autoComplete={isSignUp ? 'new-password' : 'current-password'}
                         minLength={8}
                         maxLength={128}
@@ -547,8 +567,9 @@ export function CustomerLoginPage() {
                         value={passwordInput}
                         onChange={(event) => { setPasswordInput(event.target.value); setAuthError(null); }}
                         placeholder=" "
-                        className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                        className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 pr-12 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                       />
+                      <PasswordVisibilityToggle visible={passwordVisible} onToggle={() => setPasswordVisible((visible) => !visible)} />
                     </div>
                     {isSignUp ? (
                       <>
@@ -556,7 +577,7 @@ export function CustomerLoginPage() {
                           <label htmlFor="customer-confirm-password" className="auth-floating-label">{t('Confirm password')}</label>
                           <input
                             id="customer-confirm-password"
-                            type="password"
+                            type={confirmPasswordVisible ? 'text' : 'password'}
                             autoComplete="new-password"
                             minLength={8}
                             maxLength={128}
@@ -564,8 +585,9 @@ export function CustomerLoginPage() {
                             value={confirmPasswordInput}
                             onChange={(event) => { setConfirmPasswordInput(event.target.value); setAuthError(null); }}
                             placeholder=" "
-                            className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
+                            className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 pr-12 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                           />
+                          <PasswordVisibilityToggle visible={confirmPasswordVisible} onToggle={() => setConfirmPasswordVisible((visible) => !visible)} />
                         </div>
                         <div className="flex items-start gap-2.5 text-xs leading-5 text-[var(--ink-muted)]">
                           <input
@@ -659,11 +681,13 @@ export function CustomerLoginPage() {
                     />
                     <div className="auth-floating-field">
                       <label htmlFor="customer-new-password" className="auth-floating-label">{t('New password')}</label>
-                      <input id="customer-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                      <input id="customer-new-password" type={resetPasswordVisible ? 'text' : 'password'} autoComplete="new-password" minLength={8} maxLength={128} required value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 pr-12 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                      <PasswordVisibilityToggle visible={resetPasswordVisible} onToggle={() => setResetPasswordVisible((visible) => !visible)} />
                     </div>
                     <div className="auth-floating-field">
                       <label htmlFor="customer-confirm-reset-password" className="auth-floating-label">{t('Confirm new password')}</label>
-                      <input id="customer-confirm-reset-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmResetPassword} onChange={(event) => { setConfirmResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                      <input id="customer-confirm-reset-password" type={confirmResetPasswordVisible ? 'text' : 'password'} autoComplete="new-password" minLength={8} maxLength={128} required value={confirmResetPassword} onChange={(event) => { setConfirmResetPassword(event.target.value); setAuthError(null); }} placeholder=" " className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 pr-12 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]" />
+                      <PasswordVisibilityToggle visible={confirmResetPasswordVisible} onToggle={() => setConfirmResetPasswordVisible((visible) => !visible)} />
                     </div>
                     <button type="submit" disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white hover:bg-[#1E1D33] disabled:opacity-60">
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}

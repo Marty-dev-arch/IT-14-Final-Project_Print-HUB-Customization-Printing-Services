@@ -2,6 +2,34 @@
   position: relative;
 }
 
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  z-index: 2;
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  transform: translateY(-50%);
+  place-items: center;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.auth-password-toggle:hover {
+  background: #f3f4f6;
+  color: #0d0c22;
+}
+
+.auth-password-toggle:focus-visible {
+  outline: 2px solid #0d0c22;
+  outline-offset: 2px;
+}
+
 .auth-floating-label {
   position: absolute;
   top: 50%;
