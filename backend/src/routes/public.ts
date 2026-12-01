@@ -7,6 +7,7 @@ import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
 import { enforceRateLimit } from '../security/rateLimit.js';
 import { hashCustomerPassword, verifyCustomerPassword } from '../security/password.js';
 import { sendCustomerPasswordResetCode } from '../services/email.js';
+import { isFirebaseCustomerEmailVerified, sendFirebaseCustomerVerificationEmail } from '../services/firebaseVerification.js';
 import {
   cleanText,
   isValidEmail,
@@ -30,6 +31,13 @@ interface GoogleTokenInfo {
 
 function extractEmailFromText(value: string): string {
   return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(value)?.[0]?.toLowerCase() ?? '';
+}
+
+function normalizeCustomerContinuePath(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 500) return undefined;
+  const path = value.trim();
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/login')) return undefined;
+  return path;
 }
 
 function sanitizeAvatarUrl(raw: unknown): string | undefined {
@@ -132,7 +140,11 @@ export function createPublicRouter(store: BackendStore): Router {
     });
   }
 
-  async function getCustomerAccount(req: import('express').Request, res: import('express').Response) {
+  async function getCustomerAccount(
+    req: import('express').Request,
+    res: import('express').Response,
+    allowUnverified = false,
+  ) {
     const token = req.cookies?.[CUSTOMER_COOKIE_NAME];
     if (typeof token !== 'string' || !token) return null;
     const customerSession = await store.findCustomerSessionByTokenHash(sha256Hex(token));
@@ -147,6 +159,7 @@ export function createPublicRouter(store: BackendStore): Router {
       res.clearCookie(CUSTOMER_COOKIE_NAME, customerCookieOptions);
       return null;
     }
+    if (!allowUnverified && !(account.emailVerified ?? Boolean(account.googleSub))) return null;
     if (Date.now() - new Date(customerSession.lastActiveAt).getTime() > 60_000) {
       await store.updateCustomerSession(customerSession.id, { lastActiveAt: new Date().toISOString() });
     }
@@ -349,9 +362,37 @@ export function createPublicRouter(store: BackendStore): Router {
       targetId: account.id,
       metadata: { ip, termsAccepted: true, emailVerified: false },
     });
+    let emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));
+    let emailSent = false;
+    try {
+      emailVerified = emailVerified || await isFirebaseCustomerEmailVerified(email);
+      if (emailVerified) {
+        await store.updateCustomerEmailVerified(email);
+      } else {
+        emailSent = await sendFirebaseCustomerVerificationEmail(
+          email,
+          account.fullName,
+          normalizeCustomerContinuePath(body.returnTo),
+        );
+      }
+    } catch (error) {
+      console.error('[customer-email-verification] Signup verification delivery failed', {
+        name: error instanceof Error ? error.name : 'Error',
+        message: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+
     await issueCustomerSession(account, res);
     res.status(201).json({
       customer: { id: account.id, fullName: account.fullName, email: account.email },
+      emailVerified,
+      verificationRequired: !emailVerified,
+      emailSent,
+      message: emailVerified
+        ? 'Your email is verified. Your account is ready.'
+        : emailSent
+          ? 'We sent a verification link. Open it to activate your account.'
+          : 'Your account was created, but we could not send the verification email. Use Resend verification email to try again.',
     });
   });
 
@@ -383,6 +424,21 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
 
+    let emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));
+    if (!emailVerified) {
+      try {
+        emailVerified = await isFirebaseCustomerEmailVerified(email);
+        if (emailVerified) await store.updateCustomerEmailVerified(email);
+      } catch (error) {
+        console.error('[customer-email-verification] Login status check failed', {
+          name: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : 'Unknown error',
+        });
+        res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again shortly.' });
+        return;
+      }
+    }
+
     await store.appendActivityLog({
       actorType: 'customer',
       actorId: account.id,
@@ -396,6 +452,15 @@ export function createPublicRouter(store: BackendStore): Router {
     });
 
     await issueCustomerSession(account, res);
+    if (!emailVerified) {
+      res.json({
+        customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl },
+        emailVerified: false,
+        verificationRequired: true,
+        message: 'Verify your email before using your customer account. You can resend the verification link below.',
+      });
+      return;
+    }
     res.json({
       customer: {
         id: account.id,
@@ -404,6 +469,89 @@ export function createPublicRouter(store: BackendStore): Router {
         avatarUrl: account.avatarUrl,
       },
     });
+  });
+
+  router.get('/auth/email/verification/status', async (req, res) => {
+    const account = await getCustomerAccount(req, res, true);
+    if (!account) {
+      res.status(401).json({ error: 'Customer verification session not found. Please log in again.' });
+      return;
+    }
+
+    let emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));
+    if (!emailVerified) {
+      try {
+        emailVerified = await isFirebaseCustomerEmailVerified(account.email);
+        if (emailVerified) await store.updateCustomerEmailVerified(account.email);
+      } catch (error) {
+        console.error('[customer-email-verification] Status check failed', {
+          name: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : 'Unknown error',
+        });
+        res.status(503).json({ error: 'We could not check verification status right now. Please try again.' });
+        return;
+      }
+    }
+
+    res.json({
+      verified: emailVerified,
+      email: account.email,
+      customer: emailVerified
+        ? { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl }
+        : undefined,
+    });
+  });
+
+  router.post('/auth/email/verification/resend', async (req, res) => {
+    const account = await getCustomerAccount(req, res, true);
+    if (!account) {
+      res.status(401).json({ error: 'Customer verification session not found. Please log in again.' });
+      return;
+    }
+
+    let emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));
+    if (!emailVerified) {
+      try {
+        emailVerified = await isFirebaseCustomerEmailVerified(account.email);
+        if (emailVerified) await store.updateCustomerEmailVerified(account.email);
+      } catch (error) {
+        console.error('[customer-email-verification] Resend status check failed', {
+          name: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : 'Unknown error',
+        });
+        res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again.' });
+        return;
+      }
+    }
+    if (emailVerified) {
+      res.json({ verified: true, message: 'Your email is already verified.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_verification_resend_ip', [ip], 6, 900);
+    const emailLimit = await enforceRateLimit(store, 'pub_customer_verification_resend_email', [account.email], 3, 900);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, emailLimit.allowed ? 0 : emailLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many verification emails requested. Please wait before trying again.' });
+      return;
+    }
+
+    try {
+      const sent = await sendFirebaseCustomerVerificationEmail(
+        account.email,
+        account.fullName,
+        normalizeCustomerContinuePath((req.body as Record<string, unknown> | undefined)?.returnTo),
+      );
+      res.json({ verified: false, emailSent: sent, message: 'A new verification link has been sent to your email.' });
+    } catch (error) {
+      console.error('[customer-email-verification] Resend delivery failed', {
+        name: error instanceof Error ? error.name : 'Error',
+        message: error instanceof Error ? error.message : 'Unknown error',
+      });
+      res.status(502).json({ error: 'We could not send the verification email. Please try again later.' });
+    }
   });
 
   router.post('/auth/password/forgot', async (req, res) => {
@@ -681,12 +829,20 @@ export function createPublicRouter(store: BackendStore): Router {
   });
 
   router.get('/auth/customer/me', async (req, res) => {
-    const account = await getCustomerAccount(req, res);
+    const account = await getCustomerAccount(req, res, true);
     if (!account) {
       res.status(401).json({ error: 'Customer sign-in required.' });
       return;
     }
-    res.json({ customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl } });
+    const emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));
+    res.json({ customer: {
+      id: account.id,
+      fullName: account.fullName,
+      email: account.email,
+      avatarUrl: account.avatarUrl,
+      emailVerified,
+      verificationRequired: !emailVerified,
+    } });
   });
 
   router.get('/auth/customer/addresses', async (req, res) => {

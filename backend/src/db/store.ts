@@ -552,12 +552,22 @@ export class LocalFileStore implements BackendStore {
   }
 
   async findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null> {
-    return this.data.customerAccounts.find((account) => account.id === id) ?? null;
+    const account = this.data.customerAccounts.find((candidate) => candidate.id === id);
+    return account ? { ...account, emailVerified: account.emailVerified ?? Boolean(account.googleSub) } : null;
   }
 
   async findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null> {
     const normalized = stripLegacyDotEmail(email.trim().toLowerCase());
-    return this.data.customerAccounts.find((account) => account.email.toLowerCase() === normalized) ?? null;
+    const account = this.data.customerAccounts.find((candidate) => candidate.email.toLowerCase() === normalized);
+    return account ? { ...account, emailVerified: account.emailVerified ?? Boolean(account.googleSub) } : null;
+  }
+
+  async updateCustomerEmailVerified(email: string): Promise<void> {
+    const normalized = stripLegacyDotEmail(email.trim().toLowerCase());
+    const account = this.data.customerAccounts.find((candidate) => candidate.email.toLowerCase() === normalized);
+    if (!account) throw new Error('Customer account was not found.');
+    account.emailVerified = true;
+    this.persist();
   }
 
   async createPasswordCustomer(input: {
@@ -580,6 +590,7 @@ export class LocalFileStore implements BackendStore {
       // Signup email is not verified; do not link this account to an existing CRM record.
       customerId: null,
       googleSub: null,
+      emailVerified: false,
       email,
       fullName,
       middleName,
@@ -718,6 +729,7 @@ export class LocalFileStore implements BackendStore {
           ? customerDisplayName(input.fullName, emailNorm)
           : existingAccount.fullName,
         avatarUrl: input.avatarUrl ?? existingAccount.avatarUrl,
+        emailVerified: true,
         customerId: existingAccount.customerId ?? customer?.id ?? null,
         lastLoginAt: now,
       };
@@ -732,6 +744,7 @@ export class LocalFileStore implements BackendStore {
       id: crypto.randomUUID(),
       customerId: customer?.id ?? null,
       googleSub: input.googleSub,
+      emailVerified: true,
       email: emailNorm,
       fullName: customerDisplayName(input.fullName, emailNorm),
       avatarUrl: input.avatarUrl,
@@ -2112,6 +2125,7 @@ export class SupabaseStore implements BackendStore {
       id: String(data.id),
       customerId: (data.customer_id as string | null) ?? null,
       googleSub: (data.google_sub as string | null) ?? null,
+      emailVerified: Boolean(data.email_verified) || Boolean(data.google_sub),
       email: String(data.email),
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
@@ -2132,6 +2146,7 @@ export class SupabaseStore implements BackendStore {
       id: String(data.id),
       customerId: (data.customer_id as string | null) ?? null,
       googleSub: (data.google_sub as string | null) ?? null,
+      emailVerified: Boolean(data.email_verified) || Boolean(data.google_sub),
       email: String(data.email),
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
@@ -2142,6 +2157,14 @@ export class SupabaseStore implements BackendStore {
       lastLoginAt: String(data.last_login_at ?? data.created_at),
       createdAt: String(data.created_at),
     };
+  }
+
+  async updateCustomerEmailVerified(email: string): Promise<void> {
+    const normalized = stripLegacyDotEmail(email.trim().toLowerCase());
+    const { error } = await this.db.from('customer_accounts')
+      .update({ email_verified: true })
+      .eq('email', normalized);
+    if (error) throw new Error('Unable to update customer email verification status.');
   }
 
   async createPasswordCustomer(input: {
@@ -2160,6 +2183,7 @@ export class SupabaseStore implements BackendStore {
       // Signup email is not verified; do not link this account to an existing CRM record.
       customer_id: null,
       google_sub: null,
+      email_verified: false,
       email,
       full_name: fullName,
       middle_name: middleName,
@@ -2176,6 +2200,7 @@ export class SupabaseStore implements BackendStore {
       id: String(data.id),
       customerId: (data.customer_id as string | null) ?? null,
       googleSub: (data.google_sub as string | null) ?? null,
+      emailVerified: Boolean(data.email_verified),
       email: String(data.email),
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
@@ -2335,6 +2360,7 @@ export class SupabaseStore implements BackendStore {
             : String(existingAccount.full_name),
           avatar_url: input.avatarUrl ?? existingAccount.avatar_url ?? null,
           customer_id: customerId ?? existingAccount.customer_id,
+          email_verified: true,
           last_login_at: new Date().toISOString(),
         })
         .eq('id', existingAccount.id)
@@ -2345,6 +2371,7 @@ export class SupabaseStore implements BackendStore {
         id: String(data.id),
         customerId: (data.customer_id as string | null) ?? null,
         googleSub: String(data.google_sub),
+        emailVerified: true,
         email: String(data.email),
         fullName: String(data.full_name),
         avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
@@ -2362,6 +2389,7 @@ export class SupabaseStore implements BackendStore {
           full_name: customerDisplayName(input.fullName, emailNorm),
           avatar_url: input.avatarUrl ?? null,
           customer_id: customerId,
+          email_verified: true,
           last_login_at: new Date().toISOString(),
         },
         { onConflict: 'google_sub' },
@@ -2373,6 +2401,7 @@ export class SupabaseStore implements BackendStore {
       id: String(data.id),
       customerId: (data.customer_id as string | null) ?? null,
       googleSub: String(data.google_sub),
+      emailVerified: true,
       email: String(data.email),
       fullName: String(data.full_name),
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,

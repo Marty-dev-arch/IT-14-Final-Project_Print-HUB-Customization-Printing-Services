@@ -61,6 +61,7 @@ export interface CustomerAccountRecord {
   id: string;
   customerId: string | null;
   googleSub: string | null;
+  emailVerified?: boolean;
   email: string;
   fullName: string;
   middleName?: string;
@@ -250,6 +251,7 @@ export interface BackendStore {
   }): Promise<CustomerAccountRecord>;
   findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null>;
   findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null>;
+  updateCustomerEmailVerified(email: string): Promise<void>;
   createPasswordCustomer(input: {
     email: string;
     firstName: string;

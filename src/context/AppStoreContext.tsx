@@ -210,8 +210,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }
           return;
         }
-        const data = (await res.json()) as { customer?: { fullName?: string; email?: string; avatarUrl?: string } };
+        const data = (await res.json()) as { customer?: { fullName?: string; email?: string; avatarUrl?: string; emailVerified?: boolean } };
         if (!data.customer?.email) return;
+        if (!data.customer.emailVerified) {
+          if (customerSession) {
+            localCustomerPrefsService.signOutCustomer();
+            setCustomerSession(null);
+            setActiveChatInquiryIdState(null);
+          }
+          return;
+        }
         const serverEmail = data.customer.email.trim().toLowerCase();
         if (customerSession?.email.trim().toLowerCase() !== serverEmail) setActiveChatInquiryIdState(null);
         const hydrated = localCustomerPrefsService.signInWithEmail(

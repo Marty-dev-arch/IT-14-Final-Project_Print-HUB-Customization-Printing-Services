@@ -63,7 +63,7 @@ export function CustomerLoginPage() {
   );
   const isSignUp = authMode === 'signup';
   const loginLocationState = location.state as { returnTo?: unknown; returnState?: unknown } | null;
-  const requestedReturnTo = loginLocationState?.returnTo;
+  const requestedReturnTo = loginLocationState?.returnTo ?? new URLSearchParams(location.search).get('returnTo');
   const requestedReturnState = loginLocationState?.returnState;
   const returnState = requestedReturnState && typeof requestedReturnState === 'object'
     ? requestedReturnState as { serviceId?: string; draft?: ChatDraftPayload }
@@ -78,8 +78,12 @@ export function CustomerLoginPage() {
 
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
-  const [authStep, setAuthStep] = useState<'form' | 'forgot-email' | 'reset-code'>('form');
+  const verificationLinkClicked = new URLSearchParams(location.search).get('verification') === 'complete';
+  const [authStep, setAuthStep] = useState<'form' | 'forgot-email' | 'reset-code' | 'verify-email'>(
+    verificationLinkClicked ? 'verify-email' : 'form',
+  );
   const [emailInput, setEmailInput] = useState('');
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
   const [firstNameInput, setFirstNameInput] = useState('');
   const [middleNameInput, setMiddleNameInput] = useState('');
   const [lastNameInput, setLastNameInput] = useState('');
@@ -113,6 +117,84 @@ export function CustomerLoginPage() {
     script.defer = true;
     document.head.appendChild(script);
   }, [googleClientId, customerSession]);
+
+  useEffect(() => {
+    if (!verificationLinkClicked || IS_JSDOM) return;
+    setSubmitting(true);
+    void fetch(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' })
+      .then(async (response) => {
+        const data = await response.json() as {
+          verified?: boolean;
+          email?: string;
+          customer?: { fullName: string; email: string; avatarUrl?: string };
+          error?: string;
+        };
+        if (!response.ok) throw new Error(data.error || 'Unable to check your verification status.');
+        if (data.email) setPendingVerificationEmail(data.email);
+        if (data.verified && data.customer) {
+          signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+          navigate(returnTo, { replace: true, state: returnState });
+          return;
+        }
+        setAuthNotice('Your email is not verified yet. Open the verification link in your email, then check again.');
+      })
+      .catch((error: unknown) => {
+        setAuthError(error instanceof Error ? error.message : 'Unable to check your verification status.');
+      })
+      .finally(() => setSubmitting(false));
+  }, [verificationLinkClicked]);
+
+  async function checkEmailVerificationStatus() {
+    setSubmitting(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      const response = await fetch(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' });
+      const data = await response.json() as {
+        verified?: boolean;
+        email?: string;
+        customer?: { fullName: string; email: string; avatarUrl?: string };
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || 'Unable to check your verification status.');
+      if (data.email) setPendingVerificationEmail(data.email);
+      if (data.verified && data.customer) {
+        signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+        navigate(returnTo, { replace: true, state: returnState });
+        return;
+      }
+      setAuthNotice('Your email is not verified yet. Open the link in your inbox, then check again.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to check your verification status.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendCustomerVerificationEmail() {
+    setSubmitting(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      const response = await fetch(apiUrl('/api/auth/email/verification/resend'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ returnTo }),
+      });
+      const data = await response.json() as { verified?: boolean; message?: string; error?: string };
+      if (!response.ok) throw new Error(data.error || 'Unable to resend the verification email.');
+      if (data.verified) {
+        await checkEmailVerificationStatus();
+        return;
+      }
+      setAuthNotice(data.message || 'A new verification link has been sent. Check your inbox.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to resend the verification email.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleCredentialSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -166,15 +248,29 @@ export function CustomerLoginPage() {
               phoneNumber: phoneInput.replace(/\D/g, ''),
               password: passwordInput,
               termsAccepted,
+              returnTo,
             }
           : { email, password: passwordInput }),
       });
       const data = (await apiRes.json()) as {
         customer?: { fullName: string; email: string; avatarUrl?: string };
+        verificationRequired?: boolean;
+        emailSent?: boolean;
+        message?: string;
         error?: string;
       };
       if (!apiRes.ok || !data.customer) {
         throw new Error(data.error || (isSignUp ? 'Unable to create your account.' : 'Unable to log in.'));
+      }
+      if (data.verificationRequired) {
+        setPendingVerificationEmail(data.customer.email);
+        setAuthStep('verify-email');
+        if (data.emailSent === false) {
+          setAuthError(data.message || 'Your account was created, but the verification email could not be sent.');
+        } else {
+          setAuthNotice(data.message || 'Check your email for a verification link before continuing.');
+        }
+        return;
       }
       signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
       navigate(returnTo, { replace: true, state: returnState });
@@ -394,7 +490,9 @@ export function CustomerLoginPage() {
           </div>
 
           <h1 className="heading-style-h3 text-center">
-            {authStep === 'forgot-email'
+            {authStep === 'verify-email'
+              ? t('Verify your email')
+              : authStep === 'forgot-email'
               ? t('Forgot password?')
               : authStep === 'reset-code'
                 ? t('Reset your password')
@@ -453,7 +551,42 @@ export function CustomerLoginPage() {
             </div>
           ) : (
             <div className="mt-6">
-              {authStep === 'form' ? (
+              {authStep === 'verify-email' ? (
+                <div className="space-y-4 text-center">
+                  <div className="rounded-2xl border border-[#EAEAEA] bg-[#FAFAFA] p-5 sm:p-6">
+                    <CheckCircle2 className="mx-auto mb-3 h-9 w-9 text-[#1683a2]" aria-hidden="true" />
+                    <p className="text-sm leading-6 text-[var(--ink-muted)]">
+                      {t('Verify the email address')} <span className="font-semibold text-black">{pendingVerificationEmail || emailInput}</span>.
+                      {' '}{t('Open the link in your inbox. If you need a new link, choose Resend verification email, then return here to finish signing in.')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void checkEmailVerificationStatus()}
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0D0C22] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E1D33] disabled:opacity-60"
+                  >
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                    {t('I’ve verified my email')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void resendCustomerVerificationEmail()}
+                    className="w-full text-sm font-semibold text-[#1683a2] underline underline-offset-4 hover:text-[#0D0C22] disabled:opacity-60"
+                  >
+                    {t('Resend verification email')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleAuthModeChange('login')}
+                    className="w-full text-sm font-medium text-[var(--ink-muted)] underline underline-offset-4 hover:text-black"
+                  >
+                    {t('Back to log in')}
+                  </button>
+                </div>
+              ) : authStep === 'form' ? (
                 <>
                   <div role="tablist" aria-label={t('Account access')} className="mb-5 grid grid-cols-2 rounded-full bg-[#F1F3F5] p-1">
                     <button
