@@ -73,6 +73,7 @@ export function OrderRequestPage() {
   const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' } | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const prefetchedRequestRef = useRef<InquiryItem | null>(null);
   const replyInFlight = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -136,16 +137,19 @@ export function OrderRequestPage() {
   }, [detailId, selectedRequest?.id, selectedRequest?.status]);
 
   useEffect(() => {
-    setSelectedRequest(null);
+    const prefetchedRequest = prefetchedRequestRef.current?.id === detailId ? prefetchedRequestRef.current : null;
+    prefetchedRequestRef.current = null;
+    if (!prefetchedRequest) setSelectedRequest(null);
     setReplyText('');
     setReplyImageDataUrl(undefined);
     setDetailError(null);
     setDetailSuccess(null);
     if (!detailId) {
       setSelectedRequest(null);
+      setDetailLoading(false);
       return;
     }
-    void loadRequestDetail(detailId);
+    void loadRequestDetail(detailId, Boolean(prefetchedRequest));
     return startVisiblePolling(() => loadRequestDetail(detailId, true), 5000);
   }, [detailId, loadRequestDetail]);
 
@@ -427,7 +431,7 @@ export function OrderRequestPage() {
           </div>
           ) : (
           <div className="overflow-x-auto overscroll-x-contain" role="region" aria-label="Customer requests table; scroll horizontally on small screens" tabIndex={0}>
-            <table className="w-full min-w-[930px] text-left text-sm">
+            <table className="w-full min-w-[1120px] text-left text-sm">
               <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
                 <tr>
                   <th className="px-5 py-3.5">Request</th>
@@ -458,9 +462,20 @@ export function OrderRequestPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-xs text-[#667982]">{formatDateTime(request.submittedAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {request.status === 'Pending' && <>
+                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
+                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
+                        </>}
+                        <button type="button" onClick={() => {
+                          prefetchedRequestRef.current = request;
+                          setSelectedRequest(request);
+                          setStatusDraft(request.status);
+                          setDetailLoading(false);
+                          setDetailError(null);
+                          setSearchParams({ id: request.id });
+                        }} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />View request</button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -489,7 +504,7 @@ export function OrderRequestPage() {
 
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
             {detailSuccess && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
-            {detailLoading && !selectedRequest ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
+            {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
               <div className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem] lg:overflow-hidden">
                 <div className="min-w-0 space-y-4 p-4 sm:p-6 lg:overflow-y-auto">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
