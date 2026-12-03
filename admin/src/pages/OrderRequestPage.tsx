@@ -73,7 +73,6 @@ export function OrderRequestPage() {
   const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' } | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const replyInFlight = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -234,17 +233,16 @@ export function OrderRequestPage() {
     const { request, action } = pendingDecision;
     setDecisionBusy(true);
     setDecisionError(null);
-    setActionNotice(null);
     try {
       if (action === 'approve') {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/accept`, { method: 'POST' });
-        setActionNotice(`${request.referenceCode} approved and moved to To Create.`);
+        setDetailSuccess(`${request.referenceCode} approved and moved to To Create.`);
       } else {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/status`, {
           method: 'PATCH',
           body: { status: 'Cancelled' },
         });
-        setActionNotice(`${request.referenceCode} declined and marked Canceled.`);
+        setDetailSuccess(`${request.referenceCode} declined and marked Canceled.`);
       }
       setPendingDecision(null);
       await loadRequests(true);
@@ -358,8 +356,6 @@ export function OrderRequestPage() {
         </div>
       </section>
 
-      {actionNotice && <div role="status" className="rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348]">{actionNotice}</div>}
-
       <section aria-label="Filter by order status" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {statusCards.map((card) => {
           const Icon = card.icon;
@@ -431,7 +427,7 @@ export function OrderRequestPage() {
           </div>
           ) : (
           <div className="overflow-x-auto overscroll-x-contain" role="region" aria-label="Customer requests table; scroll horizontally on small screens" tabIndex={0}>
-            <table className="w-full min-w-[1080px] text-left text-sm">
+            <table className="w-full min-w-[930px] text-left text-sm">
               <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
                 <tr>
                   <th className="px-5 py-3.5">Request</th>
@@ -462,19 +458,9 @@ export function OrderRequestPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-xs text-[#667982]">{formatDateTime(request.submittedAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        {request.status === 'Pending' && <>
-                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]">
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approve
-                          </button>
-                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]">
-                            <X className="h-3.5 w-3.5" aria-hidden="true" /> Decline
-                          </button>
-                        </>}
-                        <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
-                        </button>
-                      </div>
+                      <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -518,7 +504,13 @@ export function OrderRequestPage() {
                   </section>
 
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
+                      {selectedRequest.status === 'Pending' && <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3.5 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
+                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3.5 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
+                      </div>}
+                    </div>
                     <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-4 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
                     {submittedDetails.length > 0 && <div className="mt-5 border-t border-[#EDF4F6] pt-4">
                       <h4 className="text-sm font-bold text-[#151515]">Service details</h4><p className="mt-1 text-xs text-[#667982]">Answers from the customer’s service form</p>
