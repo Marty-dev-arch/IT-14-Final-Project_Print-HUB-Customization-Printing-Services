@@ -375,7 +375,7 @@ export function AdminShell() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F5FAFC] flex flex-col lg:flex-row">
+    <div className={`${location.pathname === '/messages' ? 'h-dvh overflow-hidden' : 'min-h-screen'} bg-[#F5FAFC] flex flex-col lg:flex-row`}>
       <a href="#admin-main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[#151515] focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         Skip to main content
       </a>
@@ -430,7 +430,7 @@ export function AdminShell() {
       </aside>
 
       {/* Warm, open dashboard workspace */}
-      <main id="admin-main-content" tabIndex={-1} className="admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9">
+      <main id="admin-main-content" tabIndex={-1} className={`admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9 ${location.pathname === '/messages' ? 'min-h-0 overflow-hidden' : ''}`}>
         <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
           <div className="flex items-center text-sm text-[#667982]">
             <span className="font-semibold text-[#151515]">{currentPage?.label ?? 'Dashboard'}</span>
@@ -596,7 +596,7 @@ export function AdminShell() {
             </div>
           )}
         </header>
-        <div key={`${location.pathname}-${location.key}`} className="admin-page-enter">
+        <div key={`${location.pathname}-${location.key}`} className={location.pathname === '/messages' ? 'admin-page-enter flex min-h-0 flex-1 flex-col overflow-hidden' : 'admin-page-enter'}>
           <Outlet />
         </div>
       </main>

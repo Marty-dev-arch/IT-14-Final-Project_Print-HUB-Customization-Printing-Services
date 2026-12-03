@@ -349,7 +349,7 @@ export function MessagesPage() {
     : { email: '', phone: '' };
 
   return (
-    <div className="flex flex-1 flex-col w-full space-y-4">
+    <div className="flex min-h-0 flex-1 flex-col w-full space-y-4 overflow-hidden">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Message</h1>
@@ -420,8 +420,8 @@ export function MessagesPage() {
       )}
 
       {/* Spanned Full-Viewport 2-Column Inbox */}
-      <div className="grid min-h-[calc(100dvh-11.5rem)] w-full min-w-0 flex-1 overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white lg:grid-cols-12">
-        <div className={`${mobileConversationOpen ? 'hidden' : 'flex'} min-w-0 flex-col border-b border-[#DCE8ED] lg:col-span-4 lg:flex lg:border-b-0 lg:border-r`}>
+      <div className="grid min-h-0 w-full min-w-0 flex-1 overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white lg:grid-cols-12">
+        <div className={`${mobileConversationOpen ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col overflow-hidden border-b border-[#DCE8ED] lg:col-span-4 lg:flex lg:border-b-0 lg:border-r`}>
           <div className="border-b border-[#F5FAFC] p-3.5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#858585]" />
@@ -436,7 +436,7 @@ export function MessagesPage() {
             </div>
           </div>
 
-          <div className="flex-1 divide-y divide-[#F5FAFC] overflow-y-auto">
+          <div className="min-h-0 flex-1 divide-y divide-[#F5FAFC] overflow-y-auto overscroll-contain">
             {listLoading && inquiries.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#667982]" role="status">Loading customer messages…</div>
             ) : error && inquiries.length === 0 ? (
@@ -507,7 +507,7 @@ export function MessagesPage() {
           </div>
         </div>
 
-        <div className={`${mobileConversationOpen ? 'flex' : 'hidden'} min-w-0 flex-col lg:col-span-8 lg:flex`}>
+        <div className={`${mobileConversationOpen ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden lg:col-span-8 lg:flex`}>
           {!detail ? (
             <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
               <button type="button" onClick={() => setMobileConversationOpen(false)} className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] px-3 text-sm font-medium text-[#536F79] lg:hidden">
@@ -528,7 +528,7 @@ export function MessagesPage() {
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F5FAFC] px-4 py-4 sm:px-6">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#F5FAFC] px-4 py-4 sm:px-6">
                 <div className="flex items-center gap-3 min-w-0">
                   <button type="button" onClick={() => setMobileConversationOpen(false)} aria-label="Back to messages" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#DCE8ED] text-[#536F79] lg:hidden">
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -562,7 +562,7 @@ export function MessagesPage() {
 
               </div>
 
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#F5FAFC]/60 p-4 sm:p-6">
+              <div role="log" aria-label="Conversation messages" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#F5FAFC]/60 p-4 sm:p-6">
                 <div className="flex flex-col items-start gap-1">
                   <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[#DCE8ED] bg-white px-4 py-3 text-sm text-[#151515]">
                     <p className="whitespace-pre-wrap">{detail.inquiry.message}</p>
@@ -651,7 +651,7 @@ export function MessagesPage() {
                 })}
               </div>
 
-              <form onSubmit={handleSendReply} className="border-t border-[#F5FAFC] bg-white p-4 space-y-2.5">
+              <form onSubmit={handleSendReply} className="shrink-0 space-y-2.5 border-t border-[#F5FAFC] bg-white p-4">
                 {replyImageDataUrl && (
                   <div className="inline-flex items-center gap-2 rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] p-1.5">
                     <img
