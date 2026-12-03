@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Heart } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import type { ServiceItem } from '../types/domain';
@@ -23,8 +23,7 @@ function getPriceParts(price: string | null | undefined) {
 
 export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const { t } = useLanguage();
-  const navigate = useNavigate();
-  const { favoriteServiceIds, toggleFavoriteService, customerSession } = useAppStore();
+  const { favoriteServiceIds, toggleFavoriteService } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
   const price = getPriceParts(service.pricePhp);
   const images = SERVICE_GALLERY_IMAGES[service.id]
@@ -41,22 +40,6 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
     }, GALLERY_CYCLE_MS / images.length);
     return () => window.clearInterval(interval);
   }, [images.length, isHovered]);
-
-  const openOrder = () => {
-    const requestState = {
-      serviceId: service.id,
-      draft: {
-        text: `${service.serviceName}\n${service.description}\n${service.inquiryGuidance}`,
-        quantity: 1,
-        serviceNames: [service.serviceName],
-      },
-    };
-    if (!customerSession) {
-      navigate('/login?mode=signup', { state: { returnTo: `/services/${service.slug}` } });
-      return;
-    }
-    navigate('/request', { state: requestState });
-  };
 
   return (
     <article
@@ -141,14 +124,6 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
               </>
             )}
           </div>
-          <button
-            type="button"
-            className="service-catalog-card__order"
-            onClick={openOrder}
-            aria-label={`${t(customerSession ? 'Request Now' : 'Sign Up')}: ${t(service.serviceName)}`}
-          >
-            <span>{t(customerSession ? 'Request Now' : 'Sign Up')}</span>
-          </button>
         </footer>
       </div>
     </article>
