@@ -71,23 +71,21 @@ export function UserManagementPage() {
 
       <div className="overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white">
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[860px] text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-xs font-semibold uppercase tracking-wide text-[#667982]">
               <tr>
                 <th className="px-4 py-3.5">Customer</th>
                 <th className="px-4 py-3.5">Account</th>
-                <th className="px-4 py-3.5">Completed orders</th>
                 <th className="px-4 py-3.5">Signed up</th>
                 <th className="px-4 py-3.5">Last sign-in</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EDF4F6]">
-              {loading ? <tr><td colSpan={5} className="px-5 py-14 text-center text-[#667982]">Loading registered users…</td></tr>
-                : users.length === 0 ? <tr><td colSpan={5} className="px-5 py-14 text-center text-[#667982]">{search ? 'No users match your search.' : 'No website accounts have signed up yet.'}</td></tr>
+              {loading ? <tr><td colSpan={4} className="px-5 py-14 text-center text-[#667982]">Loading registered users…</td></tr>
+                : users.length === 0 ? <tr><td colSpan={4} className="px-5 py-14 text-center text-[#667982]">{search ? 'No users match your search.' : 'No website accounts have signed up yet.'}</td></tr>
                   : users.map((user) => <tr key={user.id} className="hover:bg-[#F5FAFC]">
                     <td className="px-4 py-3.5"><p className="font-semibold text-[#151515]">{user.fullName || 'Name unavailable'}</p><p className="mt-0.5 text-xs text-[#667982]">{user.email}</p>{user.phoneNumber && <p className="mt-0.5 text-xs text-[#667982]">{user.phoneNumber}</p>}</td>
                     <td className="px-4 py-3.5"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${user.emailVerified ? 'bg-[#EAF5EC] text-[#356348]' : 'bg-[#FFF7ED] text-[#9A4E0A]'}`}>{user.emailVerified ? 'Verified' : 'Email unverified'}</span><p className="mt-1.5 text-xs text-[#667982]">{user.signInMethod}</p></td>
-                    <td className="px-4 py-3.5"><span className="font-semibold text-[#151515]">{user.completedOrderCount}</span><span className="ml-1 text-xs text-[#667982]">{user.completedOrderCount === 1 ? 'order' : 'orders'}</span></td>
                     <td className="px-4 py-3.5 text-xs text-[#536F79]">{formatUserDate(user.createdAt)}</td>
                     <td className="px-4 py-3.5 text-xs text-[#536F79]">{formatUserDate(user.lastLoginAt)}</td>
                   </tr>)}
@@ -100,7 +98,7 @@ export function UserManagementPage() {
             : users.length === 0 ? <p className="px-5 py-14 text-center text-sm text-[#667982]">{search ? 'No users match your search.' : 'No website accounts have signed up yet.'}</p>
               : users.map((user) => <article key={user.id} className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate text-sm font-semibold text-[#151515]">{user.fullName || 'Name unavailable'}</h2><p className="mt-1 break-all text-xs text-[#667982]">{user.email}</p>{user.phoneNumber && <p className="mt-1 text-xs text-[#667982]">{user.phoneNumber}</p>}</div><span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${user.emailVerified ? 'bg-[#EAF5EC] text-[#356348]' : 'bg-[#FFF7ED] text-[#9A4E0A]'}`}>{user.emailVerified ? 'Verified' : 'Unverified'}</span></div>
-                <div className="grid grid-cols-2 gap-3 border-t border-[#EDF4F6] pt-3 text-xs"><div><p className="text-[#667982]">Completed orders</p><p className="mt-1 font-semibold text-[#151515]">{user.completedOrderCount}</p></div><div><p className="text-[#667982]">Sign-in method</p><p className="mt-1 font-medium text-[#151515]">{user.signInMethod}</p></div><div><p className="text-[#667982]">Signed up</p><p className="mt-1 font-medium text-[#151515]">{formatUserDate(user.createdAt)}</p></div><div><p className="text-[#667982]">Last sign-in</p><p className="mt-1 font-medium text-[#151515]">{formatUserDate(user.lastLoginAt)}</p></div></div>
+                <div className="grid grid-cols-2 gap-3 border-t border-[#EDF4F6] pt-3 text-xs"><div><p className="text-[#667982]">Sign-in method</p><p className="mt-1 font-medium text-[#151515]">{user.signInMethod}</p></div><div><p className="text-[#667982]">Signed up</p><p className="mt-1 font-medium text-[#151515]">{formatUserDate(user.createdAt)}</p></div><div><p className="text-[#667982]">Last sign-in</p><p className="mt-1 font-medium text-[#151515]">{formatUserDate(user.lastLoginAt)}</p></div></div>
               </article>)}
         </div>
 

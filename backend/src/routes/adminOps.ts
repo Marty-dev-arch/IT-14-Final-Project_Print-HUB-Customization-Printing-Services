@@ -755,19 +755,8 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const search = cleanText(req.query.search);
     const page = Math.max(1, Number(req.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 25) || 25));
-    const [accounts, inquiries] = await Promise.all([
-      store.listCustomerAccounts(search),
-      store.listInquiries({ status: 'All' }),
-    ]);
+    const accounts = await store.listCustomerAccounts(search);
     const registeredUsers = accounts.map((account) => {
-      const normalizedEmail = account.email.trim().toLowerCase();
-      const completedOrderCount = inquiries.filter((inquiry) =>
-        inquiry.status === 'Completed' &&
-        inquiry.serviceId !== 'General Inquiry' &&
-        ((account.customerId && inquiry.customerId === account.customerId) ||
-          inquiry.customerEmail?.trim().toLowerCase() === normalizedEmail ||
-          inquiry.customerContactSnapshot.toLowerCase().includes(normalizedEmail)),
-      ).length;
       return {
         id: account.id,
         fullName: account.fullName,
@@ -777,7 +766,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         signInMethod: account.googleSub ? 'Google' : 'Email and password',
         createdAt: account.createdAt,
         lastLoginAt: account.lastLoginAt,
-        completedOrderCount,
       };
     });
     const total = registeredUsers.length;

@@ -87,7 +87,6 @@ export interface RegisteredUserItem {
   signInMethod: 'Google' | 'Email and password';
   createdAt: string;
   lastLoginAt: string;
-  completedOrderCount: number;
 }
 
 export interface ActivityLogItem {
