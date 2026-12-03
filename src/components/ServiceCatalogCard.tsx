@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Heart } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import type { ServiceItem } from '../types/domain';
@@ -32,9 +32,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const loopedImages = images.length > 1 ? [...images, ...images] : images;
   const [isHovered, setIsHovered] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const description = t(service.description);
-  const canExpandDescription = description.length > 52;
 
   useEffect(() => {
     if (!isHovered || images.length < 2) return;
@@ -62,7 +60,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
 
   return (
     <article
-      className={`service-catalog-card${service.id === 'refrigerator-magnets' ? ' service-catalog-card--magnets' : ''}`}
+      className="service-catalog-card"
       onMouseEnter={() => {
         setActiveImageIndex(0);
         setIsHovered(true);
@@ -72,13 +70,13 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         setActiveImageIndex(0);
       }}
     >
+      <Link
+        to={`/services/${service.slug}`}
+        className="service-catalog-card__details-link"
+        aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
+      />
       <div className="service-catalog-card__photo">
-        <button
-          type="button"
-          className="service-catalog-card__photo-link"
-          onClick={openOrder}
-          aria-label={`${t('Open')} ${t(service.serviceName)} ${t('order page')}`}
-        >
+        <div className="service-catalog-card__photo-link" aria-hidden="true">
           <span
             className={`service-catalog-card__image-track${images.length > 1 ? ' is-gallery' : ''}`}
             style={{ width: `${loopedImages.length * 100}%` }}
@@ -103,7 +101,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
               );
             })}
           </span>
-        </button>
+        </div>
         <button
           type="button"
           className={`service-catalog-card__favorite${isFavorite ? ' is-favorite' : ''}`}
@@ -124,19 +122,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         <div className="service-catalog-card__copy">
           <p className="service-catalog-card__category">{t(service.categoryLabel)}</p>
           <h2 className="service-catalog-card__name">{t(service.serviceName)}</h2>
-          <p className={`service-catalog-card__description${descriptionExpanded ? ' is-expanded' : ''}`}>
-            {description}
-          </p>
-          {canExpandDescription && (
-            <button
-              type="button"
-              className="service-catalog-card__read-more"
-              onClick={() => setDescriptionExpanded((expanded) => !expanded)}
-              aria-expanded={descriptionExpanded}
-            >
-              {t(descriptionExpanded ? 'Read less' : 'Read more')}
-            </button>
-          )}
+          <p className="service-catalog-card__description">{description}</p>
         </div>
 
         <footer className="service-catalog-card__footer">

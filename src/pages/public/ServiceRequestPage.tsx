@@ -232,6 +232,11 @@ export function ServiceRequestPage() {
             <span>{t('Details confirmed directly with the shop')}</span>
           </div>
 
+          <div className="mt-4">
+            <p className="text-sm leading-6 text-[#687b84]">{t(service.description)}</p>
+            {service.sizeNote && <p className="mt-2 text-xs font-medium leading-5 text-[#52707b]">{t(service.sizeNote)}</p>}
+          </div>
+
           <div className="mt-4 bg-[#fafafa] px-4 py-4 sm:px-5">
             <span className="text-sm text-[#777777]">{t('Price guide')}</span>
             <p className="mt-1 text-2xl font-semibold text-[#087fa1]">{priceGuide}</p>

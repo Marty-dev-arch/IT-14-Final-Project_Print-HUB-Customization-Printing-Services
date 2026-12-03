@@ -313,6 +313,7 @@
 }
 
 .service-catalog-card {
+  position: relative;
   display: flex;
   width: 100%;
   height: 360px;
@@ -329,6 +330,18 @@
   transform: translateY(-4px);
   border-color: #d5e3e8;
   box-shadow: 0 16px 34px rgb(26 50 60 / 12%);
+}
+
+.service-catalog-card__details-link {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.service-catalog-card__details-link:focus-visible {
+  outline: 3px solid #1683a2;
+  outline-offset: -3px;
 }
 
 .service-catalog-card__photo {
@@ -494,10 +507,6 @@
   -webkit-line-clamp: 2;
 }
 
-.service-catalog-card__read-more {
-  display: none;
-}
-
 .service-catalog-card__footer {
   display: flex;
   min-height: 58px;
@@ -544,6 +553,8 @@
 }
 
 .service-catalog-card__order {
+  position: relative;
+  z-index: 2;
   display: grid;
   width: 44px;
   height: 44px;
@@ -827,18 +838,21 @@
 
   .what-we-print-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
     gap: 14px 12px;
   }
 
   .what-we-print-grid__item {
-    height: auto;
-    align-self: start;
+    display: flex;
+    min-width: 0;
+    align-self: stretch;
   }
 
   .service-catalog-card {
-    height: auto;
-    min-height: 0;
-    align-self: start;
+    height: 284px;
+    min-height: 284px;
+    flex: 1;
+    align-self: stretch;
     border-radius: 13px;
   }
 
@@ -847,15 +861,18 @@
   }
 
   .service-catalog-card__body {
-    display: block;
-    flex: none;
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
     padding: 10px 10px 0;
   }
 
   .service-catalog-card__copy {
-    display: flow-root;
-    flex: none;
-    overflow: visible;
+    display: block;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
   }
 
   .service-catalog-card__name {
@@ -865,43 +882,6 @@
   .service-catalog-card__description {
     font-size: 11px;
     line-height: 1.38;
-  }
-
-  .service-catalog-card__description.is-expanded {
-    display: block;
-    overflow: visible;
-    -webkit-line-clamp: unset;
-  }
-
-  .service-catalog-card--magnets .service-catalog-card__description {
-    -webkit-line-clamp: 1;
-  }
-
-  .service-catalog-card--magnets .service-catalog-card__description.is-expanded {
-    display: block;
-    overflow: visible;
-    -webkit-line-clamp: unset;
-  }
-
-  .service-catalog-card__read-more {
-    display: inline-flex;
-    min-height: 24px;
-    align-items: center;
-    margin-top: 3px;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: #1683a2;
-    font: inherit;
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .service-catalog-card__read-more:focus-visible {
-    outline: 2px solid #1683a2;
-    outline-offset: 2px;
-    border-radius: 3px;
   }
 
   .service-catalog-card__footer {
@@ -934,7 +914,7 @@
   }
 
   .service-catalog-card {
-    height: auto;
+    height: clamp(270px, 76vw, 292px);
     min-height: 0;
   }
 
@@ -982,7 +962,7 @@
   }
 
   .service-catalog-card {
-    height: auto;
+    height: 270px;
     min-height: 0;
   }
 
