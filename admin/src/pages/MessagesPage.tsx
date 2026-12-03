@@ -568,7 +568,7 @@ export function MessagesPage() {
                     <p className="whitespace-pre-wrap">{detail.inquiry.message}</p>
                   </div>
                   <span className="px-1 text-[11px] text-[#858585] tabular-nums">
-                    {detail.inquiry.customerNameSnapshot} · {formatDateTime(detail.inquiry.submittedAt)}
+                    {formatDateTime(detail.inquiry.submittedAt)}
                   </span>
                 </div>
 
@@ -635,7 +635,7 @@ export function MessagesPage() {
                       <span className="px-1 text-[11px] text-[#858585] tabular-nums">
                         {pending?.delivery === 'sending'
                           ? 'Sending…'
-                          : `${isAdmin ? 'You' : resp.adminDisplayName} · ${formatDateTime(resp.respondedAt)}`}
+                          : formatDateTime(resp.respondedAt)}
                       </span>
                       {pending?.delivery === 'failed' && (
                         <button

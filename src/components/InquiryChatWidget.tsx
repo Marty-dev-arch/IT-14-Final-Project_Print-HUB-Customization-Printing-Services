@@ -1386,10 +1386,6 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
                           </div>
                         )}
                         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B6B6B]">
-                          <span className="font-medium text-[#151515]">
-                            {response.adminDisplayName}
-                          </span>
-                          <span aria-hidden="true">·</span>
                           <span>{formatDateTime(response.respondedAt)}</span>
                         </div>
                       </div>
@@ -1403,9 +1399,6 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
                         <div className="rounded-[18px] rounded-tl-[6px] border border-[#ECECEC] bg-white px-4 py-2.5 text-[13px] leading-relaxed text-[#151515] shadow-[0_3px_12px_rgba(21,21,21,0.06)]">
                           <p className="whitespace-pre-wrap break-words">{autoReply}</p>
                         </div>
-                        <span className="px-1 text-[11px] text-[#6B6B6B]">
-                          {t('RJ Print HUB Bot Auto Reply')}
-                        </span>
                       </div>
                     </div>
                   )}
