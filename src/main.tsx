@@ -7,8 +7,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import { loadServiceOverrides } from './data/services';
 import './styles/index.css';
 
-async function startApp() {
-  await loadServiceOverrides();
+function startApp() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <BrowserRouter>
@@ -20,6 +19,9 @@ async function startApp() {
       </BrowserRouter>
     </StrictMode>,
   );
+  // Render the bundled storefront first so a slow or unavailable backend
+  // cannot leave the entire customer site white while service overrides load.
+  void loadServiceOverrides();
 }
 
-void startApp();
+startApp();
