@@ -14,15 +14,6 @@ import './customer-login.css';
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
 
-const AUTH_SHOWCASE_SERVICE_IDS = [
-  'document-printing',
-  'photo-copy',
-  't-shirt-logo-printing',
-  'souvenir-making',
-  'lamination',
-  'custom-keychains',
-] as const;
-
 const AUTH_SHOWCASE_IMAGE_OVERRIDES: Readonly<Record<string, string>> = {
   't-shirt-logo-printing': '/blog/school-prints.jpg',
 };
@@ -87,10 +78,9 @@ export function CustomerLoginPage() {
     ? requestedReturnTo
     : '/';
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
-  const authShowcaseServices = AUTH_SHOWCASE_SERVICE_IDS.flatMap((serviceId) => {
-    const service = SERVICES.find((candidate) => candidate.id === serviceId);
-    const imageSrc = service && (AUTH_SHOWCASE_IMAGE_OVERRIDES[serviceId] ?? service.imageSrc);
-    return service && imageSrc ? [{ ...service, imageSrc }] : [];
+  const authShowcaseServices = SERVICES.flatMap((service) => {
+    const imageSrc = AUTH_SHOWCASE_IMAGE_OVERRIDES[service.id] ?? service.imageSrc;
+    return imageSrc ? [{ ...service, imageSrc }] : [];
   });
 
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
@@ -855,7 +845,7 @@ export function CustomerLoginPage() {
         </div>
 
         <section className="mx-auto mt-8 grid w-full max-w-[24rem] grid-cols-2 gap-3 lg:hidden" aria-label="Printing services">
-          {authShowcaseServices.slice(0, 4).map((service) => (
+          {authShowcaseServices.map((service) => (
             <article key={service.id} className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
               <img
                 src={service.imageSrc}
