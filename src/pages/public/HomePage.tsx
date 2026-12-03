@@ -118,8 +118,8 @@ export function HomePage() {
             </p>
 
             <div className="printula-rise printula-delay-2 mt-8 flex flex-wrap items-center gap-4">
-              <Link id="hero-inquiry-cta" to="/services" className="btn-printula">
-                {t('Explore Services')}
+              <Link id="hero-inquiry-cta" to={isSignedIn ? '/services' : '/login'} className="btn-printula">
+                {t(isSignedIn ? 'Explore Services' : 'Get Started')}
               </Link>
               <Link to={isSignedIn ? '/requests' : '/login'} className="btn-printula-soft">
                 {t(isSignedIn ? 'View Request' : 'Log In')}
