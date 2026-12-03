@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, CheckCircle2, FileText, MapPin, Minus, Plus, Upload, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { CustomerAddressMapPicker } from './CustomerAddressMapPicker';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -123,6 +123,7 @@ export function InquiryForm({
   onCancelEdit,
 }: InquiryFormProps) {
   const { t } = useLanguage();
+  const location = useLocation();
   const { services, customerSession, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
   const isContact = mode === 'contact';
   const hideContactFields = showAddressControl && Boolean(customerSession);
@@ -1404,7 +1405,30 @@ export function InquiryForm({
                   )}
                 </div>
               ) : (
-                <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                  <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
+                  {customerAddresses.length === 0 && (
+                    customerSession ? (
+                      <button
+                        type="button"
+                        onClick={() => setAddingAddress(true)}
+                        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        {t('Add Address')}
+                      </button>
+                    ) : (
+                      <Link
+                        to="/login"
+                        state={{ returnTo: location.pathname, returnState: location.state }}
+                        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        {t('Add Address')}
+                      </Link>
+                    )
+                  )}
+                </div>
               )}
               {customerAddresses.length > 0 && (
                 <button
