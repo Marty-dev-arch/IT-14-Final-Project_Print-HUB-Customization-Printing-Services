@@ -32,16 +32,8 @@ export function ContactPage() {
     <div>
       <section className="py-14 sm:py-16 lg:py-[4.375rem]">
         <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
-          {/*Top Row: Left 3D Green Phone Image + Wide Right Studio Banner */}
+          {/* Contact page studio banner */}
           <div className="printula-rise flex flex-col gap-5 md:flex-row md:items-start">
-            <div className="hidden overflow-hidden rounded-[10px] border border-[var(--line)] bg-[#DCDCDC] md:block md:w-[297px] md:h-[11.25rem] shrink-0">
-              <img
-                src="/contact-phone.png"
-                alt="Green studio handset for RJ Print HUB inquiries"
-                className="h-full w-full object-cover"
-              />
-            </div>
-
             <div className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] h-48 sm:h-56 md:h-[16rem] md:flex-1">
               <img
                 src="/rjhub-shop-exterior.jpg"
