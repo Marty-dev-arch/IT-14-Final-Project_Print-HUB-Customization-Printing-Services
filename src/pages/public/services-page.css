@@ -419,6 +419,14 @@
   fill: currentColor;
 }
 
+@media (min-width: 821px) {
+  .service-catalog-card__favorite svg {
+    width: 24px;
+    height: 24px;
+    stroke-width: 2.25;
+  }
+}
+
 .service-catalog-card__counter {
   position: absolute;
   z-index: 2;
