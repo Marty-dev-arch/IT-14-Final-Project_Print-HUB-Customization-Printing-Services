@@ -1880,10 +1880,12 @@
   }
 
   .mug-artwork-controls__upload small {
-    grid-column: 2;
-    margin-top: -7px;
-    white-space: normal;
-    line-height: 1.15;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .mug-artwork-controls__actions {
