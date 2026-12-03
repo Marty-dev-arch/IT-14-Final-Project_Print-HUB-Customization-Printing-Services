@@ -61,7 +61,7 @@ export function KeychainArtworkControls({
       onArtworkChange(reader.result);
       onAdjustmentChange({ horizontal: 0, vertical: 0, zoom: 1 });
       setEditing(false);
-      setFeedback(`${file.name} added as a preview.`);
+      setFeedback('Artwork added as a preview.');
     };
     reader.onerror = () => setFeedback('This image could not be opened. Try another file.');
     reader.readAsDataURL(file);

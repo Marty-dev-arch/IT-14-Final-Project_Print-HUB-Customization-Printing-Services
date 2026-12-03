@@ -1889,12 +1889,29 @@
   }
 
   .mug-artwork-controls__actions {
-    gap: 0;
+    justify-content: flex-end;
+    gap: 4px;
   }
 
   .mug-artwork-controls__actions button {
-    padding-inline: 4px;
-    font-size: 11px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+
+  .mug-artwork-controls__summary {
+    justify-content: space-between;
+  }
+
+  .mug-artwork-controls__summary-copy,
+  .mug-artwork-controls__actions button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .mug-artwork-controls__actions .mug-artwork-controls__remove {
