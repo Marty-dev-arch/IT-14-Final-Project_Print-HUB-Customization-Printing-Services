@@ -596,6 +596,66 @@ export function createPublicRouter(store: BackendStore): Router {
     res.json({ message: 'If an account exists for that email, password reset instructions have been sent.' });
   });
 
+  router.post('/auth/password/change', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Sign in again to change your password.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!currentPassword || currentPassword.length > 128 || newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'Enter your current password and a new password between 8 and 128 characters.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    const ipLimit = await enforceRateLimit(store, 'pub_customer_password_change_ip', [ip], 10, 900);
+    const accountLimit = await enforceRateLimit(store, 'pub_customer_password_change_account', [account.id], 5, 900);
+    if (!ipLimit.allowed || !accountLimit.allowed) {
+      const retryAfterSec = Math.max(ipLimit.allowed ? 0 : ipLimit.retryAfterSec, accountLimit.allowed ? 0 : accountLimit.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many password change attempts. Please wait and try again.' });
+      return;
+    }
+
+    if (!account.passwordHash) {
+      res.status(400).json({ error: 'This account does not have a password. Use the sign-in provider linked to your account.' });
+      return;
+    }
+    if (!(await verifyCustomerPassword(currentPassword, account.passwordHash))) {
+      res.status(401).json({ error: 'Your current password is incorrect.' });
+      return;
+    }
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'Choose a new password that is different from your current password.' });
+      return;
+    }
+
+    const updated = await store.updateCustomerPassword(account.email, await hashCustomerPassword(newPassword));
+    if (!updated) {
+      res.status(409).json({ error: 'We could not update this password. Please try again.' });
+      return;
+    }
+
+    await store.revokeCustomerSessionsForAccount(account.id);
+    await issueCustomerSession(account, res);
+    await store.appendActivityLog({
+      actorType: 'customer',
+      actorId: account.id,
+      actorIdentity: account.email,
+      category: 'customer_auth',
+      action: 'CUSTOMER_PASSWORD_CHANGE',
+      description: `Customer ${account.fullName} changed their password.`,
+      targetType: 'customer_account',
+      targetId: account.id,
+      metadata: { ip },
+    });
+    res.json({ message: 'Password changed successfully.' });
+  });
+
   router.post('/auth/password/reset', async (req, res) => {
     const ip = getClientIp(req);
     const body = (req.body ?? {}) as Record<string, unknown>;

@@ -7,6 +7,7 @@ import { StudioModal } from '../../components/StudioModal';
 import { CustomerAddressMapPicker } from '../../components/CustomerAddressMapPicker';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { apiUrl } from '../../lib/api';
 import { isValidPhPhone, sanitizePhPhone } from '../../lib/validation';
 import type { CustomerAddress } from '../../types/domain';
 
@@ -41,6 +42,11 @@ export function ProfileSettingsPage() {
   const [openAddressMenuKey, setOpenAddressMenuKey] = useState<string | null>(null);
   const [addressPendingDelete, setAddressPendingDelete] = useState<{ index: number; label: string } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSaving, setPasswordSaving] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   useEffect(() => {
@@ -124,6 +130,42 @@ export function ProfileSettingsPage() {
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to save this address. Please try again.');
       throw error;
+    }
+  }
+
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordError(null);
+    setStatusMessage(null);
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError(t('New passwords do not match.'));
+      return;
+    }
+    if (currentPassword === newPassword) {
+      setPasswordError(t('Choose a new password that is different from your current password.'));
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      const response = await fetch(apiUrl('/api/auth/password/change'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
+      if (!response.ok) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : t('Unable to change your password. Please try again.'));
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setStatusMessage(typeof payload?.message === 'string' ? payload.message : t('Password changed successfully.'));
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : t('Unable to change your password. Please try again.'));
+    } finally {
+      setPasswordSaving(false);
     }
   }
 
@@ -576,9 +618,68 @@ export function ProfileSettingsPage() {
                       </a>
                     </div>
                   ) : customerSession?.provider === 'email' ? (
-                    <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">
-                      {t('Sign out, then use Forgot password on the sign-in page to reset your password.')}
-                    </p>
+                    <div className="mt-4 max-w-xl">
+                      <p className="mb-4 text-sm leading-6 text-[var(--ink-muted)]">
+                        {t('Use your current password to set a new one. Other signed-in sessions will be signed out.')}
+                      </p>
+                      <form onSubmit={handleChangePassword} className="space-y-4">
+                        <div className="space-y-1.5">
+                          <label htmlFor="current-password" className="text-sm font-medium text-[var(--ink-strong)]">{t('Current password')}</label>
+                          <input
+                            id="current-password"
+                            type="password"
+                            autoComplete="current-password"
+                            minLength={1}
+                            maxLength={128}
+                            required
+                            value={currentPassword}
+                            onChange={(event) => { setCurrentPassword(event.target.value); setPasswordError(null); }}
+                            className="h-12 w-full rounded-xl border border-[var(--line)] bg-white px-4 text-sm text-[var(--ink-strong)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label htmlFor="new-password" className="text-sm font-medium text-[var(--ink-strong)]">{t('New password')}</label>
+                          <input
+                            id="new-password"
+                            type="password"
+                            autoComplete="new-password"
+                            minLength={8}
+                            maxLength={128}
+                            required
+                            value={newPassword}
+                            onChange={(event) => { setNewPassword(event.target.value); setPasswordError(null); }}
+                            className="h-12 w-full rounded-xl border border-[var(--line)] bg-white px-4 text-sm text-[var(--ink-strong)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
+                          />
+                          <p className="text-xs text-[var(--ink-muted)]">{t('Use at least 8 characters.')}</p>
+                        </div>
+                        <div className="space-y-1.5">
+                          <label htmlFor="confirm-new-password" className="text-sm font-medium text-[var(--ink-strong)]">{t('Confirm new password')}</label>
+                          <input
+                            id="confirm-new-password"
+                            type="password"
+                            autoComplete="new-password"
+                            minLength={8}
+                            maxLength={128}
+                            required
+                            value={confirmNewPassword}
+                            onChange={(event) => { setConfirmNewPassword(event.target.value); setPasswordError(null); }}
+                            className="h-12 w-full rounded-xl border border-[var(--line)] bg-white px-4 text-sm text-[var(--ink-strong)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
+                          />
+                        </div>
+                        {passwordError && (
+                          <p role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">
+                            {t(passwordError)}
+                          </p>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={passwordSaving}
+                          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#38BDF8] px-5 py-2.5 text-sm font-semibold text-black transition-colors hover:bg-[#0EA5E9] disabled:cursor-wait disabled:opacity-60"
+                        >
+                          {t(passwordSaving ? 'Changing password…' : 'Change Password')}
+                        </button>
+                      </form>
+                    </div>
                   ) : (
                     <p className="mt-4 rounded-xl border border-[var(--line)] px-4 py-5 text-sm leading-6 text-[var(--ink-muted)]">
                       {t('Sign in as a customer to manage password settings.')}
