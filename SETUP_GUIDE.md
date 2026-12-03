@@ -26,6 +26,7 @@ This repository contains **three isolated deployable applications** wired to one
    - `supabase/migrations/0012_customer_addresses.sql`
    - `supabase/migrations/0013_service_role_privileges.sql`
    - `supabase/migrations/0014_customer_password_accounts.sql`
+   - `supabase/migrations/0015_general_inquiry_message_length.sql`
 3. From **Project Settings → API**, copy:
    - `Project URL` (`SUPABASE_URL` / `VITE_SUPABASE_URL`)
    - `anon public` key (`VITE_SUPABASE_ANON_KEY`)
