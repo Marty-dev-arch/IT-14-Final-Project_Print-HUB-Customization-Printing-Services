@@ -283,7 +283,7 @@ export function HomePage() {
             </p>
             <div className="mt-6">
               <button type="button" onClick={() => openInquiryChat()} className="btn-printula">
-                {t('Send an Inquiry')}
+                {t('Explore Services')}
               </button>
             </div>
           </div>

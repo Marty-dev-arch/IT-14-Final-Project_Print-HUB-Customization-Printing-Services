@@ -42,7 +42,7 @@ export function AboutPage() {
 
             <div className="printula-rise printula-delay-2 mt-8">
               <button type="button" onClick={() => openInquiryChat()} className="btn-printula">
-                {t('Send an Inquiry')}
+                {t('Explore Services')}
               </button>
             </div>
           </div>
