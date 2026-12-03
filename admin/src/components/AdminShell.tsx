@@ -103,6 +103,7 @@ export function AdminShell() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationInquiries, setNotificationInquiries] = useState<InquiryItem[]>([]);
+  const [orderRequestCount, setOrderRequestCount] = useState(0);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
 
@@ -150,7 +151,10 @@ export function AdminShell() {
           apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=active'),
           apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=order-requests'),
         ]);
-        if (active) setNotificationInquiries([...messages.inquiries, ...requests.inquiries]);
+        if (active) {
+          setNotificationInquiries([...messages.inquiries, ...requests.inquiries]);
+          setOrderRequestCount(requests.inquiries.length);
+        }
       } catch {
         // Keep the last notification snapshot available while the API reconnects.
       }
@@ -275,11 +279,11 @@ export function AdminShell() {
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const badgeCount = item.to === '/order-request'
-            ? newRequestCount
+            ? orderRequestCount
             : item.to === '/messages'
               ? unreadMessageCount
               : 0;
-          const badgeDescription = item.to === '/order-request' ? 'new or unreviewed customer requests' : 'unread messages';
+          const badgeDescription = item.to === '/order-request' ? 'customer order requests' : 'unread messages';
           const accessibleLabel = badgeCount > 0 ? `${item.label}, ${badgeCount} ${badgeDescription}` : item.label;
           return (
             <NavLink
