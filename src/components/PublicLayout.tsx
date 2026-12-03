@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Printer, Settings, Trash2, User, X } from 'lucide-react';
+import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Minus, Phone, Plus, Printer, Settings, Trash2, User } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../data/services';
@@ -24,7 +24,6 @@ function notificationSeenKey(email: string) {
 
 export function PublicLayout() {
   const { language, setLanguage, t } = useLanguage();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -49,11 +48,6 @@ export function PublicLayout() {
     }
   }, [location.pathname, location.key]);
   useEffect(() => {
-    if (mobileOpen) {
-      setHeaderHidden(false);
-      return;
-    }
-
     let previousScrollY = window.scrollY;
     let lastDirection = 0;
     let accumulatedScroll = 0;
@@ -84,18 +78,7 @@ export function PublicLayout() {
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [mobileOpen]);
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileOpen(false);
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [mobileOpen]);
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [location.pathname, location.key]);
+  }, []);
   useEffect(() => {
     if (!notificationsOpen) return;
 
@@ -528,7 +511,7 @@ export function PublicLayout() {
 
               </>
             ) : (
-              <div className="hidden items-center gap-2 sm:flex">
+              <div className="flex items-center gap-1 sm:gap-2">
                 <Link
                   to="/login"
                   className="btn-printula-soft inline-flex h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none"
@@ -537,24 +520,12 @@ export function PublicLayout() {
                 </Link>
                 <Link
                   to="/login?mode=signup"
-                  className="btn-printula-inverted inline-flex h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none"
+                  className="btn-printula-inverted hidden h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none sm:inline-flex"
                 >
                   {t('Sign Up')}
                 </Link>
               </div>
             )}
-
-
-            <button
-              type="button"
-              onClick={() => setMobileOpen((prev) => !prev)}
-              aria-expanded={mobileOpen}
-              aria-controls="public-mobile-navigation"
-              aria-label={t(mobileOpen ? 'Close navigation menu' : 'Open navigation menu')}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] text-black lg:hidden"
-            >
-              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
           </div>
 
           {/* Webflow Half-Screen Right Favorites Drawer (Text & Quantity Focused) */}
@@ -665,45 +636,6 @@ export function PublicLayout() {
           </StudioModal>
         </div>
 
-        <div id="public-mobile-navigation" className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-5rem)] overflow-y-auto border-t border-[var(--line)] bg-[var(--paper)] px-4 py-4 lg:hidden`}>
-            <nav aria-label={t('Account menu')} className="flex flex-col gap-2">
-              {isSignedIn ? (
-                <>
-                  <Link
-                    to="/settings"
-                    onClick={() => setMobileOpen(false)}
-                    className="min-h-11 rounded-lg px-3 py-3 text-base font-medium text-[#151515]"
-                  >
-                    {t('Settings')}
-                  </Link>
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="btn-printula mt-2 w-full"
-                  >
-                    {activeName ?? t('Account')}
-                  </Link>
-                </>
-              ) : (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="btn-printula-soft inline-flex h-10 w-full shrink-0 !px-2 !py-0 !text-sm !leading-none"
-                  >
-                    {t('Log In')}
-                  </Link>
-                  <Link
-                    to="/login?mode=signup"
-                    onClick={() => setMobileOpen(false)}
-                    className="btn-printula-inverted inline-flex h-10 w-full shrink-0 !px-2 !py-0 !text-sm !leading-none"
-                  >
-                    {t('Sign Up')}
-                  </Link>
-                </div>
-              )}
-            </nav>
-        </div>
       </header>
 
       <nav aria-label={t('Primary navigation')} className={`mobile-bottom-nav lg:hidden${headerHidden ? ' is-hidden' : ''}`}>
