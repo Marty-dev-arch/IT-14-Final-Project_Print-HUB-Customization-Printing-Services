@@ -108,7 +108,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Completed': 'Nakumpleto',
   'Notifications': 'Mga Abiso',
   'Updates on your service requests': 'Mga update tungkol sa iyong mga kahilingan sa serbisyo',
-  'RJ Print HUB Home': 'RJ Print HUB Home',
+  'Print HUB Home': 'Print HUB Home',
   'Your ideas, ': 'Mga ideya mo, ',
   'printed': 'na inilimbag',
   'your way.': 'ayon sa gusto mo.',

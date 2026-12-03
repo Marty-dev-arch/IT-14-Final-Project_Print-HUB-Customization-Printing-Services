@@ -21,7 +21,6 @@ export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
         className={`${styles.img} object-contain mix-blend-multiply`}
       />
       <span className={`${styles.text} leading-none tracking-[-0.025em] text-black whitespace-nowrap`}>
-        <span className="font-bold">RJ</span>{' '}
         <span className="font-semibold">Print</span>{' '}
         <span className="font-bold">HUB</span>
       </span>

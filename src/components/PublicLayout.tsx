@@ -212,9 +212,9 @@ export function PublicLayout() {
       </a>
       <header className={`public-header-scroll printula-header-enter sticky top-0 z-40 border-b border-transparent bg-transparent${headerHidden ? ' is-hidden' : ''}`}>
         <div className="public-header-content relative mx-auto flex max-w-[102rem] items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          {/* Left: Clean RJ Print HUB Logo Only */}
+          {/* Left: Print HUB logo */}
           <div className="flex items-center shrink-0">
-            <Link to="/" className="flex items-center rounded-md" aria-label="RJ Print HUB Home">
+            <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
               <BrandLogo size="lg" className="public-header-brand" />
             </Link>
           </div>
