@@ -2,7 +2,13 @@
   .service-request-article {
     height: calc(100dvh - 15rem);
     min-height: 0;
+    grid-template-columns: minmax(18rem, min(30rem, 34vw)) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+  }
+
+  .service-request-preview-panel {
+    min-width: 0;
+    align-self: start;
   }
 
   .service-request-preview-frame {
