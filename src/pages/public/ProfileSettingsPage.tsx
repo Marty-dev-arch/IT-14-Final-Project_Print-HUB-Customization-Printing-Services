@@ -217,11 +217,11 @@ export function ProfileSettingsPage() {
         <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
           <div className="grid gap-10 lg:grid-cols-12">
             <aside className="lg:col-span-3" aria-label={t('Profile settings navigation')}>
-              <nav className="flex flex-wrap gap-2 lg:flex-col">
+              <nav className="grid w-full grid-cols-3 gap-1 lg:flex lg:flex-col lg:gap-2">
                 <button
                   type="button"
                   onClick={() => setActiveTab('account')}
-                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1.5 py-2 text-center text-[11px] leading-tight font-medium transition-colors cursor-pointer lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2.5 lg:px-4 lg:text-left lg:text-sm ${
                     activeTab === 'account'
                       ? 'bg-[#38BDF8]/25 font-semibold text-black'
                       : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
@@ -233,7 +233,7 @@ export function ProfileSettingsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('addresses')}
-                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1.5 py-2 text-center text-[11px] leading-tight font-medium transition-colors cursor-pointer lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2.5 lg:px-4 lg:text-left lg:text-sm ${
                     activeTab === 'addresses'
                       ? 'bg-[#38BDF8]/25 font-semibold text-black'
                       : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
@@ -245,7 +245,7 @@ export function ProfileSettingsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('password')}
-                  className={`inline-flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1.5 py-2 text-center text-[11px] leading-tight font-medium transition-colors cursor-pointer lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2.5 lg:px-4 lg:text-left lg:text-sm ${
                     activeTab === 'password'
                       ? 'bg-[#38BDF8]/25 font-semibold text-black'
                       : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'
