@@ -4,6 +4,7 @@ import {
   localCustomerPrefsService,
   localRepository,
 } from '../services/localRepository';
+import { SERVICE_BY_ID } from '../data/services';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import { apiUrl } from '../lib/api';
 import type { InquiryStatusCounts, StoreSnapshot } from '../services/repository';
@@ -372,7 +373,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (!response.ok) return;
         const payload = await response.json() as { services?: ServiceItem[] };
         if (active && Array.isArray(payload.services)) {
-          setServices((current) => JSON.stringify(current) === JSON.stringify(payload.services) ? current : payload.services!);
+          // The API can return database rows without the presentation fields
+          // (image, category, price, and form guidance) from the bundled catalog.
+          // Merge by ID so a partial row never replaces a complete customer card.
+          const mergedServices = payload.services.map((remoteService): ServiceItem => {
+            const defaults = SERVICE_BY_ID[remoteService.id];
+            return {
+              ...defaults,
+              ...remoteService,
+              slug: remoteService.slug || defaults?.slug || remoteService.id,
+              code: remoteService.code || defaults?.code || remoteService.id.toUpperCase(),
+              category: remoteService.category || defaults?.category || 'print-paper',
+              categoryLabel: remoteService.categoryLabel || defaults?.categoryLabel || 'Printing services',
+              serviceName: remoteService.serviceName || defaults?.serviceName || 'Printing service',
+              accent: remoteService.accent || defaults?.accent || 'cyan',
+              pastelHex: remoteService.pastelHex || defaults?.pastelHex || '#8BF2FF',
+              pricePhp: remoteService.pricePhp || defaults?.pricePhp || 'Price on request',
+              reservationFeePhp: remoteService.reservationFeePhp || defaults?.reservationFeePhp || 'Price confirmed with the shop',
+              imageSrc: remoteService.imageSrc || defaults?.imageSrc,
+              sizeNote: remoteService.sizeNote || defaults?.sizeNote,
+              description: remoteService.description || defaults?.description || 'Contact the shop for service details.',
+              inquiryGuidance: remoteService.inquiryGuidance || defaults?.inquiryGuidance || 'Share the details of the print you need.',
+            };
+          });
+          setServices((current) => JSON.stringify(current) === JSON.stringify(mergedServices) ? current : mergedServices);
         }
       } catch {
         // Keep the locally bundled catalog available if the service API is offline.

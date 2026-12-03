@@ -15,8 +15,8 @@ const SERVICE_GALLERY_IMAGES: Record<string, string[]> = {
 
 const GALLERY_CYCLE_MS = 8000;
 
-function getPriceParts(price: string) {
-  const match = price.match(/^(₱[\d,]+(?:\.\d{1,2})?)(?:\s*[–—-]\s*₱[\d,]+(?:\.\d{1,2})?)?\s*(?:\/|per)\s*(.+)$/i);
+function getPriceParts(price: string | null | undefined) {
+  const match = (price ?? '').match(/^(₱[\d,]+(?:\.\d{1,2})?)(?:\s*[–—-]\s*₱[\d,]+(?:\.\d{1,2})?)?\s*(?:\/|per)\s*(.+)$/i);
   if (match) return { amount: match[1] ?? 'On request', unit: match[2]?.trim() ?? '', quoteOnly: false };
   return { amount: 'On request', unit: '', quoteOnly: true };
 }
