@@ -16,7 +16,6 @@
   }
 
   .service-request-details {
-    max-height: calc(100dvh - 18rem);
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;

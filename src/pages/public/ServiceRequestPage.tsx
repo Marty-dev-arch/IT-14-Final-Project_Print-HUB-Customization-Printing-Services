@@ -102,8 +102,8 @@ export function ServiceRequestPage() {
         {t('Back to services')}
       </Link>
 
-      <article className="service-request-article grid overflow-hidden rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:gap-8 lg:p-6">
-        <section aria-label={t('Product preview')} className="service-request-preview-panel min-w-0">
+      <div className="service-request-article grid min-w-0 grid-cols-1 gap-4 lg:gap-4">
+        <section aria-label={t('Product preview')} className="service-request-preview-panel min-w-0 rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:p-6">
           <div className="service-request-preview-frame flex aspect-square max-h-[38rem] items-center justify-center overflow-hidden rounded-sm border border-[#eeeeee] bg-[#fafafa]">
             <img
               src={serviceImage}
@@ -146,7 +146,7 @@ export function ServiceRequestPage() {
           )}
         </section>
 
-        <section className="service-request-details min-w-0 pt-5 lg:border-l lg:border-[#e6e6e6] lg:pl-6 lg:pt-1" aria-label={t('Service request details')}>
+        <section className="service-request-details min-w-0 rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:p-6" aria-label={t('Service request details')}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#788991]">{t(service.categoryLabel)}</p>
@@ -284,7 +284,7 @@ export function ServiceRequestPage() {
             </section>
           )}
         </section>
-      </article>
+      </div>
     </main>
   );
 }
