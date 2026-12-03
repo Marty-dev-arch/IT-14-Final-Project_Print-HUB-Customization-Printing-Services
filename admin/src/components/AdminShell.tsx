@@ -25,6 +25,7 @@ import {
 } from './DuotoneIcons';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { ADMIN_NOTIFICATION_COUNTS_CHANGED } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { InquiryItem } from '../types';
 
@@ -109,6 +110,20 @@ export function AdminShell() {
     () => notificationInquiries.filter(isUnreadForAdmin),
     [notificationInquiries],
   );
+  const newRequestCount = useMemo(
+    () => unreadNotifications.filter((inquiry) =>
+      inquiry.serviceId !== 'General Inquiry' && !inquiry.acceptedAt && !inquiry.adminSeenAt,
+    ).length,
+    [unreadNotifications],
+  );
+  const unreadMessageCount = useMemo(
+    () => unreadNotifications.filter((inquiry) => {
+      if (inquiry.serviceId === 'General Inquiry') return true;
+      const hasCustomerReply = inquiry.responses.some((response) => response.senderRole === 'customer');
+      return hasCustomerReply && Boolean(inquiry.adminSeenAt);
+    }).length,
+    [unreadNotifications],
+  );
 
   const notificationItems = useMemo(
     () => [...unreadNotifications]
@@ -143,11 +158,13 @@ export function AdminShell() {
         // Keep the last notification snapshot available while the API reconnects.
       }
     };
+    window.addEventListener(ADMIN_NOTIFICATION_COUNTS_CHANGED, loadNotifications);
 
     void loadNotifications();
     const stopPolling = startVisiblePolling(loadNotifications, 5000);
     return () => {
       active = false;
+      window.removeEventListener(ADMIN_NOTIFICATION_COUNTS_CHANGED, loadNotifications);
       stopPolling();
     };
   }, [stage, admin?.id]);
@@ -260,17 +277,24 @@ export function AdminShell() {
       <nav aria-label="Administrator navigation" className={`mt-5 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto ${iconOnly ? 'px-1' : 'px-2'}`}>
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
+          const badgeCount = item.to === '/order-request'
+            ? newRequestCount
+            : item.to === '/messages'
+              ? unreadMessageCount
+              : 0;
+          const badgeDescription = item.to === '/order-request' ? 'new or unreviewed customer requests' : 'unread messages';
+          const accessibleLabel = badgeCount > 0 ? `${item.label}, ${badgeCount} ${badgeDescription}` : item.label;
           return (
             <NavLink
               key={item.to}
               to={item.to}
-              title={iconOnly ? item.label : undefined}
-              aria-label={iconOnly ? item.label : undefined}
+              title={iconOnly ? accessibleLabel : undefined}
+              aria-label={accessibleLabel}
               onClick={() => {
                 setMobileOpen(false);
                 setProfileMenuOpen(false);
               }}
-              className={({ isActive }) => `${navLinkClass(isActive)} ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0 py-0' : ''}`}
+              className={({ isActive }) => `${navLinkClass(isActive)} ${iconOnly ? 'relative mx-auto h-12 w-12 justify-center px-0 py-0' : 'relative'}`}
             >
               {({ isActive }) => (
                 <>
@@ -293,6 +317,14 @@ export function AdminShell() {
                     />
                   )}
                   {!iconOnly && <span>{item.label}</span>}
+                  {badgeCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#D95C48] px-1.5 text-[11px] font-bold leading-none text-white tabular-nums ring-2 ring-white ${iconOnly ? 'absolute right-0.5 top-0.5 h-[18px] min-w-[18px] px-1 text-[10px]' : 'ml-auto'}`}
+                    >
+                      {badgeCount > 99 ? '99+' : badgeCount}
+                    </span>
+                  )}
                 </>
               )}
             </NavLink>
@@ -346,6 +378,10 @@ export function AdminShell() {
       <a href="#admin-main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[#151515] focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         Skip to main content
       </a>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {newRequestCount > 0 ? `${newRequestCount} new or unreviewed customer request${newRequestCount === 1 ? '' : 's'}.` : 'No new or unreviewed customer requests.'}{' '}
+        {unreadMessageCount > 0 ? `${unreadMessageCount} unread message conversation${unreadMessageCount === 1 ? '' : 's'}.` : 'No unread message conversations.'}
+      </div>
       {/* Mobile Header */}
       <div className="flex items-center justify-between border-b border-[#DCE8ED] bg-white/95 px-4 py-3 backdrop-blur-xl lg:hidden">
         <div className="flex items-center gap-3">

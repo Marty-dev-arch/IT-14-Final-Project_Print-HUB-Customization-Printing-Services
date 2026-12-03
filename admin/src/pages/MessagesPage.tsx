@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientItem, InquiryItem } from '../types';
 
@@ -161,6 +162,7 @@ export function MessagesPage() {
       await apiRequest(`/api/admin/inquiries/${encodeURIComponent(id)}/seen`, {
         method: 'POST',
       });
+      notifyAdminNotificationCountsChanged();
       setInquiries((prev) =>
         prev.map((item) =>
           item.id === id ? { ...item, adminSeenAt: new Date().toISOString() } : item,
@@ -245,6 +247,7 @@ export function MessagesPage() {
       await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/accept`, {
         method: 'POST',
       });
+      notifyAdminNotificationCountsChanged();
       await Promise.all([loadDetail(detail.inquiry.id), loadList()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to accept message.');
@@ -263,6 +266,7 @@ export function MessagesPage() {
       await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/decline`, {
         method: 'POST',
       });
+      notifyAdminNotificationCountsChanged();
       setSelectedId('');
       await loadList();
     } catch (err) {
@@ -288,6 +292,7 @@ export function MessagesPage() {
           nextStatus: 'Answered',
         },
       });
+      notifyAdminNotificationCountsChanged();
       setReplyText('');
       setReplyImageDataUrl(undefined);
       setEmojiOpen(false);
