@@ -10,11 +10,12 @@ interface PhotoKeychainProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChange, onRequest }: PhotoKeychainProductCardProps) {
+export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: PhotoKeychainProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
@@ -79,7 +80,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChan
               disabled={!active}
               aria-label="Request this custom photo keychain"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

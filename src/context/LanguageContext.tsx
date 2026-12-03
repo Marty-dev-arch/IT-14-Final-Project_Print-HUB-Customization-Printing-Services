@@ -110,6 +110,8 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Updates on your service requests': 'Mga update tungkol sa iyong mga kahilingan sa serbisyo',
   'Print HUB Home': 'Print HUB Home',
   'View service details': 'Tingnan ang detalye ng serbisyo',
+  'Request Now': 'Humiling Ngayon',
+  'Sign up or log in to submit this request. Add your order details after signing in.': 'Mag-sign up o mag-log in para isumite ang kahilingang ito. Ilagay ang mga detalye ng order pagkatapos mag-sign in.',
   'Your ideas, ': 'Mga ideya mo, ',
   'printed': 'na inilimbag',
   'your way.': 'ayon sa gusto mo.',

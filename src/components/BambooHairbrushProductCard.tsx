@@ -11,6 +11,7 @@ interface BambooHairbrushProductCardProps {
   onDraggingChange: (dragging: boolean) => void;
   onAdjustingChange: (adjusting: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const INITIAL_ENGRAVING: BambooHairbrushEngraving = {
@@ -34,6 +35,7 @@ export function BambooHairbrushProductCard({
   onDraggingChange,
   onAdjustingChange,
   onRequest,
+  requestButtonLabel,
 }: BambooHairbrushProductCardProps) {
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
@@ -90,7 +92,7 @@ export function BambooHairbrushProductCard({
               disabled={!active || isAdjusting}
               aria-label="Request a custom bamboo hairbrush"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

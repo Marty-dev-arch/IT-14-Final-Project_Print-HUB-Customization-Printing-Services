@@ -13,6 +13,7 @@ interface FlexibleMagneticSheetProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
@@ -22,6 +23,7 @@ export function FlexibleMagneticSheetProductCard({
   renderPreview,
   onDraggingChange,
   onRequest,
+  requestButtonLabel,
 }: FlexibleMagneticSheetProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
@@ -87,7 +89,7 @@ export function FlexibleMagneticSheetProductCard({
               disabled={!active}
               aria-label="Request a flexible magnetic sheet"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

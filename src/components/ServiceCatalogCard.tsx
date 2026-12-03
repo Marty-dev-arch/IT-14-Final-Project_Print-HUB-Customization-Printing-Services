@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Heart } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -52,7 +52,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
       },
     };
     if (!customerSession) {
-      navigate('/login', { state: { returnTo: '/request', returnState: requestState } });
+      navigate('/login?mode=signup', { state: { returnTo: `/services/${service.slug}` } });
       return;
     }
     navigate('/request', { state: requestState });
@@ -145,9 +145,9 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
             type="button"
             className="service-catalog-card__order"
             onClick={openOrder}
-            aria-label={`${t('Open')} ${t(service.serviceName)} ${t('order page')}`}
+            aria-label={`${t(customerSession ? 'Request Now' : 'Sign Up')}: ${t(service.serviceName)}`}
           >
-            <ArrowRight size={19} aria-hidden="true" />
+            <span>{t(customerSession ? 'Request Now' : 'Sign Up')}</span>
           </button>
         </footer>
       </div>

@@ -13,6 +13,7 @@ interface ClearAcrylicKeychainProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
@@ -22,6 +23,7 @@ export function ClearAcrylicKeychainProductCard({
   renderPreview,
   onDraggingChange,
   onRequest,
+  requestButtonLabel,
 }: ClearAcrylicKeychainProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
@@ -88,7 +90,7 @@ export function ClearAcrylicKeychainProductCard({
               disabled={!active}
               aria-label="Request a clear acrylic photo keychain"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

@@ -25,6 +25,7 @@ interface InquiryFormProps {
   messageLabel?: string;
   submitText?: string;
   submitClassName?: string;
+  onGuestSubmit?: () => void;
   successTitle?: string;
   successLinkTo?: string;
   successLinkLabel?: string;
@@ -108,6 +109,7 @@ export function InquiryForm({
   messageLabel,
   submitText,
   submitClassName,
+  onGuestSubmit,
   successTitle,
   successLinkTo,
   successLinkLabel,
@@ -542,6 +544,11 @@ export function InquiryForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!customerSession && onGuestSubmit) {
+      onGuestSubmit();
+      return;
+    }
+
     const orderFieldAnswers = serviceOrderFields.map((field) => ({
       key: field.key,
       label: field.label,
@@ -1483,7 +1490,9 @@ export function InquiryForm({
               </span>
               <p>
                 <span className="font-semibold text-[#087fa1]">{t('Next step:')}</span>{' '}
-                {t('Review your order before submitting.')}
+                {onGuestSubmit
+                  ? t('Sign up or log in to submit this request. Add your order details after signing in.')
+                  : t('Review your order before submitting.')}
               </p>
             </div>
           )}

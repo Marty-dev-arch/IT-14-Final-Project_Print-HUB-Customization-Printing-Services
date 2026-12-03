@@ -13,11 +13,12 @@ interface AcrylicMagnetProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChange, onRequest }: AcrylicMagnetProductCardProps) {
+export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: AcrylicMagnetProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
@@ -85,7 +86,7 @@ export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChan
               disabled={!active}
               aria-label="Request this custom acrylic magnet"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

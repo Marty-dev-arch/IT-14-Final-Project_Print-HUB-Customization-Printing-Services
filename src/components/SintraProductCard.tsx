@@ -10,11 +10,12 @@ interface SintraProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function SintraProductCard({ active, renderPreview, onDraggingChange, onRequest }: SintraProductCardProps) {
+export function SintraProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: SintraProductCardProps) {
   const [orientation, setOrientation] = useState<BoardOrientation>('portrait');
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
@@ -116,7 +117,7 @@ export function SintraProductCard({ active, renderPreview, onDraggingChange, onR
               disabled={!active}
               aria-label="Request this Sintra board"
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

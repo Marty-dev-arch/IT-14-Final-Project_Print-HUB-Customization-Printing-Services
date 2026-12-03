@@ -47,7 +47,7 @@ export function HomeProductCarousel() {
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
     const requestState = { serviceId, draft };
     if (!customerSession) {
-      navigate('/login', { state: { returnTo: '/request', returnState: requestState } });
+      navigate('/login?mode=signup', { state: { returnTo: '/request', returnState: requestState } });
       return;
     }
     navigate('/request', { state: requestState });
@@ -100,6 +100,7 @@ export function HomeProductCarousel() {
     setActiveSlide(index);
   };
   const shouldRenderPreview = (index: number) => Math.abs(index - activeSlide) <= 1;
+  const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
   return (
     <section
@@ -123,6 +124,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(0)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleMugRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -141,6 +143,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(1)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleSintraRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -159,6 +162,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(2)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleKeychainRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -177,6 +181,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(3)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleClearAcrylicKeychainRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -195,6 +200,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(4)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleAcrylicMagnetRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -213,6 +219,7 @@ export function HomeProductCarousel() {
               renderPreview={shouldRenderPreview(5)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleFlexibleMagneticSheetRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>
@@ -232,6 +239,7 @@ export function HomeProductCarousel() {
               onDraggingChange={setIsDraggingProduct}
               onAdjustingChange={setIsAdjustingProduct}
               onRequest={handleBambooHairbrushRequest}
+              requestButtonLabel={requestButtonLabel}
             />
           </Suspense>
         </article>

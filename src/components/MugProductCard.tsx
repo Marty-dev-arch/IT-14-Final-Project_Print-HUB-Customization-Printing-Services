@@ -9,11 +9,12 @@ interface MugProductCardProps {
   renderPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
+  requestButtonLabel: string;
 }
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function MugProductCard({ active, renderPreview, onDraggingChange, onRequest }: MugProductCardProps) {
+export function MugProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: MugProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<MugPreviewCaptureRef['current']>(null);
@@ -78,7 +79,7 @@ export function MugProductCard({ active, renderPreview, onDraggingChange, onRequ
               onClick={requestMug}
               disabled={!active}
             >
-              <span>Request Now</span>
+              <span>{requestButtonLabel}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

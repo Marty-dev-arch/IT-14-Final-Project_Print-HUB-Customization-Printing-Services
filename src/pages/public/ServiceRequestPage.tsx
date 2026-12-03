@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, PackageCheck } from 'lucide-react';
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { InquiryForm } from '../../components/InquiryForm';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -15,6 +15,7 @@ interface RequestPageState {
 export function ServiceRequestPage() {
   const { t } = useLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const { serviceSlug } = useParams<{ serviceSlug?: string }>();
   const { services, customerSession } = useAppStore();
   const [requestSubmitted, setRequestSubmitted] = useState(false);
@@ -44,15 +45,6 @@ export function ServiceRequestPage() {
   }, [location.key, service?.id]);
 
   if (!service || !draft) return <Navigate to="/services" replace />;
-  if (!customerSession) {
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={{ returnTo: location.pathname, returnState: location.state }}
-      />
-    );
-  }
 
   const productTitle = service.serviceName;
   const isMugOrder = service.id === 'mug-customization';
@@ -263,12 +255,15 @@ export function ServiceRequestPage() {
               onMugPackagingChange={setMugPackaging}
               onServiceChange={setSelectedServiceId}
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}
-              submitText={t('Review Request')}
+              submitText={t(customerSession ? 'Request Now' : 'Sign Up')}
               submitClassName="w-full rounded-[4px] border border-[#0799bf] bg-[#0799bf] px-5 py-3 text-sm font-semibold text-white transition-colors hover:border-[#087fa1] hover:bg-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
               onSubmitted={() => setRequestSubmitted(true)}
               successTitle={t('Request submitted')}
               successLinkTo="/requests"
               successLinkLabel={t('View my requests')}
+              onGuestSubmit={!customerSession ? () => navigate('/login?mode=signup', {
+                state: { returnTo: location.pathname, returnState: location.state },
+              }) : undefined}
             />
           </div>
 
