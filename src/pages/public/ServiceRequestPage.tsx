@@ -5,6 +5,7 @@ import { InquiryForm } from '../../components/InquiryForm';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { ChatDraftPayload } from '../../types/domain';
+import './service-request-page.css';
 
 interface RequestPageState {
   serviceId?: string;
@@ -109,9 +110,9 @@ export function ServiceRequestPage() {
         {t('Back to services')}
       </Link>
 
-      <article className="grid overflow-hidden rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:grid-cols-[minmax(20rem,39%)_minmax(0,1fr)] lg:gap-8 lg:p-6">
+      <article className="service-request-article grid overflow-hidden rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:grid-cols-[minmax(20rem,39%)_minmax(0,1fr)] lg:gap-8 lg:p-6">
         <section aria-label={t('Product preview')} className="min-w-0">
-          <div className="flex aspect-square max-h-[38rem] items-center justify-center overflow-hidden rounded-sm border border-[#eeeeee] bg-[#fafafa]">
+          <div className="service-request-preview-frame flex aspect-square max-h-[38rem] items-center justify-center overflow-hidden rounded-sm border border-[#eeeeee] bg-[#fafafa]">
             <img
               src={serviceImage}
               alt={isMugOrder ? `${productTitle} — ${t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')}` : `${productTitle} ${t('preview')}`}
@@ -153,7 +154,7 @@ export function ServiceRequestPage() {
           )}
         </section>
 
-        <section className="min-w-0 pt-5 lg:pt-1" aria-label={t('Service request details')}>
+        <section className="service-request-details min-w-0 pt-5 lg:pt-1" aria-label={t('Service request details')}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#788991]">{t(service.categoryLabel)}</p>
