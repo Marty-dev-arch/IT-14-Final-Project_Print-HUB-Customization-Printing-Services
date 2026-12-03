@@ -426,6 +426,7 @@ export const localRepository: DataRepository = {
       serviceNames?: string[];
       quantity?: number;
     },
+    responseId?: string,
   ): { inquiry: Inquiry; response: InquiryResponse } {
     const error = validateReplyText(messageText, Boolean(imageDataUrl));
     if (error) {
@@ -437,10 +438,14 @@ export const localRepository: DataRepository = {
     if (!inquiry) {
       throw new Error('Inquiry record not found.');
     }
+    const existingResponse = responseId
+      ? inquiry.responses.find((item) => item.id === responseId)
+      : undefined;
+    if (existingResponse) return { inquiry, response: existingResponse };
 
     const now = new Date().toISOString();
     const response: InquiryResponse = {
-      id: createId('resp'),
+      id: responseId ?? createId('resp'),
       inquiryId: inquiry.id,
       adminId: inquiry.customerId ?? 'customer',
       adminDisplayName: senderName?.trim() || inquiry.customerNameSnapshot,

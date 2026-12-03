@@ -319,6 +319,8 @@ export interface BackendStore {
   setInquiryReservation(id: string, reservationFee: number | null): Promise<InquiryRecord | null>;
   addInquiryResponse(input: {
     inquiryId: string;
+    responseId?: string;
+    currentInquiry?: InquiryRecord;
     adminId: string | null;
     adminDisplayName: string;
     senderRole: 'admin' | 'customer';

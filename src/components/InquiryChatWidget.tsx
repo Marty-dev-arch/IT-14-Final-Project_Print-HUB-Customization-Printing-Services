@@ -35,9 +35,10 @@ import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SERVICE_BY_ID } from '../data/services';
 import { formatDateTime } from '../lib/format';
+import { createClientMessageId } from '../lib/clientMessageId';
 import { DuotoneBellIcon } from './DuotoneIcons';
 import { validateReplyText } from '../lib/validation';
-import type { ServiceItem } from '../types/domain';
+import type { InquiryResponse, ServiceItem } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
 type ChatViewMode = 'home' | 'chat';
@@ -72,6 +73,13 @@ interface IntakeMessage {
   text: string;
   imageDataUrl?: string;
   isBot?: boolean;
+}
+
+interface PendingCustomerMessage {
+  inquiryId: string;
+  serviceId: string;
+  response: InquiryResponse;
+  delivery: 'sending' | 'failed' | 'sent';
 }
 
 const CHAT_PREFS_KEY = 'rjhub_chat_prefs_v1';
@@ -292,6 +300,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   const [botRepliesByResponseId, setBotRepliesByResponseId] = useState<Record<string, string>>({});
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [sendingIds, setSendingIds] = useState<Record<string, boolean>>({});
+  const [pendingCustomerMessages, setPendingCustomerMessages] = useState<PendingCustomerMessage[]>([]);
   const [chatLauncherTopRatio, setChatLauncherTopRatio] = useState(readChatLauncherTopRatio);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   const [isChatLauncherDragging, setIsChatLauncherDragging] = useState(false);
@@ -315,6 +324,8 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   const chatLauncherDragRef = useRef<ChatLauncherDrag | null>(null);
   const suppressLauncherClickRef = useRef(false);
   const msgCounterRef = useRef(0);
+  const outgoingMessageIdsRef = useRef(new Set<string>());
+  const initialInquirySendRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -391,8 +402,19 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     }
     const refCode = activeInquiry.referenceCode;
     void syncActiveInquiryFromBackend(refCode);
-    return startVisiblePolling(() => syncActiveInquiryFromBackend(refCode), 3500);
+    return startVisiblePolling(() => syncActiveInquiryFromBackend(refCode), 1500);
   }, [isChatOpen, activeInquiry?.referenceCode, syncActiveInquiryFromBackend]);
+
+  useEffect(() => {
+    if (!activeInquiry) return;
+    const savedIds = new Set(activeInquiry.responses.map((response) => response.id));
+    setPendingCustomerMessages((pending) => {
+      const next = pending.filter((message) =>
+        message.inquiryId !== activeInquiry.id || !savedIds.has(message.response.id),
+      );
+      return next.length === pending.length ? pending : next;
+    });
+  }, [activeInquiry?.id, activeInquiry?.responses]);
 
   const resetIntakeState = useCallback(() => {
     const fresh = buildInitialGreeting(undefined);
@@ -471,6 +493,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     viewMode,
     activeInquiry?.id,
     activeInquiry?.responses.length,
+    pendingCustomerMessages.length,
     intakeMessages.length,
     isBotTyping,
   ]);
@@ -522,7 +545,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   };
 
   const handleIntakeSend = async (textToSend: string, imageToSend?: string) => {
-    if (isBlocked || !isAuthenticated) return;
+    if (isBlocked || !isAuthenticated || initialInquirySendRef.current) return;
     const trimmed = textToSend.trim();
     const err = validateReplyText(trimmed, Boolean(imageToSend));
     if (err) {
@@ -546,6 +569,22 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
       return;
     }
 
+    initialInquirySendRef.current = true;
+    const optimisticId = `intake-${createClientMessageId()}`;
+    const optimisticMessage: IntakeMessage = {
+      id: optimisticId,
+      sender: 'customer',
+      text: message,
+      ...(imageToSend ? { imageDataUrl: imageToSend } : {}),
+    };
+    setIntakeMessages((items) => [...items, optimisticMessage]);
+    setSendingIds((items) => ({ ...items, [optimisticId]: true }));
+    setMessageText('');
+    setAttachmentDataUrl(undefined);
+    setComposerError(undefined);
+    setIsEmojiOpen(false);
+    setViewMode('chat');
+
     try {
       const created = await createInquiry({
         serviceId: 'General Inquiry',
@@ -556,15 +595,27 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
         quantity: 0,
         imageDataUrl: imageToSend,
       });
-      setMessageText('');
-      setAttachmentDataUrl(undefined);
+      setSendingIds((items) => {
+        const next = { ...items };
+        delete next[optimisticId];
+        return next;
+      });
       setComposerError(undefined);
-      setIsEmojiOpen(false);
       setActiveChatInquiryId(created.id);
       setViewMode('chat');
-      markSendingBriefly(created.id);
     } catch (error) {
+      setIntakeMessages((items) => items.filter((item) => item.id !== optimisticId));
+      setSendingIds((items) => {
+        const next = { ...items };
+        delete next[optimisticId];
+        return next;
+      });
+      setMessageText(trimmed);
+      setAttachmentDataUrl(imageToSend);
+      setViewMode('home');
       setComposerError(error instanceof Error ? error.message : 'Unable to send your question. Please try again.');
+    } finally {
+      initialInquirySendRef.current = false;
     }
   };
 
@@ -588,6 +639,54 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     }
   };
 
+  const persistCustomerMessage = async (pending: PendingCustomerMessage) => {
+    if (outgoingMessageIdsRef.current.has(pending.response.id)) return;
+    outgoingMessageIdsRef.current.add(pending.response.id);
+    setPendingCustomerMessages((items) => items.map((item) =>
+      item.response.id === pending.response.id ? { ...item, delivery: 'sending' } : item,
+    ));
+    setComposerError(undefined);
+    try {
+      await addCustomerMessage(
+        pending.inquiryId,
+        pending.response.responseText,
+        pending.response.adminDisplayName,
+        pending.response.imageDataUrl,
+        undefined,
+        pending.response.id,
+      );
+      setPendingCustomerMessages((items) => items.map((item) =>
+        item.response.id === pending.response.id ? { ...item, delivery: 'sent' } : item,
+      ));
+      const autoReply = buildQuickAutoReply(
+        pending.response.responseText,
+        services,
+        pending.serviceId,
+      );
+      if (autoReply) {
+        setIsBotTyping(true);
+        scheduleTimer(() => {
+          setIsBotTyping(false);
+          setBotRepliesByResponseId((previous) => ({
+            ...previous,
+            [pending.response.id]: autoReply,
+          }));
+        }, BOT_TYPING_DELAY_MS);
+      }
+    } catch (error) {
+      setPendingCustomerMessages((items) => items.map((item) =>
+        item.response.id === pending.response.id ? { ...item, delivery: 'failed' } : item,
+      ));
+      setComposerError(error instanceof Error ? error.message : 'Unable to send your message. Please try again.');
+    } finally {
+      outgoingMessageIdsRef.current.delete(pending.response.id);
+    }
+  };
+
+  const retryCustomerMessage = (pending: PendingCustomerMessage) => {
+    void persistCustomerMessage(pending);
+  };
+
   const sendMessage = async (textToSend: string, imageToSend?: string) => {
     if (isBlocked || !isAuthenticated) return;
     if (!activeInquiry) {
@@ -602,33 +701,28 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     }
     const trimmedText = textToSend.trim();
     const senderName = customerSession?.fullName || session?.admin.displayName || activeInquiry.customerNameSnapshot;
-    let response: Awaited<ReturnType<typeof addCustomerMessage>>['response'];
-    try {
-      ({ response } = await addCustomerMessage(
-        activeInquiry.id,
-        textToSend,
-        senderName,
-        imageToSend,
-      ));
-    } catch (error) {
-      setComposerError(error instanceof Error ? error.message : 'Unable to send your message. Please try again.');
-      return;
-    }
-    markSendingBriefly(response.id);
-
-    const autoReply = buildQuickAutoReply(trimmedText, services, activeInquiry.serviceId);
-    if (autoReply) {
-      setIsBotTyping(true);
-      scheduleTimer(() => {
-        setIsBotTyping(false);
-        setBotRepliesByResponseId((prev) => ({ ...prev, [response.id]: autoReply }));
-      }, BOT_TYPING_DELAY_MS);
-    }
-
+    const response: InquiryResponse = {
+      id: createClientMessageId(),
+      inquiryId: activeInquiry.id,
+      adminId: customerSession?.id ?? 'customer',
+      adminDisplayName: senderName,
+      senderRole: 'customer',
+      responseText: trimmedText,
+      respondedAt: new Date().toISOString(),
+      ...(imageToSend ? { imageDataUrl: imageToSend } : {}),
+    };
+    const pending: PendingCustomerMessage = {
+      inquiryId: activeInquiry.id,
+      serviceId: activeInquiry.serviceId,
+      response,
+      delivery: 'sending',
+    };
+    setPendingCustomerMessages((items) => [...items, pending]);
     setMessageText('');
     setAttachmentDataUrl(undefined);
     setComposerError(undefined);
     setIsEmojiOpen(false);
+    void persistCustomerMessage(pending);
   };
 
   const handleComposerSubmit = (event: FormEvent) => {
@@ -662,8 +756,21 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   };
 
   const chatMessageCount = activeInquiry
-    ? 1 + activeInquiry.responses.length + Object.keys(botRepliesByResponseId).length
+    ? 1 + activeInquiry.responses.length + Object.keys(botRepliesByResponseId).length + pendingCustomerMessages.length
     : intakeMessages.length + (messageText.trim() || attachmentDataUrl ? 1 : 0);
+
+  const displayedResponses = useMemo(() => {
+    if (!activeInquiry) return [];
+    const byId = new Map(activeInquiry.responses.map((response) => [response.id, response]));
+    for (const pending of pendingCustomerMessages) {
+      if (pending.inquiryId === activeInquiry.id && !byId.has(pending.response.id)) {
+        byId.set(pending.response.id, pending.response);
+      }
+    }
+    return [...byId.values()].sort(
+      (first, second) => new Date(first.respondedAt).getTime() - new Date(second.respondedAt).getTime(),
+    );
+  }, [activeInquiry, pendingCustomerMessages]);
 
   useEffect(() => {
     if (!isChatOpen) return;
@@ -1230,10 +1337,11 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
               </div>
             )}
 
-            {activeInquiry.responses.map((response) => {
+            {displayedResponses.map((response) => {
               const isCustomer = response.senderRole === 'customer';
               const isSeen = isCustomer && isSeenByAdmin(response.respondedAt);
               const autoReply = botRepliesByResponseId[response.id];
+              const pending = pendingCustomerMessages.find((item) => item.response.id === response.id);
 
               return (
                 <div key={response.id} className="space-y-2.5">
@@ -1250,7 +1358,19 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
                       <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B6B6B]">
                         <span>{formatDateTime(response.respondedAt)}</span>
                         <span aria-hidden="true">·</span>
-                        <DeliveryReceipt seen={isSeen} sending={sendingIds[response.id]} />
+                        <DeliveryReceipt
+                          seen={isSeen}
+                          sending={pending?.delivery === 'sending' || sendingIds[response.id]}
+                        />
+                        {pending?.delivery === 'failed' && (
+                          <button
+                            type="button"
+                            onClick={() => retryCustomerMessage(pending)}
+                            className="min-h-11 px-2 font-semibold text-red-600 underline underline-offset-2"
+                          >
+                            {t('Not sent · Retry')}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (

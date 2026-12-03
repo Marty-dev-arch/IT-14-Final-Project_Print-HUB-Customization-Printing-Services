@@ -74,6 +74,7 @@ interface AppStoreContextValue {
       serviceNames?: string[];
       quantity?: number;
     },
+    responseId?: string,
   ) => Promise<{ inquiry: Inquiry; response: InquiryResponse }>;
   syncActiveInquiryFromBackend: (referenceCode: string) => Promise<void>;
   listClients: (search?: string) => Customer[];
@@ -541,11 +542,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         serviceNames?: string[];
         quantity?: number;
       },
+      responseId?: string,
     ) => {
       const local = localRepository.listInquiries().find((item) => item.id === inquiryId);
       if (!local) throw new Error('Request not found. Refresh your requests and try again.');
       if (IS_JSDOM_ENV || typeof fetch !== 'function') {
-        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, reservationOpts);
+        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, reservationOpts, responseId);
         refreshSnapshot();
         return result;
       }
@@ -562,6 +564,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           serviceId: reservationOpts?.serviceId,
           serviceNames: reservationOpts?.serviceNames,
           quantity: reservationOpts?.quantity,
+          clientMessageId: responseId,
         }),
       });
       const data = await res.json().catch(() => ({})) as {

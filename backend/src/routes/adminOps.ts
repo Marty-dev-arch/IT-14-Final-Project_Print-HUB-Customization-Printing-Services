@@ -688,9 +688,19 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const nextStatusRaw = cleanText(body.nextStatus) as InquiryStatus;
     const nextStatus = VALID_STATUSES.has(nextStatusRaw) ? nextStatusRaw : undefined;
     const previous = await store.getInquiryById(id);
+    const clientMessageId = cleanText(body.clientMessageId);
+    if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
+      res.status(400).json({ error: 'Invalid message identifier.' });
+      return;
+    }
+    const alreadySavedResponse = Boolean(
+      clientMessageId && previous?.responses.some((response) => response.id === clientMessageId),
+    );
 
     const saved = await store.addInquiryResponse({
       inquiryId: id,
+      responseId: clientMessageId || undefined,
+      currentInquiry: previous ?? undefined,
       adminId: req.admin!.id,
       adminDisplayName: req.admin!.displayName,
       senderRole: 'admin',
@@ -721,17 +731,19 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       });
     }
 
-    await store.appendActivityLog({
-      actorType: 'admin',
-      actorId: req.admin!.id,
-      actorIdentity: req.admin!.email,
-      category: 'messaging',
-      action: 'ADMIN_REPLY_SENT',
-      description: `Sent reply on ${saved.inquiry.referenceCode}.`,
-      targetType: 'inquiry',
-      targetId: saved.inquiry.id,
-      metadata: { referenceCode: saved.inquiry.referenceCode, status: saved.inquiry.status },
-    });
+    if (!alreadySavedResponse) {
+      await store.appendActivityLog({
+        actorType: 'admin',
+        actorId: req.admin!.id,
+        actorIdentity: req.admin!.email,
+        category: 'messaging',
+        action: 'ADMIN_REPLY_SENT',
+        description: `Sent reply on ${saved.inquiry.referenceCode}.`,
+        targetType: 'inquiry',
+        targetId: saved.inquiry.id,
+        metadata: { referenceCode: saved.inquiry.referenceCode, status: saved.inquiry.status },
+      });
+    }
 
     res.status(201).json(saved);
   });

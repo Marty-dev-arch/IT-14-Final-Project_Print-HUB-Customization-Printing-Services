@@ -1422,6 +1422,8 @@ export class LocalFileStore implements BackendStore {
 
   async addInquiryResponse(input: {
     inquiryId: string;
+    responseId?: string;
+    currentInquiry?: InquiryRecord;
     adminId: string | null;
     adminDisplayName: string;
     senderRole: 'admin' | 'customer';
@@ -1436,8 +1438,12 @@ export class LocalFileStore implements BackendStore {
     if (idx < 0) return null;
     const now = new Date().toISOString();
     const current = this.data.inquiries[idx]!;
+    const existing = input.responseId
+      ? current.responses.find((item) => item.id === input.responseId)
+      : undefined;
+    if (existing) return { inquiry: current, response: existing };
     const response: InquiryResponseRecord = {
-      id: crypto.randomUUID(),
+      id: input.responseId ?? crypto.randomUUID(),
       inquiryId: current.id,
       adminId: input.adminId,
       adminDisplayName: input.adminDisplayName,
@@ -3093,6 +3099,8 @@ export class SupabaseStore implements BackendStore {
 
   async addInquiryResponse(input: {
     inquiryId: string;
+    responseId?: string;
+    currentInquiry?: InquiryRecord;
     adminId: string | null;
     adminDisplayName: string;
     senderRole: 'admin' | 'customer';
@@ -3103,12 +3111,20 @@ export class SupabaseStore implements BackendStore {
     serviceNames?: string[];
     quantity?: number;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
-    const current = await this.getInquiryById(input.inquiryId);
+    const current = input.currentInquiry ?? await this.getInquiryById(input.inquiryId);
     if (!current) return null;
-    const serviceOverrides = await this.serviceOverridesById();
-    const { data: inserted, error } = await this.db
+    const needsServiceOverrides = input.senderRole === 'customer' && (
+      Boolean(input.serviceId) ||
+      Boolean(input.serviceNames?.length) ||
+      /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
+    );
+    const serviceOverrides: Readonly<Record<string, ServiceRecord>> = needsServiceOverrides
+      ? await this.serviceOverridesById()
+      : {};
+    const insertResult = await this.db
       .from('responses')
       .insert({
+        ...(input.responseId ? { id: input.responseId } : {}),
         inquiry_id: input.inquiryId,
         admin_id: input.adminId,
         sender_role: input.senderRole,
@@ -3117,7 +3133,28 @@ export class SupabaseStore implements BackendStore {
       })
       .select('*')
       .single();
-    if (error || !inserted) throw new Error(error?.message || 'Unable to save the reply.');
+    let inserted = insertResult.data;
+    let insertError = insertResult.error;
+    let duplicateResponse = false;
+    if (insertError && input.responseId && insertError.code === '23505') {
+      const existingResult = await this.db
+        .from('responses')
+        .select('*')
+        .eq('id', input.responseId)
+        .maybeSingle();
+      if (
+        existingResult.error ||
+        !existingResult.data ||
+        String(existingResult.data.inquiry_id) !== input.inquiryId ||
+        String(existingResult.data.sender_role) !== input.senderRole
+      ) {
+        throw new Error('Unable to save the reply.');
+      }
+      inserted = existingResult.data;
+      insertError = null;
+      duplicateResponse = true;
+    }
+    if (insertError || !inserted) throw new Error(insertError?.message || 'Unable to save the reply.');
 
     const now = new Date().toISOString();
     const nextStatus: InquiryStatus =
@@ -3129,10 +3166,8 @@ export class SupabaseStore implements BackendStore {
     let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides);
     let nextQuantity = current.quantity ?? 1;
     let nextTotalPrice = current.totalPrice ?? 0;
-    let nextContactSnapshot = current.customerContactSnapshot;
 
-    if (input.senderRole === 'customer') {
-      nextContactSnapshot = mergePhoneIntoContact(nextContactSnapshot, input.responseText);
+    if (input.senderRole === 'customer' && !duplicateResponse) {
       const explicitNames: string[] = [];
       if (input.serviceNames && input.serviceNames.length > 0) {
         explicitNames.push(...input.serviceNames);
@@ -3208,21 +3243,37 @@ export class SupabaseStore implements BackendStore {
         if (!reopened) throw new Error('Unable to reopen the customer order.');
       }
     }
-    const updated = await this.getInquiryById(input.inquiryId);
-    if (!updated) return null;
-    updated.orderItem = nextOrderItem;
+    const response: InquiryResponseRecord = {
+      id: String(inserted.id),
+      inquiryId: input.inquiryId,
+      adminId: input.adminId,
+      adminDisplayName: input.adminDisplayName,
+      senderRole: input.senderRole,
+      responseText: String(inserted.response_text),
+      imageDataUrl: (inserted.image_data_url as string | undefined) ?? undefined,
+      respondedAt: String(inserted.responded_at),
+    };
+    const updated: InquiryRecord = {
+      ...current,
+      orderItem: nextOrderItem,
+      status: nextStatus,
+      quantity: nextQuantity,
+      totalPrice: nextTotalPrice,
+      adminSeenAt: input.senderRole === 'admin' ? now : current.adminSeenAt,
+      acceptedAt: input.senderRole === 'admin' ? current.acceptedAt ?? now : current.acceptedAt,
+      completedAt: nextStatus === 'Completed'
+        ? current.status === 'Completed' ? current.completedAt ?? now : now
+        : current.completedAt,
+      archivedToHistory: input.senderRole === 'customer' ? false : current.archivedToHistory,
+      isArchived: input.senderRole === 'customer' ? false : current.isArchived,
+      updatedAt: now,
+      responses: current.responses.some((item) => item.id === response.id)
+        ? current.responses
+        : [...current.responses, response],
+    };
     return {
       inquiry: updated,
-      response: {
-        id: String(inserted.id),
-        inquiryId: input.inquiryId,
-        adminId: input.adminId,
-        adminDisplayName: input.adminDisplayName,
-        senderRole: input.senderRole,
-        responseText: String(inserted.response_text),
-        imageDataUrl: (inserted.image_data_url as string | undefined) ?? undefined,
-        respondedAt: String(inserted.responded_at),
-      },
+      response,
     };
   }
 

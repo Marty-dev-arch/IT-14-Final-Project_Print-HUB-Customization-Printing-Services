@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -22,9 +23,16 @@ import {
 import { ApiError, apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
+import { createClientMessageId } from '../lib/clientMessageId';
 import type { ClientItem, InquiryItem } from '../types';
 
 type InboxTab = 'all' | 'history';
+
+interface PendingAdminReply {
+  inquiryId: string;
+  response: InquiryItem['responses'][number];
+  delivery: 'sending' | 'failed' | 'sent';
+}
 
 const CHAT_THEME = { bubbleBg: '#E0F2FE', bubbleText: '#0C4A6E', btnBg: '#0EA5E9' };
 
@@ -95,8 +103,8 @@ export function MessagesPage() {
   const [replyText, setReplyText] = useState('');
   const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>(undefined);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [sending, setSending] = useState(false);
-  const replyInFlightRef = useRef(false);
+  const [pendingReplies, setPendingReplies] = useState<PendingAdminReply[]>([]);
+  const activeSendIdsRef = useRef(new Set<string>());
   const [listLoading, setListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -187,14 +195,25 @@ export function MessagesPage() {
 
   useEffect(() => {
     void loadList();
-    return startVisiblePolling(() => loadList(true), 5000);
+    return startVisiblePolling(() => loadList(true), 2000);
   }, [loadList]);
 
   useEffect(() => {
     void loadDetail(selectedId);
     if (!selectedId) return;
-    return startVisiblePolling(() => loadDetail(selectedId, true), 5000);
+    return startVisiblePolling(() => loadDetail(selectedId, true), 1500);
   }, [selectedId, loadDetail]);
+
+  useEffect(() => {
+    if (!detail) return;
+    const savedIds = new Set(detail.inquiry.responses.map((response) => response.id));
+    setPendingReplies((pending) => {
+      const next = pending.filter((reply) =>
+        reply.inquiryId !== detail.inquiry.id || !savedIds.has(reply.response.id),
+      );
+      return next.length === pending.length ? pending : next;
+    });
+  }, [detail?.inquiry.id, detail?.inquiry.responses]);
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -214,33 +233,77 @@ export function MessagesPage() {
     reader.readAsDataURL(file);
   }
 
-  async function handleSendReply(e: FormEvent) {
-    e.preventDefault();
-    if (!detail || replyInFlightRef.current || (!replyText.trim() && !replyImageDataUrl)) return;
-    replyInFlightRef.current = true;
-    setSending(true);
+  async function persistAdminReply(pending: PendingAdminReply) {
+    if (activeSendIdsRef.current.has(pending.response.id)) return;
+    activeSendIdsRef.current.add(pending.response.id);
+    setPendingReplies((items) => items.map((item) =>
+      item.response.id === pending.response.id ? { ...item, delivery: 'sending' } : item,
+    ));
     setError(null);
     try {
-      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/responses`, {
+      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(pending.inquiryId)}/responses`, {
         method: 'POST',
         body: {
-          responseText: replyText.trim(),
-          imageDataUrl: replyImageDataUrl,
+          responseText: pending.response.responseText,
+          imageDataUrl: pending.response.imageDataUrl,
           nextStatus: 'Answered',
+          clientMessageId: pending.response.id,
         },
       });
       notifyAdminNotificationCountsChanged();
-      setReplyText('');
-      setReplyImageDataUrl(undefined);
-      setEmojiOpen(false);
-      await Promise.all([loadDetail(detail.inquiry.id), loadList()]);
+      setPendingReplies((items) => items.map((item) =>
+        item.response.id === pending.response.id ? { ...item, delivery: 'sent' } : item,
+      ));
+      if (selectedId === pending.inquiryId) void loadDetail(pending.inquiryId, true);
+      void loadList(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send reply.');
+      setPendingReplies((items) => items.map((item) =>
+        item.response.id === pending.response.id ? { ...item, delivery: 'failed' } : item,
+      ));
     } finally {
-      replyInFlightRef.current = false;
-      setSending(false);
+      activeSendIdsRef.current.delete(pending.response.id);
     }
   }
+
+  function handleSendReply(e: FormEvent) {
+    e.preventDefault();
+    if (!detail || (!replyText.trim() && !replyImageDataUrl)) return;
+    const response: InquiryItem['responses'][number] = {
+      id: createClientMessageId(),
+      inquiryId: detail.inquiry.id,
+      adminId: null,
+      adminDisplayName: 'You',
+      senderRole: 'admin',
+      responseText: replyText.trim(),
+      imageDataUrl: replyImageDataUrl,
+      respondedAt: new Date().toISOString(),
+    };
+    const pending: PendingAdminReply = {
+      inquiryId: detail.inquiry.id,
+      response,
+      delivery: 'sending',
+    };
+    setPendingReplies((items) => [...items, pending]);
+    setReplyText('');
+    setReplyImageDataUrl(undefined);
+    setEmojiOpen(false);
+    setError(null);
+    void persistAdminReply(pending);
+  }
+
+  const visibleResponses = useMemo(() => {
+    if (!detail) return [];
+    const byId = new Map(detail.inquiry.responses.map((response) => [response.id, response]));
+    for (const pending of pendingReplies) {
+      if (pending.inquiryId === detail.inquiry.id && !byId.has(pending.response.id)) {
+        byId.set(pending.response.id, pending.response);
+      }
+    }
+    return [...byId.values()].sort(
+      (first, second) => new Date(first.respondedAt).getTime() - new Date(second.respondedAt).getTime(),
+    );
+  }, [detail, pendingReplies]);
 
   async function handleClearMessageHistory(e: FormEvent) {
     e.preventDefault();
@@ -527,8 +590,9 @@ export function MessagesPage() {
                   );
                 })}
 
-                {detail.inquiry.responses.map((resp) => {
+                {visibleResponses.map((resp) => {
                   const isAdmin = resp.senderRole === 'admin';
+                  const pending = pendingReplies.find((item) => item.response.id === resp.id);
                   return (
                     <div
                       key={resp.id}
@@ -569,8 +633,19 @@ export function MessagesPage() {
                         </div>
                       )}
                       <span className="px-1 text-[11px] text-[#858585] tabular-nums">
-                        {isAdmin ? 'You' : resp.adminDisplayName} · {formatDateTime(resp.respondedAt)}
+                        {pending?.delivery === 'sending'
+                          ? 'Sending…'
+                          : `${isAdmin ? 'You' : resp.adminDisplayName} · ${formatDateTime(resp.respondedAt)}`}
                       </span>
+                      {pending?.delivery === 'failed' && (
+                        <button
+                          type="button"
+                          onClick={() => void persistAdminReply(pending)}
+                          className="min-h-11 px-2 text-xs font-semibold text-red-600 underline underline-offset-2"
+                        >
+                          Message not sent · Retry
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -652,12 +727,12 @@ export function MessagesPage() {
 
                   <button
                     type="submit"
-                    disabled={sending || (!replyText.trim() && !replyImageDataUrl)}
+                    disabled={!replyText.trim() && !replyImageDataUrl}
                     style={{ backgroundColor: CHAT_THEME.btnBg, borderColor: CHAT_THEME.btnBg }}
                     className="btn-admin-submit"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    {sending ? 'Sending...' : 'Send Response'}
+                    {pendingReplies.some((item) => item.delivery === 'sending') ? 'Sending…' : 'Send Response'}
                   </button>
                 </div>
               </form>

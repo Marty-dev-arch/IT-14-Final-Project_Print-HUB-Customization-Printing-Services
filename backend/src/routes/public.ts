@@ -1321,8 +1321,15 @@ export function createPublicRouter(store: BackendStore): Router {
           .slice(0, 12)
       : undefined;
     const rawQty = Number(body.quantity);
+    const clientMessageId = cleanText(body.clientMessageId);
+    if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
+      res.status(400).json({ error: 'Invalid message identifier.' });
+      return;
+    }
     const saved = await store.addInquiryResponse({
       inquiryId: inquiry.id,
+      responseId: clientMessageId || undefined,
+      currentInquiry: inquiry,
       adminId: null,
       adminDisplayName: account.fullName,
       senderRole: 'customer',

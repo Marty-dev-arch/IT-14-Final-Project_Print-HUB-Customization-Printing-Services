@@ -55,6 +55,7 @@ export interface DataRepository {
       serviceNames?: string[];
       quantity?: number;
     },
+    responseId?: string,
   ): { inquiry: Inquiry; response: InquiryResponse };
   syncInquiryFromBackend(
     referenceCode: string,
