@@ -481,6 +481,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         error?: string;
         inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
       };
+      if (res.status === 413) {
+        throw new Error('The uploaded file is too large to send. Please choose a smaller file and try again.');
+      }
       if (!res.ok || !data.inquiry) throw new Error(data.error || 'Unable to save your request. Please try again.');
       const synced = localRepository.upsertRemoteInquiry(data.inquiry);
       refreshSnapshot();

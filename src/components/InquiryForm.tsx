@@ -65,6 +65,51 @@ function getLocalDateInputValue(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+const MAX_INLINE_IMAGE_LENGTH = 4_000_000;
+
+function optimizeImageForRequest(dataUrl: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const longestSide = Math.max(image.naturalWidth, image.naturalHeight);
+      if (!longestSide) {
+        resolve(null);
+        return;
+      }
+
+      let scale = Math.min(1, 2600 / longestSide);
+      const qualities = [0.92, 0.88, 0.84, 0.8];
+      for (let sizeAttempt = 0; sizeAttempt < 4; sizeAttempt += 1) {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext('2d');
+        if (!context) {
+          resolve(null);
+          return;
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+        for (const quality of qualities) {
+          const optimized = canvas.toDataURL('image/webp', quality);
+          if (!optimized.startsWith('data:image/webp;base64,')) {
+            resolve(null);
+            return;
+          }
+          if (optimized.length <= MAX_INLINE_IMAGE_LENGTH) {
+            resolve(optimized);
+            return;
+          }
+        }
+        scale *= 0.82;
+      }
+      resolve(null);
+    };
+    image.onerror = () => resolve(null);
+    image.src = dataUrl;
+  });
+}
+
 function distanceInKilometers(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }): number {
   const toRadians = (degrees: number) => degrees * (Math.PI / 180);
   const latitudeDelta = toRadians(to.latitude - from.latitude);
@@ -267,6 +312,13 @@ export function InquiryForm({
   const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
   const hasVisibleArtworkField = Boolean(artworkField);
+  const canUploadDocuments = artworkField?.artworkAccept === 'documents-and-images'
+    || (!selectedService?.orderFormConfigured && isDocumentPrintingOrder);
+  const maxArtworkFileSizeMb = artworkField?.maxFileSizeMb ?? 5;
+  const maxDocumentFileSizeMb = Math.min(maxArtworkFileSizeMb, 3);
+  const uploadSizeNote = canUploadDocuments
+    ? `Images up to ${maxArtworkFileSizeMb} MB; documents up to ${maxDocumentFileSizeMb} MB.`
+    : `Maximum file size: ${maxArtworkFileSizeMb} MB. Large images are optimized for sending.`;
   const documentPrintDetailsField = isDocumentPrintingOrder
     ? visibleServiceOrderFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea')
     : undefined;
@@ -472,15 +524,18 @@ export function InquiryForm({
       if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
       return;
     }
-    if (file.size > maxUploadMb * 1024 * 1024) {
-      setUploadError(uploadKind === 'image' ? `Image must be ${maxUploadMb} MB or smaller.` : `File must be ${maxUploadMb} MB or smaller.`);
+    const allowedFileSizeMb = uploadKind === 'document' ? Math.min(maxUploadMb, 3) : maxUploadMb;
+    if (file.size > allowedFileSizeMb * 1024 * 1024) {
+      setUploadError(uploadKind === 'image'
+        ? `Image must be ${allowedFileSizeMb} MB or smaller.`
+        : `File must be ${allowedFileSizeMb} MB or smaller so it can be sent safely.`);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
       if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result !== 'string') {
         setUploadError(uploadKind === 'image'
           ? 'Unable to preview this image. Please choose another file.'
@@ -497,7 +552,15 @@ export function InquiryForm({
           : 'Unable to read this file. Please choose another one.');
         return;
       }
-      const dataUrl = `data:${detectedType};base64,${reader.result.slice(dataSeparatorIndex + 1)}`;
+      let dataUrl = `data:${detectedType};base64,${reader.result.slice(dataSeparatorIndex + 1)}`;
+      if (uploadKind === 'image' && dataUrl.length > MAX_INLINE_IMAGE_LENGTH) {
+        const optimized = await optimizeImageForRequest(dataUrl);
+        if (!optimized) {
+          setUploadError('This image is too large to send after optimization. Please choose a smaller image.');
+          return;
+        }
+        dataUrl = optimized;
+      }
       setUploadedDesign({ dataUrl, name: file.name });
       setDraft((current) => ({ ...current, imageDataUrl: dataUrl }));
       const artworkFields = visibleServiceOrderFields.filter((field) => field.kind === 'artwork');
@@ -992,7 +1055,7 @@ export function InquiryForm({
                 <div>
                   <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload Photo / Design')}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
-                  {artworkField && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${artworkField.maxFileSizeMb ?? 5} MB.`)}</p>}
+                  {artworkField && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>}
                 </div>
                 {uploadedDesign ? (
                   <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
@@ -1178,7 +1241,7 @@ export function InquiryForm({
                     )}
                     {field.kind === 'artwork' && uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
                     {field.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
-                    {field.kind === 'artwork' && <p className="text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${field.maxFileSizeMb ?? 5} MB.`)}</p>}
+                    {field.kind === 'artwork' && <p className="text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>}
                     {fieldError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
                   </div>
                 );
@@ -1192,7 +1255,7 @@ export function InquiryForm({
             <header>
               <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design'))}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
-              <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${artworkField?.maxFileSizeMb ?? 5} MB.`)}</p>
+              <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
             </header>
             {artworkField?.artworkAccept === 'documents-and-images' ? (
               <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">

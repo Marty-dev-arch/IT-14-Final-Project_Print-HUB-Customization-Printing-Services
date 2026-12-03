@@ -49,6 +49,15 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
       message: err.message,
       stack: err.stack,
     });
+    const requestError = err as Error & { type?: string; status?: number };
+    if (requestError.type === 'entity.too.large' || requestError.status === 413) {
+      res.status(413).json({ error: 'The uploaded file is too large to send. Please choose a smaller file and try again.' });
+      return;
+    }
+    if (requestError.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'The request could not be read. Please review the form and try again.' });
+      return;
+    }
     if (err.message.includes('CORS')) {
       res.status(403).json({ error: 'CORS policy rejected request origin.' });
       return;

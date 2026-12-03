@@ -57,6 +57,15 @@ const PHYSICAL_SERVICE_IDS = new Set([
   't-shirt-logo-printing',
 ]);
 
+function isMissingOrderFieldAnswersColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  const message = error?.message?.toLowerCase() ?? '';
+  return Boolean(
+    error
+      && (error.code === '42703' || error.code === 'PGRST204')
+      && message.includes('order_field_answers'),
+  );
+}
+
 function normalizeServiceRecord(service: ServiceRecord): ServiceRecord {
   const canonicalName = SERVICE_META[service.id]?.name;
   return {
@@ -2656,24 +2665,33 @@ export class SupabaseStore implements BackendStore {
         pricing.orderItem,
         serviceOverrides,
       );
-      const { error: inquiryUpdateError } = await this.db
+      const inquiryUpdate = {
+        customer_id: existingInq.customerId ?? customerId,
+        service_id: input.serviceId,
+        order_field_answers: {
+          ...(existingInq.orderFieldAnswers ?? {}),
+          [input.serviceId]: input.orderFieldAnswers ?? [],
+        },
+        order_item: mergedItem,
+        quantity: (existingInq.quantity ?? 0) + pricing.quantity,
+        total_price: (existingInq.totalPrice ?? 0) + pricing.totalPrice,
+        ...(pricing.reservationFee !== null ? { reservation_fee: pricing.reservationFee } : {}),
+        archived_to_history: false,
+        status: 'Pending',
+        updated_at: now,
+      };
+      let { error: inquiryUpdateError } = await this.db
         .from('inquiries')
-        .update({
-          customer_id: existingInq.customerId ?? customerId,
-          service_id: input.serviceId,
-          order_field_answers: {
-            ...(existingInq.orderFieldAnswers ?? {}),
-            [input.serviceId]: input.orderFieldAnswers ?? [],
-          },
-          order_item: mergedItem,
-          quantity: (existingInq.quantity ?? 0) + pricing.quantity,
-          total_price: (existingInq.totalPrice ?? 0) + pricing.totalPrice,
-          ...(pricing.reservationFee !== null ? { reservation_fee: pricing.reservationFee } : {}),
-          archived_to_history: false,
-          status: 'Pending',
-          updated_at: now,
-        })
+        .update(inquiryUpdate)
         .eq('id', existingInq.id);
+      if (isMissingOrderFieldAnswersColumn(inquiryUpdateError)) {
+        const { order_field_answers: _legacyColumn, ...compatibleUpdate } = inquiryUpdate;
+        console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+        ({ error: inquiryUpdateError } = await this.db
+          .from('inquiries')
+          .update(compatibleUpdate)
+          .eq('id', existingInq.id));
+      }
       if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the customer request.');
       const updated = (await this.getInquiryById(existingInq.id)) ?? existingInq;
       if (input.avatarUrl) updated.customerAvatarUrl = input.avatarUrl;
@@ -2685,23 +2703,33 @@ export class SupabaseStore implements BackendStore {
       input.referenceCode ??
       `RJH-${new Date().getFullYear()}-${String((count ?? 0) + 1).padStart(3, '0')}`;
 
-    const { data, error } = await this.db
+    const inquiryInsert = {
+      reference_code: ref,
+      customer_id: customerId,
+      customer_name_snapshot: input.customerName.trim(),
+      customer_contact_snapshot: contactSnapshot,
+      service_id: input.serviceId,
+      message: input.message.trim(),
+      order_field_answers: { [input.serviceId]: input.orderFieldAnswers ?? [] },
+      quantity: pricing.quantity,
+      total_price: pricing.totalPrice,
+      reservation_fee: pricing.reservationFee,
+      status: 'Pending' as const,
+    };
+    let { data, error } = await this.db
       .from('inquiries')
-      .insert({
-        reference_code: ref,
-        customer_id: customerId,
-        customer_name_snapshot: input.customerName.trim(),
-        customer_contact_snapshot: contactSnapshot,
-        service_id: input.serviceId,
-        message: input.message.trim(),
-        order_field_answers: { [input.serviceId]: input.orderFieldAnswers ?? [] },
-        quantity: pricing.quantity,
-        total_price: pricing.totalPrice,
-        reservation_fee: pricing.reservationFee,
-        status: 'Pending',
-      })
+      .insert(inquiryInsert)
       .select('*')
       .single();
+    if (isMissingOrderFieldAnswersColumn(error)) {
+      const { order_field_answers: _legacyColumn, ...compatibleInsert } = inquiryInsert;
+      console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+      ({ data, error } = await this.db
+        .from('inquiries')
+        .insert(compatibleInsert)
+        .select('*')
+        .single());
+    }
     if (error || !data) throw new Error(error?.message || 'Unable to create inquiry.');
 
     if (input.imageDataUrl) {

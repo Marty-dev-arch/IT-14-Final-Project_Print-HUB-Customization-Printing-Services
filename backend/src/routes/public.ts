@@ -1140,10 +1140,21 @@ export function createPublicRouter(store: BackendStore): Router {
     const allowServiceAttachment = !hasConfiguredServiceForm || Boolean(visibleArtworkField);
     const allowDocumentAttachment = visibleArtworkField?.artworkAccept === 'documents-and-images'
       || (!hasConfiguredServiceForm && selectedServiceId === 'document-printing');
-    const maxAttachmentSizeMb = visibleArtworkField?.maxFileSizeMb ?? 5;
+    const maxAttachmentSizeMb = allowDocumentAttachment
+      ? Math.min(visibleArtworkField?.maxFileSizeMb ?? 5, 3)
+      : visibleArtworkField?.maxFileSizeMb ?? 5;
+    const hasSubmittedAttachment = typeof body.imageDataUrl === 'string' && Boolean(body.imageDataUrl.trim());
     const sanitizedAttachment = allowServiceAttachment
       ? sanitizeInquiryAttachment(body.imageDataUrl, allowDocumentAttachment, maxAttachmentSizeMb)
       : undefined;
+    if (hasSubmittedAttachment && !sanitizedAttachment) {
+      res.status(400).json({
+        error: allowDocumentAttachment
+          ? 'The attachment is too large or is not a supported file. Use an image up to 5 MB or a document up to 3 MB.'
+          : 'The image is too large or is not a supported file. Choose a supported image up to 5 MB.',
+      });
+      return;
+    }
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
       body.orderFieldAnswers,
@@ -1198,17 +1209,24 @@ export function createPublicRouter(store: BackendStore): Router {
       orderFieldAnswers: configuredAnswers.answers,
     });
 
-    await store.appendActivityLog({
-      actorType: 'customer',
-      actorId: inquiry.customerId,
-      actorIdentity: inquiry.customerNameSnapshot,
-      category: 'inquiries',
-      action: 'INQUIRY_CREATED',
-      description: `New customer inquiry ${inquiry.referenceCode} (${inquiry.serviceId}).`,
-      targetType: 'inquiry',
-      targetId: inquiry.id,
-      metadata: { referenceCode: inquiry.referenceCode, serviceId: inquiry.serviceId },
-    });
+    try {
+      await store.appendActivityLog({
+        actorType: 'customer',
+        actorId: inquiry.customerId,
+        actorIdentity: inquiry.customerNameSnapshot,
+        category: 'inquiries',
+        action: 'INQUIRY_CREATED',
+        description: `New customer inquiry ${inquiry.referenceCode} (${inquiry.serviceId}).`,
+        targetType: 'inquiry',
+        targetId: inquiry.id,
+        metadata: { referenceCode: inquiry.referenceCode, serviceId: inquiry.serviceId },
+      });
+    } catch (error) {
+      console.error('[backend] Inquiry saved but activity logging failed', {
+        inquiryId: inquiry.id,
+        message: error instanceof Error ? error.message : 'Unknown activity log error',
+      });
+    }
 
     res.status(201).json({ inquiry });
   });
