@@ -250,6 +250,10 @@
   transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 
+.what-we-print-filter-mobile-label {
+  display: none;
+}
+
 .what-we-print-filters button:hover:not(.is-selected) {
   background: #f0f8fa;
   color: #152127;
@@ -758,25 +762,56 @@
   }
 
   .what-we-print-finder {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 10px;
+    align-items: center;
+    flex-direction: row;
+    gap: 8px;
   }
 
   .what-we-print-search {
-    width: 100%;
-    flex: 0 0 auto;
+    width: auto;
+    flex: 1 1 auto;
     min-height: 52px;
     border-radius: 13px;
+    gap: 8px;
+    padding-inline: 10px;
   }
 
   .what-we-print-search input {
     min-height: 48px;
-    font-size: 14px;
+    font-size: 12px;
   }
 
   .what-we-print-filters {
-    align-self: flex-end;
+    align-self: center;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .what-we-print-filters button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .what-we-print-filter-desktop-label,
+  .what-we-print-filter-favorites-label,
+  .what-we-print-favorites-count {
+    display: none;
+  }
+
+  .what-we-print-filter-mobile-label {
+    display: inline;
+  }
+
+  .what-we-print-filters button:last-child {
+    width: 44px;
+    flex: 0 0 44px;
+    padding: 0;
+  }
+
+  .what-we-print-filters button svg {
+    width: 17px;
+    height: 17px;
   }
 
   .what-we-print-category-list {
@@ -801,9 +836,9 @@
   }
 
   .what-we-print-filters {
-    align-self: flex-end;
+    align-self: center;
     max-width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     border-radius: 18px;
   }
 

@@ -111,19 +111,22 @@ export function ServicesPage() {
                 type="button"
                 className={filter === 'all' ? 'is-selected' : ''}
                 onClick={() => setFilter('all')}
+                aria-label={t('All services')}
                 aria-pressed={filter === 'all'}
               >
-                {t('All services')}
+                <span className="what-we-print-filter-desktop-label" aria-hidden="true">{t('All services')}</span>
+                <span className="what-we-print-filter-mobile-label" aria-hidden="true">{t('All')}</span>
               </button>
               <button
                 type="button"
                 className={filter === 'favorites' ? 'is-selected' : ''}
                 onClick={() => setFilter('favorites')}
+                aria-label={`${t('Favorites')}: ${favoriteServiceIds.length}`}
                 aria-pressed={filter === 'favorites'}
               >
                 <Heart size={15} aria-hidden="true" />
-                {t('Favorites')}
-                <span className="what-we-print-favorites-count">{favoriteServiceIds.length}</span>
+                <span className="what-we-print-filter-favorites-label" aria-hidden="true">{t('Favorites')}</span>
+                <span className="what-we-print-favorites-count" aria-hidden="true">{favoriteServiceIds.length}</span>
               </button>
             </div>
           </section>
