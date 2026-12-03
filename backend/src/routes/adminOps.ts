@@ -390,7 +390,9 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     }));
 
     const total = inquiries.length + clients.filter((client) => !linkedClientIds.has(client.id)).length;
-    const unreadInquiries = inquiries.filter(isInquiryUnreadByAdmin);
+    const unreadInquiries = inquiries.filter(
+      (inquiry) => inquiry.serviceId === 'General Inquiry' && isInquiryUnreadByAdmin(inquiry),
+    );
 
     res.json({
       counts: {
@@ -421,20 +423,30 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         : 'All';
     let inquiries = await store.listInquiries({ search, status });
     if (folder === 'active') {
-      inquiries = inquiries.filter((i) => !i.archivedToHistory && !i.isArchived && !i.isBlocked);
+      inquiries = inquiries.filter(
+        (i) => i.serviceId === 'General Inquiry' && !i.archivedToHistory && !i.isArchived && !i.isBlocked,
+      );
+    } else if (folder === 'order-requests') {
+      inquiries = inquiries.filter((i) => i.serviceId !== 'General Inquiry');
     } else if (folder === 'requests') {
       inquiries = inquiries.filter(
-        (i) => !i.acceptedAt && !i.archivedToHistory && !i.isArchived && !i.isBlocked,
+        (i) =>
+          i.serviceId === 'General Inquiry' &&
+          !i.acceptedAt &&
+          !i.archivedToHistory &&
+          !i.isArchived &&
+          !i.isBlocked,
       );
     } else if (folder === 'archive') {
-      inquiries = inquiries.filter((i) => Boolean(i.isArchived) && !i.isBlocked);
+      inquiries = inquiries.filter((i) => i.serviceId === 'General Inquiry' && Boolean(i.isArchived) && !i.isBlocked);
     } else if (folder === 'history') {
       inquiries = inquiries.filter(
         (i) =>
-          Boolean(i.archivedToHistory) ||
-          Boolean(i.isBlocked) ||
-          Boolean(i.acceptedAt) ||
-          i.responses.some((r) => r.senderRole === 'admin'),
+          i.serviceId === 'General Inquiry' &&
+          (Boolean(i.archivedToHistory) ||
+            Boolean(i.isBlocked) ||
+            Boolean(i.acceptedAt) ||
+            i.responses.some((r) => r.senderRole === 'admin')),
       );
     }
     res.json({ inquiries });

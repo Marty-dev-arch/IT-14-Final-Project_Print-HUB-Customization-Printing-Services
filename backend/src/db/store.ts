@@ -1719,9 +1719,10 @@ export class LocalFileStore implements BackendStore {
       this.data.inquiries
         .filter(
           (i) =>
-            Boolean(i.archivedToHistory) ||
-            Boolean(i.acceptedAt) ||
-            i.responses.some((r) => r.senderRole === 'admin'),
+            i.serviceId === 'General Inquiry' &&
+            (Boolean(i.archivedToHistory) ||
+              Boolean(i.acceptedAt) ||
+              i.responses.some((r) => r.senderRole === 'admin')),
         )
         .map((i) => i.id),
     );
@@ -3486,9 +3487,10 @@ export class SupabaseStore implements BackendStore {
     const historyIds = all
       .filter(
         (i) =>
-          Boolean(i.archivedToHistory) ||
-          Boolean(i.acceptedAt) ||
-          i.responses.some((r) => r.senderRole === 'admin'),
+          i.serviceId === 'General Inquiry' &&
+          (Boolean(i.archivedToHistory) ||
+            Boolean(i.acceptedAt) ||
+            i.responses.some((r) => r.senderRole === 'admin')),
       )
       .map((i) => i.id);
     if (historyIds.length === 0) return { deletedCount: 0 };

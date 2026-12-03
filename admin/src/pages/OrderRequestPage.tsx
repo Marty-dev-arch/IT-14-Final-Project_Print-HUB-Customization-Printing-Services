@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Archive, ClipboardCheck, Clock3, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Archive, Check, ClipboardCheck, Clock3, ImagePlus, MessageSquare, Search, Send, ShoppingBag, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { InquiryItem, InquiryStatus } from '../types';
 
@@ -18,30 +19,55 @@ function serviceLabel(request: InquiryItem): string {
   return request.orderItem || SERVICE_NAMES[request.serviceId] || request.serviceId;
 }
 
-function conversationPath(request: InquiryItem): string {
-  const hasHistory = Boolean(
-    request.archivedToHistory ||
-    request.acceptedAt ||
-    request.responses.some((response) => response.senderRole === 'admin'),
-  );
-  const params = new URLSearchParams({ id: request.id });
-  if (hasHistory) params.set('folder', 'history');
-  return `/messages?${params.toString()}`;
+function getAttachmentName(dataUrl: string): string {
+  const mimeType = dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
+  if (mimeType === 'application/pdf') return 'order-attachment.pdf';
+  if (mimeType === 'application/msword') return 'order-attachment.doc';
+  if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'order-attachment.docx';
+  if (mimeType === 'text/plain') return 'order-attachment.txt';
+  return 'order-attachment';
+}
+
+function isDownloadableAttachment(dataUrl: string): boolean {
+  return dataUrl.startsWith('data:application/') || dataUrl.startsWith('data:text/');
+}
+
+function isUnreadForAdmin(inquiry: InquiryItem): boolean {
+  const lastAdminReply = [...inquiry.responses].reverse().find((response) => response.senderRole === 'admin');
+  const lastCustomerMessage = [...inquiry.responses].reverse().find((response) => response.senderRole === 'customer');
+  const latestCustomerAt = new Date(lastCustomerMessage?.respondedAt ?? inquiry.submittedAt).getTime();
+  if (lastAdminReply && new Date(lastAdminReply.respondedAt).getTime() >= latestCustomerAt) return false;
+  if (inquiry.adminSeenAt && new Date(inquiry.adminSeenAt).getTime() >= latestCustomerAt) return false;
+  return true;
 }
 
 export function OrderRequestPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const detailId = searchParams.get('id') ?? '';
   const [requests, setRequests] = useState<InquiryItem[]>([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RequestFilter>('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>();
+  const [sendingReply, setSendingReply] = useState(false);
+  const [statusDraft, setStatusDraft] = useState<InquiryStatus>('Pending');
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [requestActionBusy, setRequestActionBusy] = useState(false);
+  const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
+  const replyInFlight = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadRequests = useCallback(async (silent = false) => {
     setError(null);
     try {
-      const params = new URLSearchParams({ folder: 'all', status: 'All' });
+      const params = new URLSearchParams({ folder: 'order-requests', status: 'All' });
       const result = await apiRequest<{ inquiries: InquiryItem[] }>(`/api/admin/inquiries?${params.toString()}`);
-      setRequests(result.inquiries.filter((request) => request.serviceId !== 'General Inquiry'));
+      setRequests(result.inquiries);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load customer requests.');
     } finally {
@@ -53,6 +79,182 @@ export function OrderRequestPage() {
     void loadRequests();
     return startVisiblePolling(() => loadRequests(true), 5000);
   }, [loadRequests]);
+
+  const loadRequestDetail = useCallback(async (id: string, silent = false) => {
+    if (!id) {
+      setSelectedRequest(null);
+      setDetailError(null);
+      return;
+    }
+    if (!silent) setDetailLoading(true);
+    try {
+      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(id)}`);
+      if (data.inquiry.serviceId === 'General Inquiry') {
+        setSelectedRequest(null);
+        setDetailError('This is a customer message. Open it from the Messages page.');
+        return;
+      }
+      let inquiry = data.inquiry;
+      setSelectedRequest(inquiry);
+      setDetailError(null);
+      if (isUnreadForAdmin(inquiry)) {
+        const seen = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(id)}/seen`, { method: 'POST' });
+        inquiry = seen.inquiry;
+        setSelectedRequest(inquiry);
+        notifyAdminNotificationCountsChanged();
+      }
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to load this request.');
+    } finally {
+      if (!silent) setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedRequest?.id === detailId) setStatusDraft(selectedRequest.status);
+  }, [detailId, selectedRequest?.id, selectedRequest?.status]);
+
+  useEffect(() => {
+    setSelectedRequest(null);
+    setReplyText('');
+    setReplyImageDataUrl(undefined);
+    setDetailError(null);
+    setDetailSuccess(null);
+    if (!detailId) {
+      setSelectedRequest(null);
+      return;
+    }
+    void loadRequestDetail(detailId);
+    return startVisiblePolling(() => loadRequestDetail(detailId, true), 5000);
+  }, [detailId, loadRequestDetail]);
+
+  useEffect(() => {
+    if (!detailId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSearchParams((previous) => {
+          const next = new URLSearchParams(previous);
+          next.delete('id');
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailId, setSearchParams]);
+
+  function closeRequestDetail() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('id');
+    setSearchParams(next);
+  }
+
+  function handleArtworkChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setDetailError('Choose a file smaller than 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setReplyImageDataUrl(reader.result);
+        setDetailError(null);
+      }
+    };
+    reader.onerror = () => setDetailError('Unable to read this file. Please choose it again.');
+    reader.readAsDataURL(file);
+  }
+
+  async function handleRequestStatusSave() {
+    if (!selectedRequest || statusSaving || statusDraft === selectedRequest.status) return;
+    setStatusSaving(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/status`, {
+        method: 'PATCH',
+        body: { status: statusDraft },
+      });
+      setSelectedRequest(data.inquiry);
+      await loadRequests(true);
+      notifyAdminNotificationCountsChanged();
+      setDetailSuccess('Request status saved.');
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to update this request status.');
+    } finally {
+      setStatusSaving(false);
+    }
+  }
+
+  async function handleAcceptRequest() {
+    if (!selectedRequest || requestActionBusy) return;
+    setRequestActionBusy(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/accept`, { method: 'POST' });
+      setSelectedRequest(data.inquiry);
+      await loadRequests(true);
+      notifyAdminNotificationCountsChanged();
+      setDetailSuccess('Request accepted and linked to the customer record.');
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to accept this request.');
+    } finally {
+      setRequestActionBusy(false);
+    }
+  }
+
+  async function handleArchiveRequest() {
+    if (!selectedRequest || requestActionBusy) return;
+    setRequestActionBusy(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/decline`, { method: 'POST' });
+      setSelectedRequest(data.inquiry);
+      await loadRequests(true);
+      notifyAdminNotificationCountsChanged();
+      setDetailSuccess('Request moved to request history.');
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to archive this request.');
+    } finally {
+      setRequestActionBusy(false);
+    }
+  }
+
+  async function handleSendReply(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedRequest || replyInFlight.current || (!replyText.trim() && !replyImageDataUrl)) return;
+    replyInFlight.current = true;
+    setSendingReply(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      const result = await apiRequest<{ inquiry?: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/responses`, {
+        method: 'POST',
+        body: {
+          responseText: replyText.trim(),
+          imageDataUrl: replyImageDataUrl,
+          nextStatus: selectedRequest.status === 'Pending' ? 'Answered' : selectedRequest.status,
+        },
+      });
+      setReplyText('');
+      setReplyImageDataUrl(undefined);
+      if (result.inquiry) setSelectedRequest(result.inquiry);
+      else await loadRequestDetail(selectedRequest.id, true);
+      await loadRequests(true);
+      notifyAdminNotificationCountsChanged();
+      setDetailSuccess('Your update was sent.');
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to send this update.');
+    } finally {
+      replyInFlight.current = false;
+      setSendingReply(false);
+    }
+  }
 
   const counts = useMemo(() => ({
     All: requests.length,
@@ -85,9 +287,9 @@ export function OrderRequestPage() {
     <div className="w-full space-y-6 pb-4">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Customer inquiries</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Customer orders</p>
           <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Order Request</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#667982]">All customer requests in one place, including requests moved to message history.</p>
+          <p className="mt-1 max-w-2xl text-sm text-[#667982]">Review order requests, update their status, and reply to customers here. Customer messages stay in Messages.</p>
         </div>
         <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
           <span className="font-semibold text-[#151515]">{requests.length}</span> total requests
@@ -174,7 +376,7 @@ export function OrderRequestPage() {
                   <th className="px-4 py-3.5">Reservation</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-4 py-3.5">Submitted</th>
-                  <th className="px-5 py-3.5 text-right">Conversation</th>
+                  <th className="px-5 py-3.5 text-right">Request details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0E6DA]">
@@ -197,9 +399,9 @@ export function OrderRequestPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-xs text-[#667982]">{formatDateTime(request.submittedAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      <Link to={conversationPath(request)} className="inline-flex items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9]">
-                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> Open
-                      </Link>
+                      <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -210,6 +412,96 @@ export function OrderRequestPage() {
           </>
         )}
       </section>
+
+      {detailId && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#152127]/45 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
+            <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#667982]">Order request</p>
+                <h2 id="order-request-detail-title" className="mt-1 truncate text-xl font-bold text-[#151515] sm:text-2xl">{selectedRequest ? serviceLabel(selectedRequest) : detailLoading ? 'Loading request…' : 'Request details'}</h2>
+                {selectedRequest && <p className="mt-1 text-xs text-[#667982]">{selectedRequest.referenceCode} · {selectedRequest.customerNameSnapshot}</p>}
+              </div>
+              <button type="button" onClick={closeRequestDetail} aria-label="Close request details" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><X className="h-5 w-5" aria-hidden="true" /></button>
+            </header>
+
+            {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
+            {detailSuccess && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
+            {detailLoading && !selectedRequest ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
+              <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_21rem] lg:overflow-hidden">
+                <div className="min-w-0 space-y-5 p-5 sm:p-7 lg:overflow-y-auto">
+                  <section className="grid gap-3 rounded-2xl border border-[#DCE8ED] bg-[#F8FBFC] p-4 sm:grid-cols-2">
+                    <div><p className="text-xs text-[#667982]">Customer</p><p className="mt-1 break-words text-sm font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</p><p className="mt-1 break-all text-xs text-[#667982]">{selectedRequest.customerEmail || selectedRequest.customerContactSnapshot}</p></div>
+                    <div><p className="text-xs text-[#667982]">Submitted</p><p className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.submittedAt)}</p></div>
+                    <div><p className="text-xs text-[#667982]">Quantity</p><p className="mt-1 text-sm font-medium text-[#151515]">{selectedRequest.quantity ?? 1}</p></div>
+                    <div><p className="text-xs text-[#667982]">Estimated total</p><p className="mt-1 text-sm font-semibold text-[#0787a8]">{typeof selectedRequest.totalPrice === 'number' ? `₱${selectedRequest.totalPrice.toLocaleString()}` : 'Price to be confirmed'}</p></div>
+                    {selectedRequest.completedAt && <div><p className="text-xs text-[#667982]">Completed</p><p className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.completedAt)}</p></div>}
+                  </section>
+
+                  <section className="space-y-3">
+                    <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p></div>
+                    {Object.entries(selectedRequest.orderFieldAnswers ?? {}).flatMap(([serviceId, answers]) => answers.filter((answer) => answer.value !== '').map((answer) => ({ serviceId, answer }))).length > 0 && (
+                      <div className="rounded-2xl border border-[#DCE8ED] p-4">
+                        <h3 className="text-sm font-bold text-[#151515]">Submitted service details</h3>
+                        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {Object.entries(selectedRequest.orderFieldAnswers ?? {}).flatMap(([serviceId, answers]) => answers.filter((answer) => answer.value !== '').map((answer) => ({ serviceId, answer }))).map(({ serviceId, answer }) => (
+                            <div key={`${serviceId}-${answer.key}`} className="min-w-0 rounded-xl bg-[#F5FAFC] p-3">
+                              <dt className="text-xs font-medium text-[#667982]">{answer.label}</dt>
+                              <dd className="mt-1 break-words whitespace-pre-wrap text-sm text-[#151515]">{answer.value.startsWith('data:') ? <a href={answer.value} download={`${answer.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-attachment`} className="font-semibold text-[#087fa1] underline">Download attachment</a> : answer.value === 'true' ? 'Yes' : answer.value === 'false' ? 'No' : answer.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    )}
+                  </section>
+
+                  <section aria-label="Request conversation" className="space-y-3 border-t border-[#DCE8ED] pt-5">
+                    <h3 className="text-sm font-bold text-[#151515]">Request updates</h3>
+                    {selectedRequest.responses.length === 0 ? <p className="text-sm text-[#667982]">No updates yet.</p> : selectedRequest.responses.map((response) => {
+                      const fromAdmin = response.senderRole === 'admin';
+                      const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
+                      return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
+                        {response.imageDataUrl && (isDownload ? <a href={response.imageDataUrl} download={getAttachmentName(response.imageDataUrl)} className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1]">Download attached file</a> : <img src={response.imageDataUrl} alt="Request attachment" className="max-h-64 max-w-full rounded-xl border border-[#DCE8ED] bg-white object-contain" />)}
+                        {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
+                        <span className="px-1 text-[11px] text-[#858585]">{fromAdmin ? (response.adminDisplayName || 'Admin') : selectedRequest.customerNameSnapshot} · {formatDateTime(response.respondedAt)}</span>
+                      </div>;
+                    })}
+                  </section>
+                </div>
+
+                <aside className="space-y-5 border-t border-[#DCE8ED] bg-[#F8FBFC] p-5 sm:p-7 lg:overflow-y-auto lg:border-l lg:border-t-0">
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-bold text-[#151515]">Request status</h3>
+                    <span className={`inline-flex rounded-full border px-3 py-1.5 text-xs font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{selectedRequest.status}</span>
+                    <label className="block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Update status</label>
+                    <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">
+                      {(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                    <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
+                  </section>
+                  <section className="space-y-2 border-t border-[#DCE8ED] pt-5">
+                    <h3 className="text-sm font-bold text-[#151515]">Customer record</h3>
+                    {selectedRequest.acceptedAt ? <p className="text-xs text-[#356348]">This request is linked to the customer record.</p> : <p className="text-xs leading-5 text-[#667982]">Accepting this request links or creates the customer record.</p>}
+                    {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-4 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />Accept request</button>}
+                    {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />Move to request history</button>}
+                  </section>
+                  <form onSubmit={handleSendReply} className="space-y-3 border-t border-[#DCE8ED] pt-5">
+                    <h3 className="text-sm font-bold text-[#151515]">Reply to customer</h3>
+                    {replyImageDataUrl && <div className="flex items-center gap-2">{isDownloadableAttachment(replyImageDataUrl) ? <a href={replyImageDataUrl} download={getAttachmentName(replyImageDataUrl)} className="inline-flex min-h-11 items-center rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-semibold text-[#087fa1]">Attached document</a> : <img src={replyImageDataUrl} alt="Reply attachment preview" className="h-12 w-12 rounded-lg border border-[#DCE8ED] object-cover" />}<button type="button" onClick={() => setReplyImageDataUrl(undefined)} className="min-h-11 px-2 text-xs font-semibold text-[#A63A27]">Remove file</button></div>}
+                    <textarea value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={4} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
+                    <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.txt" onChange={handleArtworkChange} className="sr-only" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#536F79] hover:bg-[#F5FAFC]"><ImagePlus className="h-4 w-4" aria-hidden="true" />Attach file</button>
+                      <button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImageDataUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0799bf] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" />{sendingReply ? 'Sending…' : 'Send update'}</button>
+                    </div>
+                    <p className="text-[11px] text-[#858585]">Images and documents up to 2 MB.</p>
+                  </form>
+                </aside>
+              </div>
+            ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

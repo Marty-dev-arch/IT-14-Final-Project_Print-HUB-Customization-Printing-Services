@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
@@ -89,6 +89,7 @@ function CustomerAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string 
 }
 
 export function MessagesPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialId = searchParams.get('id') || '';
 
@@ -185,6 +186,12 @@ export function MessagesPage() {
           inquiry: InquiryItem;
           client: ClientItem | null;
         }>(`/api/admin/inquiries/${encodeURIComponent(id)}`);
+        if (data.inquiry.serviceId !== 'General Inquiry') {
+          setDetail(null);
+          setError(null);
+          navigate(`/order-request?id=${encodeURIComponent(data.inquiry.id)}`, { replace: true });
+          return;
+        }
         setDetail(data);
         setError(null);
         if (isUnreadForAdmin(data.inquiry)) {
@@ -196,7 +203,7 @@ export function MessagesPage() {
         if (!silent) setDetailLoading(false);
       }
     },
-    [markSeen],
+    [markSeen, navigate],
   );
 
   useEffect(() => {

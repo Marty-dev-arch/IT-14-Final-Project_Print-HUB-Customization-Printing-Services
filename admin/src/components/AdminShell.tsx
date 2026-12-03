@@ -111,17 +111,11 @@ export function AdminShell() {
     [notificationInquiries],
   );
   const newRequestCount = useMemo(
-    () => unreadNotifications.filter((inquiry) =>
-      inquiry.serviceId !== 'General Inquiry' && !inquiry.acceptedAt && !inquiry.adminSeenAt,
-    ).length,
+    () => unreadNotifications.filter((inquiry) => inquiry.serviceId !== 'General Inquiry').length,
     [unreadNotifications],
   );
   const unreadMessageCount = useMemo(
-    () => unreadNotifications.filter((inquiry) => {
-      if (inquiry.serviceId === 'General Inquiry') return true;
-      const hasCustomerReply = inquiry.responses.some((response) => response.senderRole === 'customer');
-      return hasCustomerReply && Boolean(inquiry.adminSeenAt);
-    }).length,
+    () => unreadNotifications.filter((inquiry) => inquiry.serviceId === 'General Inquiry').length,
     [unreadNotifications],
   );
 
@@ -152,8 +146,11 @@ export function AdminShell() {
     let active = true;
     const loadNotifications = async () => {
       try {
-        const data = await apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=active');
-        if (active) setNotificationInquiries(data.inquiries);
+        const [messages, requests] = await Promise.all([
+          apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=active'),
+          apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=order-requests'),
+        ]);
+        if (active) setNotificationInquiries([...messages.inquiries, ...requests.inquiries]);
       } catch {
         // Keep the last notification snapshot available while the API reconnects.
       }
@@ -502,7 +499,7 @@ export function AdminShell() {
                   <div className="flex items-center justify-between gap-3 border-b border-[#DCE8ED] px-4 py-3.5">
                     <div>
                       <h2 className="text-sm font-bold text-[#151515]">Notifications</h2>
-                      <p className="mt-0.5 text-xs text-[#667982]">New customer inquiries waiting for review</p>
+                      <p className="mt-0.5 text-xs text-[#667982]">New requests and customer messages</p>
                     </div>
                     <CheckCheck size={18} className="shrink-0 text-[#0799bf]" aria-hidden="true" />
                   </div>
@@ -512,7 +509,9 @@ export function AdminShell() {
                       {notificationItems.map((inquiry) => (
                         <li key={inquiry.id}>
                           <Link
-                            to={`/messages?id=${encodeURIComponent(inquiry.id)}`}
+                            to={inquiry.serviceId === 'General Inquiry'
+                              ? `/messages?id=${encodeURIComponent(inquiry.id)}`
+                              : `/order-request?id=${encodeURIComponent(inquiry.id)}`}
                             onClick={() => setNotificationsOpen(false)}
                             className="block px-4 py-3.5 transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0799bf]"
                           >
@@ -539,17 +538,26 @@ export function AdminShell() {
                     <div className="px-5 py-8 text-center">
                       <Bell size={22} className="mx-auto text-[#858585]" aria-hidden="true" />
                       <p className="mt-2 text-sm font-semibold text-[#151515]">You’re all caught up</p>
-                      <p className="mt-1 text-xs text-[#667982]">New customer inquiries will appear here.</p>
+                      <p className="mt-1 text-xs text-[#667982]">New requests and messages will appear here.</p>
                     </div>
                   )}
 
-                  <Link
-                    to="/messages"
-                    onClick={() => setNotificationsOpen(false)}
-                    className="block border-t border-[#DCE8ED] px-4 py-3 text-center text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F5FAFC]"
-                  >
-                    Open message inbox
-                  </Link>
+                  <div className="grid grid-cols-2 border-t border-[#DCE8ED]">
+                    <Link
+                      to="/order-request"
+                      onClick={() => setNotificationsOpen(false)}
+                      className="px-3 py-3 text-center text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F5FAFC]"
+                    >
+                      Order Requests
+                    </Link>
+                    <Link
+                      to="/messages"
+                      onClick={() => setNotificationsOpen(false)}
+                      className="border-l border-[#DCE8ED] px-3 py-3 text-center text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F5FAFC]"
+                    >
+                      Messages
+                    </Link>
+                  </div>
                 </div>
               )}
             </div>
