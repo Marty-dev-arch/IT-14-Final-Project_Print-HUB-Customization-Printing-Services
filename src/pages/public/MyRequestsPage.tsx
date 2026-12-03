@@ -21,7 +21,7 @@ function formatDate(value: string, language: 'en' | 'tl') {
 
 export function MyRequestsPage() {
   const { t } = useLanguage();
-  const { inquiries, services, customerSession, openSignInPrompt } = useAppStore();
+  const { inquiries, services, customerSession, customerRequestSyncStatus, openSignInPrompt } = useAppStore();
   const email = customerSession?.email.trim().toLowerCase() ?? '';
   const myRequests = useMemo(() => {
     if (!email) return [];
@@ -67,6 +67,17 @@ export function MyRequestsPage() {
         </section>
       ) : (
         <>
+          <p
+            role="status"
+            aria-live="polite"
+            className={`mb-5 rounded-xl border px-4 py-3 text-sm ${customerRequestSyncStatus === 'offline' ? 'border-[#F2C5B9] bg-[#FFF0EA] text-[#A63A27]' : customerRequestSyncStatus === 'loading' ? 'border-[#DCE7EB] bg-white/80 text-[#687b84]' : 'border-[#c8e7d1] bg-[#f2fbf5] text-[#34734d]'}`}
+          >
+            {customerRequestSyncStatus === 'loading'
+              ? t('Loading your saved requests…')
+              : customerRequestSyncStatus === 'offline'
+                ? t('Connection lost. Showing saved requests while we reconnect.')
+                : t('Request updates are syncing automatically.')}
+          </p>
           <section aria-labelledby="pending-requests-title">
             <div className="mb-4 flex items-center gap-2">
               <Clock3 size={18} className="text-[#1683a2]" aria-hidden="true" />
@@ -79,6 +90,10 @@ export function MyRequestsPage() {
                   <RequestCard key={inquiry.id} inquiry={inquiry} serviceName={services.find((service) => service.id === inquiry.serviceId)?.serviceName} />
                 ))}
               </div>
+            ) : customerRequestSyncStatus === 'loading' && myRequests.length === 0 ? (
+              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Loading your requests…')}</p>
+            ) : customerRequestSyncStatus === 'offline' && myRequests.length === 0 ? (
+              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Your requests are temporarily unavailable. We’ll retry automatically.')}</p>
             ) : (
               <div className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center">
                 <p className="font-semibold text-[#263942]">{t('No pending requests right now')}</p>
@@ -108,6 +123,8 @@ export function MyRequestsPage() {
 
 function RequestCard({ inquiry, serviceName }: { inquiry: Inquiry; serviceName?: string }) {
   const { language, t } = useLanguage();
+  const latestAdminUpdate = [...inquiry.responses].reverse().find((response) => response.senderRole === 'admin');
+  const wasUpdated = new Date(inquiry.updatedAt).getTime() > new Date(inquiry.submittedAt).getTime();
   return (
     <article className="rounded-2xl border border-[#dce7eb] bg-white/90 p-5 shadow-[0_10px_28px_rgba(24,55,69,0.06)] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -122,9 +139,20 @@ function RequestCard({ inquiry, serviceName }: { inquiry: Inquiry; serviceName?:
         </div>
         <StatusBadge status={inquiry.status} />
       </div>
+      {latestAdminUpdate && (
+        <div aria-live="polite" aria-atomic="true" className="mt-4 rounded-xl border border-[#dcecf1] bg-[#f5fafc] px-4 py-3">
+          <p className="text-xs font-semibold text-[#167d99]">
+            {t('Latest update from the shop')} · {new Date(latestAdminUpdate.respondedAt).toLocaleString(language === 'tl' ? 'fil-PH' : 'en-PH', { dateStyle: 'medium', timeStyle: 'short' })}
+          </p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#3e535d]">
+            {latestAdminUpdate.responseText || (latestAdminUpdate.imageDataUrl ? t('The shop shared an image update.') : '')}
+          </p>
+        </div>
+      )}
       <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#edf1f3] pt-4 text-xs text-[#70818a]">
         <span>{t('Request')} <strong className="font-semibold text-[#3e535d]">{inquiry.referenceCode}</strong></span>
         <span>{t('Submitted')} <strong className="font-semibold text-[#3e535d]">{formatDate(inquiry.submittedAt, language)}</strong></span>
+        {wasUpdated && <span>{t('Updated')} <strong className="font-semibold text-[#3e535d]">{formatDate(inquiry.updatedAt, language)}</strong></span>}
         {inquiry.quantity !== undefined && <span>{t('Quantity')} <strong className="font-semibold text-[#3e535d]">{inquiry.quantity}</strong></span>}
       </div>
     </article>

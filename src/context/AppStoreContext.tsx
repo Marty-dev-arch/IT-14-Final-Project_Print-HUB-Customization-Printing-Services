@@ -29,6 +29,7 @@ interface AppStoreContextValue {
   services: readonly ServiceItem[];
   customers: Customer[];
   inquiries: Inquiry[];
+  customerRequestSyncStatus: 'loading' | 'connected' | 'offline';
   publicInquiryCount: number;
   statusCounts: InquiryStatusCounts;
   session: AdminSession | null;
@@ -101,6 +102,7 @@ const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<StoreSnapshot>(() => localRepository.getSnapshot());
+  const [customerRequestSyncStatus, setCustomerRequestSyncStatus] = useState<'loading' | 'connected' | 'offline'>('loading');
   const [session, setSession] = useState<AdminSession | null>(() => localAuthService.getSession());
   const [customerSession, setCustomerSession] = useState<CustomerSession | null>(() =>
     localCustomerPrefsService.getCustomerSession(),
@@ -240,21 +242,29 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const syncRequests = async () => {
       try {
         const res = await fetch(apiUrl('/api/inquiries/mine'), { credentials: 'include' });
-        if (!res.ok) return;
+        if (!res.ok) throw new Error('Unable to refresh requests.');
         const data = (await res.json()) as { inquiries?: Parameters<typeof localRepository.upsertRemoteInquiry>[0][] };
         if (!active || !Array.isArray(data.inquiries)) return;
-        const synced = data.inquiries.map((inquiry) => localRepository.upsertRemoteInquiry(inquiry));
-        setSnapshot(localRepository.getSnapshot());
+        const existing = localRepository.listInquiries();
+        let hasChanged = false;
+        const synced = data.inquiries.map((inquiry) => {
+          const current = existing.find((item) => item.id === inquiry.id || item.referenceCode === inquiry.referenceCode);
+          if (!current || current.updatedAt !== inquiry.updatedAt || current.status !== inquiry.status) hasChanged = true;
+          return localRepository.upsertRemoteInquiry(inquiry);
+        });
+        if (hasChanged) setSnapshot(localRepository.getSnapshot());
         if (synced.length && !activeChatInquiryId) {
           setActiveChatInquiryIdState(synced[0]!.id);
           try { window.localStorage.setItem(ACTIVE_CHAT_INQUIRY_KEY, synced[0]!.id); } catch { /* ignore */ }
         }
+        setCustomerRequestSyncStatus('connected');
       } catch {
-        // Keep the last server-confirmed request list during a temporary outage.
+        // Keep the last server-confirmed request list and retry while visible.
+        if (active) setCustomerRequestSyncStatus('offline');
       }
     };
     void syncRequests();
-    const stopPolling = startVisiblePolling(syncRequests, 15000);
+    const stopPolling = startVisiblePolling(syncRequests, 5000);
     return () => { active = false; stopPolling(); };
   }, [customerSession, activeChatInquiryId]);
 
@@ -759,6 +769,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       services,
       customers: snapshot.customers,
       inquiries: snapshot.inquiries,
+      customerRequestSyncStatus,
       publicInquiryCount,
       statusCounts,
       session,
@@ -808,6 +819,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       services,
       snapshot.customers,
       snapshot.inquiries,
+      customerRequestSyncStatus,
       publicInquiryCount,
       statusCounts,
       session,

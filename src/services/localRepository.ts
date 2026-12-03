@@ -594,6 +594,10 @@ export const localRepository: DataRepository = {
     const idx = snapshot.inquiries.findIndex(
       (i) => i.referenceCode === remote.referenceCode || i.id === remote.id,
     );
+    if (idx >= 0) {
+      const existing = snapshot.inquiries[idx]!;
+      if (existing.updatedAt === remote.updatedAt && existing.status === remote.status) return existing;
+    }
     const merged: Inquiry = {
       id: idx >= 0 ? snapshot.inquiries[idx]!.id : remote.id,
       referenceCode: remote.referenceCode,

@@ -51,7 +51,7 @@ export function OrderRequestPage() {
 
   useEffect(() => {
     void loadRequests();
-    return startVisiblePolling(() => loadRequests(true), 15000);
+    return startVisiblePolling(() => loadRequests(true), 5000);
   }, [loadRequests]);
 
   const counts = useMemo(() => ({
@@ -149,17 +149,20 @@ export function OrderRequestPage() {
           ))}
         </div>
 
-        {error ? (
-          <div role="alert" className="m-5 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">{error}</div>
+        {error && requests.length === 0 ? (
+          <div role="alert" className="m-5 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">{error} Refreshing automatically…</div>
         ) : loading ? (
           <p className="px-5 py-12 text-center text-sm text-[#667982]">Loading customer requests...</p>
-        ) : visibleRequests.length === 0 ? (
+        ) : (
+          <>
+          {error && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">Refresh failed: {error}. Showing the last loaded requests and retrying automatically.</div>}
+          {visibleRequests.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-5 py-14 text-center">
             <ShoppingBag className="h-7 w-7 text-[#A99C8D]" strokeWidth={1.5} aria-hidden="true" />
             <p className="mt-3 text-sm font-semibold text-[#151515]">{requests.length ? 'No requests match these filters' : 'No customer requests yet'}</p>
             <p className="mt-1 text-xs text-[#667982]">New customer inquiries will appear here automatically.</p>
           </div>
-        ) : (
+          ) : (
           <div className="overflow-x-auto overscroll-x-contain" role="region" aria-label="Customer requests table; scroll horizontally on small screens" tabIndex={0}>
             <table className="w-full min-w-[930px] text-left text-sm">
               <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
@@ -203,6 +206,8 @@ export function OrderRequestPage() {
               </tbody>
             </table>
           </div>
+          )}
+          </>
         )}
       </section>
     </div>

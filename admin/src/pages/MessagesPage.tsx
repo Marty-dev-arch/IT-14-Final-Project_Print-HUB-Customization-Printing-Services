@@ -113,6 +113,8 @@ export function MessagesPage() {
   });
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const actionInFlightRef = useRef(false);
+  const replyInFlightRef = useRef(false);
   const [listLoading, setListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -235,7 +237,8 @@ export function MessagesPage() {
   }
 
   async function handleAcceptInquiry() {
-    if (!detail || actionBusy) return;
+    if (!detail || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionBusy(true);
     setError(null);
     try {
@@ -246,12 +249,14 @@ export function MessagesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to accept message.');
     } finally {
+      actionInFlightRef.current = false;
       setActionBusy(false);
     }
   }
 
   async function handleDeclineInquiry() {
-    if (!detail || actionBusy) return;
+    if (!detail || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionBusy(true);
     setError(null);
     try {
@@ -263,13 +268,15 @@ export function MessagesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to move message to history.');
     } finally {
+      actionInFlightRef.current = false;
       setActionBusy(false);
     }
   }
 
   async function handleSendReply(e: FormEvent) {
     e.preventDefault();
-    if (!detail || sending || (!replyText.trim() && !replyImageDataUrl)) return;
+    if (!detail || replyInFlightRef.current || (!replyText.trim() && !replyImageDataUrl)) return;
+    replyInFlightRef.current = true;
     setSending(true);
     setError(null);
     try {
@@ -288,6 +295,7 @@ export function MessagesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send reply.');
     } finally {
+      replyInFlightRef.current = false;
       setSending(false);
     }
   }

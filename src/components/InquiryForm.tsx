@@ -154,6 +154,7 @@ export function InquiryForm({
   const [errors, setErrors] = useState<ValidationErrors<InquiryDraft>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const saveInFlightRef = useRef(false);
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewPayload, setReviewPayload] = useState<InquiryDraft | null>(null);
@@ -667,7 +668,8 @@ export function InquiryForm({
   }
 
   async function saveInquiry(payload: InquiryDraft) {
-    if (isSaving) return;
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     setIsSaving(true);
     setSubmitError(null);
     try {
@@ -680,6 +682,7 @@ export function InquiryForm({
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unable to save inquiry.');
     } finally {
+      saveInFlightRef.current = false;
       setIsSaving(false);
     }
   }
