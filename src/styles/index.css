@@ -45,6 +45,7 @@
   --ease-printula: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-webflow: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @layer base {
@@ -584,6 +585,53 @@
   -webkit-backdrop-filter: blur(16px) saturate(145%);
   content: '';
   pointer-events: none;
+}
+
+/* Compact mobile navigation dock, matching the requested bottom placement. */
+.mobile-bottom-nav {
+  position: fixed;
+  z-index: 45;
+  left: 50%;
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+  display: grid;
+  width: min(calc(100vw - 1.5rem), 28rem);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  padding: 0.375rem;
+  transform: translateX(-50%);
+  border: 1px solid rgb(21 21 21 / 8%);
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 8px 28px rgb(21 21 21 / 16%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.mobile-bottom-nav-link {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 2.875rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: #676767;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.mobile-bottom-nav-link.is-active {
+  background: #eaeaea;
+  color: #151515;
+}
+
+.mobile-bottom-nav-link:focus-visible {
+  outline: 2px solid var(--brand-light-green-hover);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-bottom-nav-link {
+    transition: none;
+  }
 }
 
 .public-header-scroll {

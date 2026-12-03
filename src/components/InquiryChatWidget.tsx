@@ -681,9 +681,18 @@ export function InquiryChatWidget() {
         activeInquiry.serviceId
     : '';
 
+  function getMaxLauncherTop() {
+    // Keep the floating launcher above the mobile navigation dock.
+    const safeAreaBottom = Number.parseFloat(
+      window.getComputedStyle(document.documentElement).getPropertyValue('--safe-area-bottom'),
+    ) || 0;
+    const bottomClearance = window.innerWidth < 1024 ? 88 + safeAreaBottom : 24;
+    return Math.max(0, viewportHeight - 56 - bottomClearance);
+  }
+
   function handleLauncherPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
-    const maxTop = Math.max(0, viewportHeight - 56 - 24);
+    const maxTop = getMaxLauncherTop();
     chatLauncherDragRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -700,7 +709,7 @@ export function InquiryChatWidget() {
     const deltaY = event.clientY - drag.startY;
     if (!drag.moved && Math.abs(deltaY) < 5) return;
     drag.moved = true;
-    const maxTop = Math.max(0, viewportHeight - 56 - 24);
+    const maxTop = getMaxLauncherTop();
     setIsChatLauncherDragging(true);
     setChatLauncherTopRatio(maxTop === 0 ? 1 : clamp(drag.startTop + deltaY, 0, maxTop) / maxTop);
   }
@@ -712,7 +721,7 @@ export function InquiryChatWidget() {
     setIsChatLauncherDragging(false);
 
     if (drag.moved) {
-      const maxTop = Math.max(0, viewportHeight - 56 - 24);
+      const maxTop = getMaxLauncherTop();
       const topRatio = maxTop === 0
         ? 1
         : clamp(drag.startTop + event.clientY - drag.startY, 0, maxTop) / maxTop;
@@ -749,9 +758,9 @@ export function InquiryChatWidget() {
     openInquiryChat();
   }
 
-  const maxLauncherTop = Math.max(0, viewportHeight - 56 - 24);
+  const maxLauncherTop = getMaxLauncherTop();
   const launcherStyle = chatLauncherTopRatio >= 1
-    ? { top: 'auto' as const, bottom: 24 }
+    ? { top: 'auto' as const, bottom: window.innerWidth < 1024 ? 'calc(5.5rem + env(safe-area-inset-bottom))' : 24 }
     : { top: chatLauncherTopRatio * maxLauncherTop, bottom: 'auto' as const };
 
   if (hideCollapsedButton) {

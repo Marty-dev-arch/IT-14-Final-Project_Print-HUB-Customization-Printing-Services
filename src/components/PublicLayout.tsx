@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Check, CheckCheck, ChevronDown, ClipboardList, Heart, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Settings, Trash2, User, X } from 'lucide-react';
+import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Search, Settings, Trash2, User, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../data/services';
@@ -11,11 +11,11 @@ import { SignInPromptCard } from './SignInPromptCard';
 import { StudioModal } from './StudioModal';
 
 const NAV_LINKS = [
-  { to: '/', label: 'Home' },
-  { to: '/services', label: 'Services' },
-  { to: '/blog', label: 'Blog' },
-  { to: '/about', label: 'About' },
-  { to: '/contact', label: 'Contact' },
+  { to: '/', label: 'Home', Icon: Home },
+  { to: '/services', label: 'Services', Icon: Search },
+  { to: '/blog', label: 'Blog', Icon: BookOpen },
+  { to: '/about', label: 'About', Icon: Info },
+  { to: '/contact', label: 'Contact', Icon: Phone },
 ] as const;
 
 function notificationSeenKey(email: string) {
@@ -223,7 +223,7 @@ export function PublicLayout() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col bg-[var(--paper)] text-[var(--ink)] ${location.pathname === '/' ? 'home-ambient-shell' : ''}`}>
+    <div className={`min-h-screen flex flex-col bg-[var(--paper)] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[var(--ink)] lg:pb-0 ${location.pathname === '/' ? 'home-ambient-shell' : ''}`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
@@ -666,21 +666,7 @@ export function PublicLayout() {
         </div>
 
         <div id="public-mobile-navigation" className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-5rem)] overflow-y-auto border-t border-[var(--line)] bg-[var(--paper)] px-4 py-4 lg:hidden`}>
-            <nav aria-label="Mobile navigation" className="flex flex-col gap-2">
-              {NAV_LINKS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `min-h-11 rounded-lg px-3 py-3 text-base font-medium ${isActive ? 'bg-[var(--surface-soft)] text-black font-semibold' : 'text-[#151515]'
-                    }`
-                  }
-                >
-                    {t(item.label)}
-                </NavLink>
-              ))}
+            <nav aria-label={t('Account menu')} className="flex flex-col gap-2">
               {isSignedIn ? (
                 <>
                   <Link
@@ -719,6 +705,25 @@ export function PublicLayout() {
             </nav>
         </div>
       </header>
+
+      <nav aria-label={t('Primary navigation')} className="mobile-bottom-nav lg:hidden">
+        {NAV_LINKS.map((item) => {
+          const Icon = item.Icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              aria-label={t(item.label)}
+              title={t(item.label)}
+              className={({ isActive }) => `mobile-bottom-nav-link${isActive ? ' is-active' : ''}`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span className="sr-only">{t(item.label)}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
 
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-24">
         <div key={`${location.pathname}-${location.key}`} className="page-enter">
