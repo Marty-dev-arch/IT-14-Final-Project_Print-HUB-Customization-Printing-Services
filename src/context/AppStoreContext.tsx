@@ -145,7 +145,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-    return snapshot.inquiries.reduce((sum, i) => sum + 1 + i.responses.filter((r) => r.senderRole === 'customer').length, 0);
+    return snapshot.inquiries.reduce((sum, inquiry) => {
+      // Old browser snapshots may predate response arrays. Keep those records
+      // visible without letting one incomplete row crash the customer app.
+      const responses = Array.isArray(inquiry?.responses) ? inquiry.responses : [];
+      return sum + 1 + responses.filter((response) => response?.senderRole === 'customer').length;
+    }, 0);
   });
 
   const syncCustomerAddresses = useCallback(async (email: string) => {

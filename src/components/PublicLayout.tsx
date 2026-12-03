@@ -133,27 +133,32 @@ export function PublicLayout() {
     const email = customerSession.email.trim().toLowerCase();
     return inquiries
       .filter((inquiry) => {
-        if (inquiry.isSample || inquiry.isCustomerArchived) return false;
-        return inquiry.customerContactSnapshot
+        if (!inquiry || inquiry.isSample || inquiry.isCustomerArchived) return false;
+        const contactSnapshot = typeof inquiry.customerContactSnapshot === 'string'
+          ? inquiry.customerContactSnapshot
+          : '';
+        return contactSnapshot
           .split('·')
           .some((part) => part.trim().toLowerCase() === email);
       })
       .flatMap((inquiry) => {
-        const latestShopReply = inquiry.responses
-          .filter((response) => response.senderRole !== 'customer')
+        const responses = Array.isArray(inquiry.responses) ? inquiry.responses : [];
+        const status = typeof inquiry.status === 'string' ? inquiry.status : 'Pending';
+        const latestShopReply = responses
+          .filter((response) => response && response.senderRole !== 'customer')
           .sort((first, second) => new Date(second.respondedAt).getTime() - new Date(first.respondedAt).getTime())[0];
-        if (!latestShopReply && inquiry.status === 'Pending') return [];
+        if (!latestShopReply && status === 'Pending') return [];
         const activityAt = Math.max(
           latestShopReply ? new Date(latestShopReply.respondedAt).getTime() : 0,
-          inquiry.status !== 'Pending' ? new Date(inquiry.updatedAt).getTime() : 0,
+          status !== 'Pending' ? new Date(inquiry.updatedAt).getTime() : 0,
         );
         const serviceName = services.find((service) => service.id === inquiry.serviceId)?.serviceName ?? inquiry.serviceId;
         return [{
           id: inquiry.id,
           serviceName,
           referenceCode: inquiry.referenceCode,
-          status: inquiry.status,
-          message: latestShopReply?.responseText || `Your request is now ${inquiry.status.toLowerCase()}.`,
+          status,
+          message: latestShopReply?.responseText || `Your request is now ${status.toLowerCase()}.`,
           timestamp: activityAt,
         }];
       })
