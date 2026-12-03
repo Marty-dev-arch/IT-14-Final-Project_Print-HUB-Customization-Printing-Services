@@ -441,12 +441,22 @@ export class LocalFileStore implements BackendStore {
 
   async getServices(): Promise<ServiceRecord[]> {
     return ACTIVE_SERVICES
-      .map((service) => normalizeServiceRecord({ ...service, ...this.data.serviceOverrides[service.id] }))
+      .map((service) => {
+        const override = this.data.serviceOverrides[service.id];
+        return normalizeServiceRecord({
+          ...service,
+          ...override,
+          orderFormConfigured: Boolean(override && Object.prototype.hasOwnProperty.call(override, 'orderFields')),
+        });
+      })
       .filter((service) => service.isActive);
   }
 
   async getServiceOverrides(): Promise<ServiceRecord[]> {
-    return Object.values(this.data.serviceOverrides).map(normalizeServiceRecord);
+    return Object.values(this.data.serviceOverrides).map((override) => normalizeServiceRecord({
+      ...override,
+      orderFormConfigured: Object.prototype.hasOwnProperty.call(override, 'orderFields'),
+    }));
   }
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {
@@ -1940,7 +1950,14 @@ export class SupabaseStore implements BackendStore {
     if (error) throw new Error(error.message || 'Unable to load the service catalog.');
     if (!data || data.length === 0) {
       return ACTIVE_SERVICES
-        .map((service) => normalizeServiceRecord({ ...service, ...overrides[service.id] }))
+        .map((service) => {
+          const override = overrides[service.id];
+          return normalizeServiceRecord({
+            ...service,
+            ...override,
+            orderFormConfigured: Boolean(override && Object.prototype.hasOwnProperty.call(override, 'orderFields')),
+          });
+        })
         .filter((service) => service.isActive);
     }
     const defaultById = new Map(ACTIVE_SERVICES.map((service) => [service.id, service]));
@@ -1954,7 +1971,10 @@ export class SupabaseStore implements BackendStore {
         isActive: Boolean(r.is_active),
         ...overrides[id],
       };
-    }).map(normalizeServiceRecord).filter((service) => service.isActive && CUSTOMER_SERVICE_IDS.has(service.id));
+    }).map((service) => normalizeServiceRecord({
+      ...service,
+      orderFormConfigured: Boolean(overrides[service.id] && Object.prototype.hasOwnProperty.call(overrides[service.id], 'orderFields')),
+    })).filter((service) => service.isActive && CUSTOMER_SERVICE_IDS.has(service.id));
   }
 
   async getServiceOverrides(): Promise<ServiceRecord[]> {
@@ -1964,7 +1984,13 @@ export class SupabaseStore implements BackendStore {
       .order('service_id', { ascending: true });
     if (error) throw new Error(error.message || 'Unable to load saved service settings.');
     if (!data) return [];
-    return data.map((row) => normalizeServiceRecord(row.config as ServiceRecord));
+    return data.map((row) => {
+      const config = row.config as ServiceRecord;
+      return normalizeServiceRecord({
+        ...config,
+        orderFormConfigured: Object.prototype.hasOwnProperty.call(config, 'orderFields'),
+      });
+    });
   }
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {

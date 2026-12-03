@@ -5,6 +5,7 @@ export type ServiceCategory = 'print-paper' | 'keepsakes-gifts' | 'engraving-sig
 export type ServiceAccent = 'cyan' | 'magenta' | 'yellow';
 
 export type ServiceOrderFieldKind = 'select' | 'text' | 'number' | 'checkbox' | 'date' | 'textarea' | 'artwork';
+export type ServiceOrderFieldValidation = 'whole-number' | 'positive-whole-number' | 'calendar-year' | 'today-or-future';
 
 export interface ServiceOrderField {
   key: string;
@@ -16,6 +17,13 @@ export interface ServiceOrderField {
   requiredWithoutArtwork?: boolean;
   defaultValue?: string;
   helperText?: string;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  validation?: ServiceOrderFieldValidation;
+  condition?: { fieldKey: string; value: string; requiredWhenMatched?: boolean };
+  artworkAccept?: 'images' | 'documents-and-images';
+  maxFileSizeMb?: number;
 }
 
 export interface ServiceOrderFieldAnswer {
@@ -42,6 +50,8 @@ export interface ServiceItem {
   description: string;
   inquiryGuidance: string;
   orderFields?: ServiceOrderField[];
+  /** True only when an administrator has saved a service-specific request form. */
+  orderFormConfigured?: boolean;
   isActive: boolean;
   isDeleted?: boolean;
 }

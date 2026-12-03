@@ -4,6 +4,7 @@ export type ClientOrderStatus = 'Pending' | 'Done' | 'Cancelled';
 export type AuthStage = 'password_ok' | 'pin_ok' | 'mfa_verified';
 
 export type ServiceOrderFieldKind = 'select' | 'text' | 'number' | 'checkbox' | 'date' | 'textarea' | 'artwork';
+export type ServiceOrderFieldValidation = 'whole-number' | 'positive-whole-number' | 'calendar-year' | 'today-or-future';
 
 export interface ServiceOrderFieldRecord {
   key: string;
@@ -15,6 +16,13 @@ export interface ServiceOrderFieldRecord {
   requiredWithoutArtwork?: boolean;
   defaultValue?: string;
   helperText?: string;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  validation?: ServiceOrderFieldValidation;
+  condition?: { fieldKey: string; value: string; requiredWhenMatched?: boolean };
+  artworkAccept?: 'images' | 'documents-and-images';
+  maxFileSizeMb?: number;
 }
 
 export interface ServiceOrderFieldAnswerRecord {
@@ -134,6 +142,7 @@ export interface ServiceRecord {
   sizeNote?: string;
   inquiryGuidance?: string;
   orderFields?: ServiceOrderFieldRecord[];
+  orderFormConfigured?: boolean;
   isDeleted?: boolean;
 }
 

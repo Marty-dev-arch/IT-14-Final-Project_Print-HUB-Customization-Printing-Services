@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, CheckCircle2, FileText, MapPin, Minus, Plus, Upload, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { CustomerAddressMapPicker } from './CustomerAddressMapPicker';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { getInitialServiceOrderValues, getServiceOrderFields } from '../data/serviceOrderFields';
+import { getInitialServiceOrderValues, getServiceOrderFields, isServiceOrderFieldRequired, getVisibleServiceOrderFields } from '../data/serviceOrderFields';
 import {
   hasValidationErrors,
   sanitizePhPhone,
@@ -163,7 +163,7 @@ export function InquiryForm({
     return resolvedInitialService
       ? { [resolvedInitialService]: existingAnswers
           ? Object.fromEntries(existingAnswers.map((answer) => [answer.key, answer.value]))
-          : getInitialServiceOrderValues() }
+          : getInitialServiceOrderValues(getServiceOrderFields(services.find((service) => service.id === resolvedInitialService))) }
       : {};
   });
   const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
@@ -259,15 +259,32 @@ export function InquiryForm({
   const selectedService = !isContact
     ? services.find((service) => service.id === draft.serviceId)
     : undefined;
-  const serviceOrderFields = showServiceOrderFields
+  const serviceOrderFields = useMemo(() => showServiceOrderFields
     ? getServiceOrderFields(selectedService)
-    : [];
-  const hasConfiguredArtworkField = serviceOrderFields.some((field) => field.kind === 'artwork');
-  const documentPrintDetailsField = isDocumentPrintingOrder
-    ? serviceOrderFields.find((field) => field.key === 'artworkDetails')
-    : undefined;
+    : [], [selectedService, showServiceOrderFields]);
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
-    ?? getInitialServiceOrderValues();
+    ?? getInitialServiceOrderValues(serviceOrderFields);
+  const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
+  const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
+  const hasVisibleArtworkField = Boolean(artworkField);
+  const documentPrintDetailsField = isDocumentPrintingOrder
+    ? visibleServiceOrderFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea')
+    : undefined;
+  const renderedServiceOrderFields = visibleServiceOrderFields.filter((field) =>
+    field.kind !== 'artwork' && field !== documentPrintDetailsField,
+  );
+  const hasConfiguredArtworkField = Boolean(artworkField);
+  useEffect(() => {
+    if (!draft.serviceId || !showServiceOrderFields) return;
+    const defaults = getInitialServiceOrderValues(serviceOrderFields);
+    setServiceFieldValues((current) => {
+      const existing = current[draft.serviceId];
+      const merged = { ...defaults, ...existing };
+      if (existing && Object.keys(merged).length === Object.keys(existing).length
+        && Object.entries(merged).every(([key, value]) => existing[key] === value)) return current;
+      return { ...current, [draft.serviceId]: merged };
+    });
+  }, [draft.serviceId, serviceOrderFields, showServiceOrderFields]);
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
@@ -315,7 +332,7 @@ export function InquiryForm({
       ? current
       : {
           ...current,
-          [serviceId]: getInitialServiceOrderValues(),
+          [serviceId]: getInitialServiceOrderValues(getServiceOrderFields(nextService)),
         });
     setServiceFieldErrors({});
     setErrors({});
@@ -334,19 +351,18 @@ export function InquiryForm({
   }
 
   function handleServiceFieldChange(key: string, value: string) {
+    if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: {
         ...(current[draft.serviceId] ?? activeServiceFieldValues),
         [key]: value,
-        ...(key === 'colorMode' && value !== 'Custom' ? { customColorDetails: '' } : {}),
       },
     }));
     setServiceFieldErrors((current) => {
-      if (!current[key] && !(key === 'colorMode' && value !== 'Custom' && current.customColorDetails)) return current;
+      if (!current[key]) return current;
       const next = { ...current };
       delete next[key];
-      if (key === 'colorMode' && value !== 'Custom') delete next.customColorDetails;
       return next;
     });
     if (submitError) setSubmitError(null);
@@ -442,9 +458,12 @@ export function InquiryForm({
     };
     const supportedImageTypes = new Set(Object.values(imageTypeByExtension));
     const supportedDocumentTypes = new Set(Object.values(documentTypeByExtension));
+    const maxUploadMb = visibleServiceOrderFields.find((field) => field.kind === 'artwork')?.maxFileSizeMb ?? 5;
+    const allowDocumentUploads = visibleServiceOrderFields.some((field) => field.kind === 'artwork' && field.artworkAccept === 'documents-and-images')
+      || (!selectedService?.orderFormConfigured && isDocumentPrintingOrder);
     const isSupportedUpload = uploadKind === 'image'
       ? supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension])
-      : isDocumentPrintingOrder && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
+      : allowDocumentUploads && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
     if (!isSupportedUpload) {
       setUploadError(uploadKind === 'image'
         ? 'Choose a JPG, JPEG, PNG, WEBP, GIF, AVIF, or BMP image.'
@@ -453,8 +472,8 @@ export function InquiryForm({
       if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError(uploadKind === 'image' ? 'Image must be 5 MB or smaller.' : 'File must be 5 MB or smaller.');
+    if (file.size > maxUploadMb * 1024 * 1024) {
+      setUploadError(uploadKind === 'image' ? `Image must be ${maxUploadMb} MB or smaller.` : `File must be ${maxUploadMb} MB or smaller.`);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
       if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
       return;
@@ -481,7 +500,7 @@ export function InquiryForm({
       const dataUrl = `data:${detectedType};base64,${reader.result.slice(dataSeparatorIndex + 1)}`;
       setUploadedDesign({ dataUrl, name: file.name });
       setDraft((current) => ({ ...current, imageDataUrl: dataUrl }));
-      const artworkFields = serviceOrderFields.filter((field) => field.kind === 'artwork');
+      const artworkFields = visibleServiceOrderFields.filter((field) => field.kind === 'artwork');
       if (artworkFields.length) {
         setServiceFieldValues((current) => ({
           ...current,
@@ -521,6 +540,13 @@ export function InquiryForm({
 
   function handleMugPackagingChange(packaging: 'no-box' | 'with-box') {
     setLocalMugPackaging(packaging);
+    setServiceFieldValues((current) => ({
+      ...current,
+      [draft.serviceId]: {
+        ...(current[draft.serviceId] ?? activeServiceFieldValues),
+        mugPackaging: packaging === 'with-box' ? 'With Box' : 'No Box',
+      },
+    }));
     onMugPackagingChange?.(packaging);
   }
 
@@ -546,19 +572,14 @@ export function InquiryForm({
       return;
     }
 
-    const orderFieldAnswers = serviceOrderFields.map((field) => ({
+    const orderFieldAnswers = visibleServiceOrderFields.map((field) => ({
       key: field.key,
       label: field.label,
-      value: activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
+      value: field.key === 'mugPackaging'
+        ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+        : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
-    if (isMugOrder) {
-      orderFieldAnswers.push({
-        key: 'mugPackaging',
-        label: 'Mug packaging',
-        value: mugPackaging === 'with-box' ? 'With Box' : 'No Box',
-      });
-    }
-    const serviceDetails = serviceOrderFields
+    const serviceDetails = visibleServiceOrderFields
       .map((field) => {
         const value = activeServiceFieldValues[field.key]?.trim();
         return value ? `${t(field.label)}: ${value}` : '';
@@ -603,7 +624,9 @@ export function InquiryForm({
       ...draft,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
       quantity: Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
-      imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
+      imageDataUrl: showServiceOrderFields && selectedService?.orderFormConfigured && !hasVisibleArtworkField
+        ? undefined
+        : uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
       orderFieldAnswers,
       message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
         .filter(Boolean)
@@ -616,26 +639,32 @@ export function InquiryForm({
     }
 
     if (showServiceOrderFields) {
-      const hasAttachedArtwork = Boolean(uploadedDesign?.dataUrl || draft.imageDataUrl);
+      const hasAttachedArtwork = Boolean(hasVisibleArtworkField && [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl].some((imageDataUrl) => imageDataUrl?.startsWith('data:')));
       const nextFieldErrors: Record<string, string> = {};
-      serviceOrderFields.forEach((field) => {
-        const isConditionalColorDetails = field.key === 'customColorDetails';
-        if (isConditionalColorDetails && activeServiceFieldValues.colorMode !== 'Custom') return;
-        const value = activeServiceFieldValues[field.key]?.trim() ?? '';
-        const isRequired = field.required || (isConditionalColorDetails && activeServiceFieldValues.colorMode === 'Custom');
+      visibleServiceOrderFields.forEach((field) => {
+        const value = (field.key === 'mugPackaging'
+          ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+          : activeServiceFieldValues[field.key] ?? '').trim();
+        const isRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
         if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasAttachedArtwork : field.kind === 'checkbox' ? value !== 'true' : !value)) {
           nextFieldErrors[field.key] = 'This field is required.';
         } else if (value && field.kind === 'number' && !Number.isFinite(Number(value))) {
           nextFieldErrors[field.key] = 'Enter a valid number.';
-        } else if (isConditionalColorDetails && value && (!/^\d+$/.test(value) || Number(value) < 1)) {
-          nextFieldErrors[field.key] = 'Enter a whole number of color pages.';
+        } else if (value && field.kind === 'number' && ((field.min !== undefined && Number(value) < field.min) || (field.max !== undefined && Number(value) > field.max))) {
+          nextFieldErrors[field.key] = 'Enter a value within the allowed range.';
+        } else if (value && field.validation === 'whole-number' && !/^\d+$/.test(value)) {
+          nextFieldErrors[field.key] = 'Enter a whole number.';
+        } else if (value && field.validation === 'positive-whole-number' && (!/^\d+$/.test(value) || Number(value) < 1)) {
+          nextFieldErrors[field.key] = 'Enter a whole number greater than zero.';
         } else if (value && field.kind === 'select' && !field.options?.includes(value)) {
           nextFieldErrors[field.key] = 'Choose one of the listed options.';
-        } else if (field.key === 'calendarYear' && value && !/^\d{4}$/.test(value)) {
-          nextFieldErrors[field.key] = 'Enter the calendar year using four digits.';
-        } else if (value && field.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        } else if (value && field.validation === 'calendar-year' && !/^\d{4}$/.test(value)) {
+          nextFieldErrors[field.key] = 'Enter a four-digit year.';
+        } else if (value && field.maxLength !== undefined && value.length > field.maxLength) {
+          nextFieldErrors[field.key] = `Use ${field.maxLength} characters or fewer.`;
+        } else if (value && field.kind === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(new Date(`${value}T00:00:00.000Z`).getTime()) || new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) !== value)) {
           nextFieldErrors[field.key] = 'Enter a valid date.';
-        } else if (field.key === 'preferredDate' && value && value < getLocalDateInputValue()) {
+        } else if (value && field.kind === 'date' && field.validation === 'today-or-future' && value < getLocalDateInputValue()) {
           nextFieldErrors[field.key] = 'Choose today or a future date.';
         }
       });
@@ -708,7 +737,7 @@ export function InquiryForm({
     setActiveInitialImageDataUrl(resetToInitialService ? initialImageDataUrl : undefined);
     setServiceFieldValues((current) => ({
       ...current,
-      [resetServiceId]: getInitialServiceOrderValues(),
+      [resetServiceId]: getInitialServiceOrderValues(getServiceOrderFields(services.find((service) => service.id === resetServiceId))),
     }));
     setServiceFieldErrors({});
     setLocalMugPackaging('no-box');
@@ -940,9 +969,9 @@ export function InquiryForm({
           <section className="space-y-4" aria-label={t('Mug order options')}>
             <header>
               <h3 className="text-base font-semibold text-[#222222]">{t('Customize your mug')}</h3>
-              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Choose packaging, add a design, and include any optional instructions.')}</p>
+              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Add a design and include any optional instructions.')}</p>
             </header>
-            <fieldset className={`${mugOrderCardClass} space-y-3`}>
+            {!serviceOrderFields.some((field) => field.key === 'mugPackaging') && !selectedService?.orderFormConfigured && <fieldset className={`${mugOrderCardClass} space-y-3`}>
               <legend className="text-sm font-semibold text-[#222222]">{t('Mug Packaging')}</legend>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {([
@@ -956,27 +985,30 @@ export function InquiryForm({
                   </label>
                 ))}
               </div>
-            </fieldset>
+            </fieldset>}
 
             <div className="space-y-4">
-              {!hasConfiguredArtworkField && <div className={`${mugOrderCardClass} space-y-3`}>
+              {(artworkField || !selectedService?.orderFormConfigured) && <div className={`${mugOrderCardClass} space-y-3`}>
                 <div>
-                  <p className="text-sm font-semibold text-[#222222]">{t('Upload Photo / Design')}</p>
-                  <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t('JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB')}</p>
+                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload Photo / Design')}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</p>
+                  {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
+                  {artworkField && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${artworkField.maxFileSizeMb ?? 5} MB.`)}</p>}
                 </div>
                 {uploadedDesign ? (
                   <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
-                    <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-24 w-24 rounded-md border border-[#eeeeee] object-contain" />
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p><p className="mt-1 text-xs text-[#6b7280]">{t('Image attached to your request.')}</p></div>
+                    {uploadedDesign.dataUrl.startsWith('data:image/') ? <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-24 w-24 rounded-md border border-[#eeeeee] object-contain" /> : <div className="grid h-24 w-24 shrink-0 place-items-center rounded-md border border-[#eeeeee] bg-[#f8fafc] text-[#087fa1]"><FileText size={28} aria-hidden="true" /></div>}
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p><p className="mt-1 text-xs text-[#6b7280]">{t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.')}</p></div>
                     <div className="flex gap-2">
                       <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Replace')}</button>
+                      {artworkField?.artworkAccept === 'documents-and-images' && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Choose a file')}</button>}
                       <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Remove')}</button>
                     </div>
                   </div>
                 ) : (
-                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>
+                  <div className="flex flex-wrap gap-2"><button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{artworkField?.artworkAccept === 'documents-and-images' && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
                 )}
                 {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+                {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
               </div>}
 
               <div className={`${mugOrderCardClass} flex flex-col gap-3`}>
@@ -1073,42 +1105,29 @@ export function InquiryForm({
           </section>
         )}
 
-        {showServiceOrderFields && selectedService && serviceOrderFields.length > 0 && (
+        {showServiceOrderFields && selectedService && renderedServiceOrderFields.length > 0 && (
           <section className={`${mugOrderCardClass} space-y-4`} aria-labelledby={`service-order-fields-title-${mode}`}>
             <header>
               <h3 id={`service-order-fields-title-${mode}`} className="text-base font-semibold text-[#222222]">{t('Service options')}</h3>
               <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(selectedService.inquiryGuidance)}</p>
             </header>
             <div className="grid gap-4 sm:grid-cols-2">
-              {serviceOrderFields.filter((field) =>
-                !(isDocumentPrintingOrder && field.key === 'artworkDetails')
-                && !(isDocumentPrintingOrder && field.key === 'customColorDetails' && activeServiceFieldValues.colorMode !== 'Custom'),
-              ).map((field) => {
+              {renderedServiceOrderFields.map((field) => {
                 const fieldId = `service-order-${mode}-${field.key}`;
-                const fieldValue = activeServiceFieldValues[field.key] ?? '';
+                const fieldValue = field.key === 'mugPackaging'
+                  ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+                  : activeServiceFieldValues[field.key] ?? '';
                 const fieldError = serviceFieldErrors[field.key];
-                const fieldRequired = field.required || (field.key === 'customColorDetails' && activeServiceFieldValues.colorMode === 'Custom');
+                const fieldRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
+                    {field.kind !== 'checkbox' && <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
                       {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
-                    </label>
-                    {field.kind === 'artwork' ? (
-                      <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#9CCBD9] bg-white p-3 sm:flex-row sm:items-center">
-                        {uploadedDesign?.dataUrl ? <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-16 w-16 shrink-0 rounded-lg border border-[#e5e7eb] object-contain" /> : null}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-[#333333]">{(uploadedDesign?.name ?? fieldValue) || t('No artwork selected')}</p>
-                          {field.helperText && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button id={fieldId} type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3.5 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{uploadedDesign ? t('Replace') : t('Choose an image')}</button>
-                          {uploadedDesign && <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3.5 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
-                        </div>
-                      </div>
-                    ) : field.kind === 'checkbox' ? (
+                    </label>}
+                    {field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
                         <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
-                        <span>{t(field.placeholder || 'Yes')}</span>
+                        <span>{t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}</span>
                       </label>
                     ) : field.kind === 'select' ? (
                       <>
@@ -1122,31 +1141,15 @@ export function InquiryForm({
                           className={inputClass(Boolean(fieldError))}
                         >
                           <option value="">{t('Select an option')}</option>
-                          {field.options?.map((option) => {
-                            const optionLabel = isDocumentPrintingOrder && field.key === 'colorMode'
-                              ? option === 'Black & white' ? 'Black & white — ₱5 per page'
-                                : option === 'Full color' ? 'Full color — ₱10 per page'
-                                  : option
-                              : option;
-                            return <option key={option} value={option}>{t(optionLabel)}</option>;
-                          })}
+                          {field.options?.map((option) => <option key={option} value={option}>{t(option)}</option>)}
                         </select>
-                        {isDocumentPrintingOrder && field.key === 'colorMode' && (
-                          <p className="text-xs leading-5 text-[#6b7280]">
-                            {t(fieldValue === 'Full color'
-                              ? 'Full color printing is ₱10 per page.'
-                              : fieldValue === 'Custom'
-                              ? 'Custom color pages are ₱10 each; black & white pages are ₱5 each.'
-                                : 'Black & white printing is ₱5 per page.')}
-                          </p>
-                        )}
                       </>
                     ) : field.kind === 'textarea' ? (
                       <textarea
                         id={fieldId}
                         name={field.key}
                         rows={3}
-                        maxLength={500}
+                        maxLength={field.maxLength ?? 500}
                         value={fieldValue}
                         onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
                         aria-invalid={Boolean(fieldError)}
@@ -1158,14 +1161,15 @@ export function InquiryForm({
                         <input
                         id={fieldId}
                         name={field.key}
-                          type={field.key === 'customColorDetails' ? 'text' : field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'}
-                          inputMode={field.key === 'customColorDetails' ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
-                          pattern={field.key === 'customColorDetails' ? '[0-9]*' : undefined}
-                          maxLength={field.key === 'customColorDetails' ? 5 : field.kind === 'date' || field.kind === 'number' ? undefined : 160}
-                          min={field.key === 'preferredDate' ? getLocalDateInputValue() : undefined}
-                          step={field.kind === 'number' && field.key !== 'customColorDetails' ? 'any' : undefined}
+                          type={field.validation === 'calendar-year' ? 'text' : field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'}
+                          inputMode={field.validation === 'calendar-year' || (field.kind === 'number' && field.validation) ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
+                          pattern={field.validation === 'calendar-year' ? '[0-9]{4}' : undefined}
+                          maxLength={field.kind === 'date' || field.kind === 'number' ? undefined : field.maxLength ?? 160}
+                          min={field.kind === 'date' && field.validation === 'today-or-future' ? getLocalDateInputValue() : field.min}
+                          max={field.max}
+                          step={field.kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? '') ? 1 : field.kind === 'number' ? 'any' : undefined}
                         value={fieldValue}
-                          onChange={(event) => handleServiceFieldChange(field.key, field.key === 'customColorDetails' ? event.target.value.replace(/\D/g, '').slice(0, 5) : event.target.value)}
+                          onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
                         aria-invalid={Boolean(fieldError)}
                         aria-required={fieldRequired}
                         placeholder={field.placeholder ? t(field.placeholder) : undefined}
@@ -1174,6 +1178,7 @@ export function InquiryForm({
                     )}
                     {field.kind === 'artwork' && uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
                     {field.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
+                    {field.kind === 'artwork' && <p className="text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${field.maxFileSizeMb ?? 5} MB.`)}</p>}
                     {fieldError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
                   </div>
                 );
@@ -1182,13 +1187,14 @@ export function InquiryForm({
           </section>
         )}
 
-        {showServiceOrderFields && !isMugOrder && !hasConfiguredArtworkField && (
+        {showServiceOrderFields && !isMugOrder && (hasConfiguredArtworkField || !selectedService?.orderFormConfigured) && (
           <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
             <header>
-              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design')}</h3>
-              <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(isDocumentPrintingOrder ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB' : 'JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB')}</p>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design'))}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</h3>
+              {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
+              <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(`Maximum file size: ${artworkField?.maxFileSizeMb ?? 5} MB.`)}</p>
             </header>
-            {isDocumentPrintingOrder ? (
+            {artworkField?.artworkAccept === 'documents-and-images' ? (
               <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
                 {uploadedDesign?.dataUrl.startsWith('data:image/') ? (
                   <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
@@ -1236,16 +1242,17 @@ export function InquiryForm({
               </button>
             )}
             {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+            {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
-                  {t(documentPrintDetailsField.label)}{documentPrintDetailsField.required && <span className="ml-1 text-[#087fa1]">*</span>}
+                  {t(documentPrintDetailsField.label)}{isServiceOrderFieldRequired(documentPrintDetailsField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}
                 </label>
                 <textarea
                   id={`service-order-${mode}-${documentPrintDetailsField.key}`}
                   name={documentPrintDetailsField.key}
                   rows={3}
-                  maxLength={500}
+                  maxLength={documentPrintDetailsField.maxLength ?? 500}
                   value={activeServiceFieldValues[documentPrintDetailsField.key] ?? ''}
                   onChange={(event) => handleServiceFieldChange(documentPrintDetailsField.key, event.target.value)}
                   aria-invalid={Boolean(serviceFieldErrors[documentPrintDetailsField.key])}
@@ -1566,7 +1573,7 @@ export function InquiryForm({
                     )}
                   </>
                 )}
-                {showServiceOrderFields && serviceOrderFields.map((field) => {
+                {showServiceOrderFields && visibleServiceOrderFields.map((field) => {
                   const value = reviewPayload?.orderFieldAnswers?.find((answer) => answer.key === field.key)?.value?.trim();
                   return value ? (
                     <div key={field.key} className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">

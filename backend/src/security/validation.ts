@@ -99,29 +99,28 @@ export function validateServiceOrderFieldAnswers(
   fields: ServiceOrderFieldRecord[],
   rawAnswers: unknown,
   hasArtwork: boolean,
+  allowUnconfiguredAnswers = false,
 ): { error: string | null; answers: ServiceOrderFieldAnswerRecord[] } {
   if (fields.length === 0) {
-    if (rawAnswers === undefined) return { error: null, answers: [] };
-    if (!Array.isArray(rawAnswers) || rawAnswers.length > 20) {
-      return { error: 'Please review the service form answers and try again.', answers: [] };
-    }
-    const seen = new Set<string>();
-    const answers: ServiceOrderFieldAnswerRecord[] = [];
-    for (const raw of rawAnswers) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        return { error: 'Please review the service form answers and try again.', answers: [] };
+    if (rawAnswers === undefined || (Array.isArray(rawAnswers) && rawAnswers.length === 0)) return { error: null, answers: [] };
+    if (allowUnconfiguredAnswers && Array.isArray(rawAnswers) && rawAnswers.length <= 20) {
+      const seen = new Set<string>();
+      const answers: ServiceOrderFieldAnswerRecord[] = [];
+      for (const raw of rawAnswers) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Please review the service form answers and try again.', answers: [] };
+        const item = raw as Record<string, unknown>;
+        const key = cleanText(item.key);
+        const label = cleanText(item.label);
+        const value = typeof item.value === 'string' ? item.value : '';
+        if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) || !label || label.length > 80 || value.length > 500 || !isSafeText(label) || !isSafeText(value)) {
+          return { error: 'Please review the service form answers and try again.', answers: [] };
+        }
+        seen.add(key);
+        answers.push({ key, label, value });
       }
-      const item = raw as Record<string, unknown>;
-      const key = cleanText(item.key);
-      const label = cleanText(item.label);
-      const value = typeof item.value === 'string' ? item.value : '';
-      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) || label.length > 80 || value.length > 500 || !label || !isSafeText(label) || !isSafeText(value)) {
-        return { error: 'Please review the service form answers and try again.', answers: [] };
-      }
-      seen.add(key);
-      answers.push({ key, label, value });
+      return { error: null, answers };
     }
-    return { error: null, answers };
+    return { error: 'The service form has changed. Refresh the page and try again.', answers: [] };
   }
   if (rawAnswers !== undefined && !Array.isArray(rawAnswers)) {
     return { error: 'Please review the service form answers and try again.', answers: [] };
@@ -145,14 +144,34 @@ export function validateServiceOrderFieldAnswers(
 
   const answers: ServiceOrderFieldAnswerRecord[] = [];
   for (const field of fields) {
+    if (field.condition) {
+      const parentValue = submitted.get(field.condition.fieldKey) ?? (fields.find((candidate) => candidate.key === field.condition?.fieldKey)?.kind === 'checkbox' ? 'false' : '');
+      if (parentValue !== field.condition.value) continue;
+    }
     const value = submitted.get(field.key) ?? (field.kind === 'checkbox' ? 'false' : '');
     const hasValue = value.trim().length > 0;
     const requiredSatisfied = field.kind === 'checkbox' ? value === 'true' : hasValue;
-    if (field.required && !(field.requiredWithoutArtwork && hasArtwork) && !(field.kind === 'artwork' ? hasArtwork : requiredSatisfied)) {
+    const conditionRequired = Boolean(field.condition?.requiredWhenMatched);
+    if ((field.required || field.requiredWithoutArtwork || conditionRequired) && !(field.requiredWithoutArtwork && hasArtwork) && !(field.kind === 'artwork' ? hasArtwork : requiredSatisfied)) {
       return { error: `${field.label} is required.`, answers: [] };
     }
     if (hasValue && field.kind === 'number' && !Number.isFinite(Number(value))) {
       return { error: `Enter a valid number for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.kind === 'number' && ((field.min !== undefined && Number(value) < field.min) || (field.max !== undefined && Number(value) > field.max))) {
+      return { error: `Enter a value within the allowed range for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.validation === 'whole-number' && !/^\d+$/.test(value)) {
+      return { error: `Enter a whole number for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.validation === 'positive-whole-number' && (!/^\d+$/.test(value) || Number(value) < 1)) {
+      return { error: `Enter a whole number greater than zero for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.validation === 'calendar-year' && !/^\d{4}$/.test(value)) {
+      return { error: `Enter the year using four digits for ${field.label}.`, answers: [] };
+    }
+    if (hasValue && field.maxLength !== undefined && value.length > field.maxLength) {
+      return { error: `${field.label} must be ${field.maxLength} characters or fewer.`, answers: [] };
     }
     if (hasValue && field.kind === 'select' && !field.options?.includes(value)) {
       return { error: `Choose a valid option for ${field.label}.`, answers: [] };
@@ -164,6 +183,9 @@ export function validateServiceOrderFieldAnswers(
       const date = new Date(`${value}T00:00:00.000Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
         return { error: `Enter a valid date for ${field.label}.`, answers: [] };
+      }
+      if (field.validation === 'today-or-future' && value < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
+        return { error: `Choose today or a future date for ${field.label}.`, answers: [] };
       }
     }
     answers.push({ key: field.key, label: field.label, value });

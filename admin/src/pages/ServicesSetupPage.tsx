@@ -53,6 +53,7 @@ function newOrderField(kind: ServiceOrderFieldKind, index: number): ServiceOrder
     kind,
     required: false,
     ...(kind === 'select' ? { options: ['Option 1', 'Option 2'] } : {}),
+    ...(kind === 'artwork' ? { artworkAccept: 'images' as const, maxFileSizeMb: 5 } : {}),
   };
 }
 
@@ -67,12 +68,21 @@ export function ServicesSetupPage() {
 
   useEffect(() => {
     let active = true;
-    void apiRequest<{ overrides: ServiceItem[] }>('/api/admin/services')
-      .then(({ overrides }) => {
+    void apiRequest<{ overrides: ServiceItem[]; services?: ServiceItem[] }>('/api/admin/services')
+      .then(({ overrides, services: currentServices = [] }) => {
         if (!active) return;
         const byId = new Map(overrides.map((service) => [service.id, service]));
+        const currentById = new Map(currentServices.map((service) => [service.id, service]));
         setServices(ALL_SERVICES
-          .map((base) => prepareService({ ...base, ...byId.get(base.id) }))
+          .map((base) => {
+            const override = byId.get(base.id);
+            return prepareService({
+              ...base,
+              ...currentById.get(base.id),
+              ...override,
+              orderFormConfigured: Boolean(override && Object.prototype.hasOwnProperty.call(override, 'orderFields')),
+            });
+          })
           .filter((service) => !service.isDeleted));
       })
       .catch((err) => {
@@ -98,7 +108,7 @@ export function ServicesSetupPage() {
     setSaving(true);
     setError(null);
     setNotice(null);
-    const payload = prepareService(editing);
+      const payload = prepareService({ ...editing, orderFormConfigured: true });
     try {
       const result = await apiRequest<{ service: ServiceItem }>(`/api/admin/services/${encodeURIComponent(payload.id)}`, {
         method: 'PATCH',
@@ -108,7 +118,7 @@ export function ServicesSetupPage() {
       setServices((current) => current.map((service) => service.id === updated.id ? updated : service));
       SERVICE_NAMES[updated.id] = updated.serviceName;
       setEditing(null);
-      setNotice(`${updated.serviceName} settings saved. Customer pages will show the update after refresh.`);
+      setNotice(`${updated.serviceName} settings saved. Customer request forms will update automatically.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save service settings.');
     } finally {
@@ -121,10 +131,27 @@ export function ServicesSetupPage() {
   }
 
   function updateOrderField(index: number, patch: Partial<ServiceOrderField>) {
-    setEditing((current) => current ? {
-      ...current,
-      orderFields: (current.orderFields ?? []).map((field, fieldIndex) => fieldIndex === index ? { ...field, ...patch } : field),
-    } : current);
+    setEditing((current) => {
+      if (!current) return current;
+      const currentFields = current.orderFields ?? [];
+      const editedField = currentFields[index];
+      const nextFields = currentFields.map((field, fieldIndex) => {
+        if (fieldIndex === index) return { ...field, ...patch };
+        const condition = field.condition;
+        if (!condition || condition.fieldKey !== editedField?.key) return field;
+        const parentKind = patch.kind ?? editedField.kind;
+        if (parentKind !== 'select' && parentKind !== 'checkbox') return { ...field, condition: undefined };
+        if (parentKind === 'checkbox' && condition.value !== 'true' && condition.value !== 'false') {
+          return { ...field, condition: { ...condition, value: 'true' } };
+        }
+        const parentOptions = patch.options ?? editedField.options;
+        if (parentKind === 'select' && parentOptions && !parentOptions.includes(condition.value)) {
+          return parentOptions.length ? { ...field, condition: { ...condition, value: parentOptions[0]! } } : { ...field, condition: undefined };
+        }
+        return field;
+      });
+      return { ...current, orderFields: nextFields };
+    });
   }
 
   function addOrderField(kind: ServiceOrderFieldKind) {
@@ -140,16 +167,31 @@ export function ServicesSetupPage() {
       const fields = [...(current.orderFields ?? [])];
       const target = index + direction;
       if (target < 0 || target >= fields.length) return current;
+      const moving = fields[index]!;
+      const other = fields[target]!;
+      if (direction < 0 && moving.condition?.fieldKey === other.key) return current;
+      if (direction > 0 && other.condition?.fieldKey === moving.key) return current;
       [fields[index], fields[target]] = [fields[target]!, fields[index]!];
       return { ...current, orderFields: fields };
     });
   }
 
   function removeOrderField(index: number) {
-    setEditing((current) => current ? {
-      ...current,
-      orderFields: (current.orderFields ?? []).filter((_, fieldIndex) => fieldIndex !== index),
-    } : current);
+    setEditing((current) => {
+      if (!current) return current;
+      const removedKey = current.orderFields?.[index]?.key;
+      const removedArtwork = current.orderFields?.[index]?.kind === 'artwork';
+      return {
+        ...current,
+        orderFields: (current.orderFields ?? [])
+          .filter((_, fieldIndex) => fieldIndex !== index)
+          .map((field) => ({
+            ...field,
+            ...(field.condition?.fieldKey === removedKey ? { condition: undefined } : {}),
+            ...(removedArtwork ? { requiredWithoutArtwork: undefined } : {}),
+          })),
+      };
+    });
   }
 
   return (
@@ -225,7 +267,7 @@ export function ServicesSetupPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: getServiceOrderFields(service) }); }}
+                  onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: service.orderFormConfigured ? [...(service.orderFields ?? [])] : getServiceOrderFields(service), orderFormConfigured: true }); }}
                   className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-4 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:ml-auto sm:w-auto"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit service
@@ -241,8 +283,8 @@ export function ServicesSetupPage() {
           <form onSubmit={(event) => void saveService(event)} onClick={(event) => event.stopPropagation()} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
-                <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit service</h2>
-                <p className="mt-1 text-sm text-[#667982]">Update the customer-facing information and pricing.</p>
+                <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit {editing.serviceName}</h2>
+                <p className="mt-1 text-sm text-[#667982]">{editing.categoryLabel} · Update customer information, pricing, and the request form for this service.</p>
               </div>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close service editor" className="rounded-xl p-2 text-[#667982] hover:bg-[#F5FAFC]">
                 <X className="h-4 w-4" />
@@ -296,21 +338,21 @@ export function ServicesSetupPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h3 id="order-fields-heading" className="text-base font-bold text-[#151515]">Customer order form</h3>
-                    <p className="mt-1 max-w-xl text-sm leading-5 text-[#667982]">Choose the questions customers see when they request this service. Existing service questions are preloaded.</p>
+                    <p className="mt-1 max-w-xl text-sm leading-5 text-[#667982]">These fields directly control the Service Request Details customers see for <strong>{editing.serviceName}</strong>. Saved answers on earlier requests are preserved.</p>
                   </div>
                   <span className="shrink-0 rounded-full bg-[#F5F1EA] px-3 py-1 text-xs font-semibold text-[#667982]">{(editing.orderFields ?? []).length} / 20 fields</span>
                 </div>
 
                 <div className="flex flex-wrap gap-2" aria-label="Add a form field">
                   {ORDER_FIELD_KINDS.map((kind) => (
-                    <button key={kind.value} type="button" disabled={(editing.orderFields ?? []).length >= 20} onClick={() => addOrderField(kind.value)} className="min-h-10 rounded-full border border-[#BFEAF4] bg-[#F0FBFD] px-3.5 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] disabled:cursor-not-allowed disabled:opacity-50">
+                    <button key={kind.value} type="button" disabled={(editing.orderFields ?? []).length >= 20 || (kind.value === 'artwork' && Boolean(editing.orderFields?.some((field) => field.kind === 'artwork')))} onClick={() => addOrderField(kind.value)} className="min-h-10 rounded-full border border-[#BFEAF4] bg-[#F0FBFD] px-3.5 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] disabled:cursor-not-allowed disabled:opacity-50">
                       + {kind.label}
                     </button>
                   ))}
                 </div>
 
                 {(editing.orderFields ?? []).length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-[#DCE8ED] px-4 py-5 text-sm text-[#667982]">No custom questions. Customers will see the standard shared request fields.</p>
+                  <p className="rounded-xl border border-dashed border-[#DCE8ED] px-4 py-5 text-sm text-[#667982]">No service-specific fields are configured. Shared customer, delivery, and message fields remain available.</p>
                 ) : (
                   <ol className="space-y-3">
                     {(editing.orderFields ?? []).map((field, index, fields) => (
@@ -330,7 +372,10 @@ export function ServicesSetupPage() {
                           <Field label="Field label"><input required maxLength={80} value={field.label} onChange={(event) => updateOrderField(index, { label: event.target.value })} className={inputClass} /></Field>
                           <Field label="Field type"><select value={field.kind} onChange={(event) => {
                             const kind = event.target.value as ServiceOrderFieldKind;
-                            updateOrderField(index, { kind, options: kind === 'select' ? (field.options?.length ? field.options : ['Option 1', 'Option 2']) : undefined, defaultValue: kind === 'select' && field.options?.includes(field.defaultValue ?? '') ? field.defaultValue : undefined });
+                            const keepValidation = (kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? ''))
+                              || (kind === 'text' && field.validation === 'calendar-year')
+                              || (kind === 'date' && field.validation === 'today-or-future');
+                            updateOrderField(index, { kind, options: kind === 'select' ? (field.options?.length ? field.options : ['Option 1', 'Option 2']) : undefined, defaultValue: kind === 'select' && field.options?.includes(field.defaultValue ?? '') ? field.defaultValue : undefined, validation: keepValidation ? field.validation : undefined, min: kind === 'number' ? field.min : undefined, max: kind === 'number' ? field.max : undefined, maxLength: ['text', 'textarea'].includes(kind) ? field.maxLength : undefined, artworkAccept: kind === 'artwork' ? field.artworkAccept ?? 'images' : undefined, maxFileSizeMb: kind === 'artwork' ? field.maxFileSizeMb ?? 5 : undefined });
                           }} className={inputClass}>{ORDER_FIELD_KINDS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}</select></Field>
                           {field.kind !== 'checkbox' && field.kind !== 'artwork' && field.kind !== 'date' && <Field label="Placeholder"><input maxLength={160} value={field.placeholder ?? ''} onChange={(event) => updateOrderField(index, { placeholder: event.target.value })} className={inputClass} /></Field>}
                           <Field label="Help text"><input maxLength={240} value={field.helperText ?? ''} onChange={(event) => updateOrderField(index, { helperText: event.target.value })} className={inputClass} /></Field>
@@ -338,9 +383,25 @@ export function ServicesSetupPage() {
                             const options = event.target.value.split('\n').map((option) => option.trim()).filter(Boolean).slice(0, 20);
                             updateOrderField(index, { options, defaultValue: options.includes(field.defaultValue ?? '') ? field.defaultValue : undefined });
                           }} className={`${inputClass} h-auto min-h-20 py-2.5`} /></Field>}
+                          {field.kind === 'select' && <Field label="Default choice"><select value={field.defaultValue ?? ''} onChange={(event) => updateOrderField(index, { defaultValue: event.target.value || undefined })} className={inputClass}><option value="">No default</option>{(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select></Field>}
+                          {['text', 'textarea', 'number', 'date'].includes(field.kind) && <Field label="Default value"><input type={field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'} maxLength={field.kind === 'number' || field.kind === 'date' ? undefined : field.maxLength ?? 500} min={field.kind === 'number' ? field.min : undefined} max={field.kind === 'number' ? field.max : undefined} value={field.defaultValue ?? ''} onChange={(event) => updateOrderField(index, { defaultValue: event.target.value || undefined })} className={inputClass} /></Field>}
+                          {field.kind === 'checkbox' && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={field.defaultValue === 'true'} onChange={(event) => updateOrderField(index, { defaultValue: event.target.checked ? 'true' : 'false' })} className="h-4 w-4 accent-[#0799bf]" />Checked by default</label>}
+                          {field.kind === 'number' && <><Field label="Minimum value"><input type="number" value={field.min ?? ''} onChange={(event) => updateOrderField(index, { min: event.target.value === '' ? undefined : Number(event.target.value) })} className={inputClass} /></Field><Field label="Maximum value"><input type="number" value={field.max ?? ''} onChange={(event) => updateOrderField(index, { max: event.target.value === '' ? undefined : Number(event.target.value) })} className={inputClass} /></Field></>}
+                          {['text', 'textarea'].includes(field.kind) && <Field label="Maximum characters"><input type="number" min={1} max={500} value={field.maxLength ?? ''} onChange={(event) => updateOrderField(index, { maxLength: event.target.value === '' ? undefined : Math.min(500, Math.max(1, Number(event.target.value))) })} className={inputClass} /></Field>}
+                          {(field.kind === 'number' || field.kind === 'text' || field.kind === 'date') && <Field label="Validation rule"><select value={field.validation ?? ''} onChange={(event) => updateOrderField(index, { validation: (event.target.value || undefined) as ServiceOrderField['validation'] })} className={inputClass}><option value="">Standard validation</option>{field.kind === 'number' && <><option value="whole-number">Whole number</option><option value="positive-whole-number">Whole number greater than zero</option></>}{field.kind === 'text' && <option value="calendar-year">Four-digit year</option>}{field.kind === 'date' && <option value="today-or-future">Today or a future date</option>}</select></Field>}
+                          {field.kind === 'artwork' && <><Field label="Accepted files"><select value={field.artworkAccept ?? 'images'} onChange={(event) => updateOrderField(index, { artworkAccept: event.target.value as ServiceOrderField['artworkAccept'] })} className={inputClass}><option value="images">Images only</option><option value="documents-and-images">Documents and images</option></select></Field><Field label="Maximum file size (MB)"><input type="number" min={1} max={5} step={1} value={field.maxFileSizeMb ?? 5} onChange={(event) => updateOrderField(index, { maxFileSizeMb: Math.max(1, Math.min(5, Math.round(Number(event.target.value) || 1))) })} className={inputClass} /><span className="mt-1 block text-[11px] text-[#667982]">1–5 MB per upload.</span></Field></>}
+                          {index > 0 && fields.slice(0, index).some((parent) => (parent.kind === 'select' || parent.kind === 'checkbox') && !parent.condition) && <>
+                            <Field label="Show condition"><select value={field.condition?.fieldKey ?? ''} onChange={(event) => {
+                              const parent = fields.slice(0, index).find((candidate) => candidate.key === event.target.value);
+                              const conditionValue = parent?.kind === 'checkbox' ? 'true' : parent?.options?.[0] ?? '';
+                              updateOrderField(index, { condition: parent ? { fieldKey: parent.key, value: conditionValue } : undefined });
+                            }} className={inputClass}><option value="">Always show</option>{fields.slice(0, index).filter((parent) => (parent.kind === 'select' || parent.kind === 'checkbox') && !parent.condition).map((parent) => <option key={parent.key} value={parent.key}>{parent.label}</option>)}</select></Field>
+                            {field.condition && <><Field label="When answer is"><select value={field.condition.value} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, value: event.target.value } })} className={inputClass}>{(fields.find((parent) => parent.key === field.condition?.fieldKey)?.kind === 'checkbox' ? ['true', 'false'] : fields.find((parent) => parent.key === field.condition?.fieldKey)?.options ?? []).map((option) => <option key={option} value={option}>{option === 'true' ? 'Checked' : option === 'false' ? 'Not checked' : option}</option>)}</select></Field><label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.condition.requiredWhenMatched)} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, requiredWhenMatched: event.target.checked || undefined } })} className="h-4 w-4 accent-[#0799bf]" />Required when shown</label></>}
+                          </>}
                           <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]">
                             <input type="checkbox" checked={Boolean(field.required)} onChange={(event) => updateOrderField(index, { required: event.target.checked })} className="h-4 w-4 accent-[#0799bf]" /> Required
                           </label>
+                          {field.kind !== 'artwork' && fields.some((candidate) => candidate.kind === 'artwork') && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.requiredWithoutArtwork)} onChange={(event) => updateOrderField(index, { requiredWithoutArtwork: event.target.checked || undefined })} className="h-4 w-4 accent-[#0799bf]" />Required only when no artwork is uploaded</label>}
                         </div>
                       </li>
                     ))}

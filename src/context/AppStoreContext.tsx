@@ -361,7 +361,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setSnapshot(localRepository.getSnapshot());
   }, []);
 
-  const services = useMemo(() => localRepository.getServices(), []);
+  const [services, setServices] = useState<readonly ServiceItem[]>(() => localRepository.getServices());
+
+  useEffect(() => {
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
+    let active = true;
+    const refreshServices = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/services'), { credentials: 'include' });
+        if (!response.ok) return;
+        const payload = await response.json() as { services?: ServiceItem[] };
+        if (active && Array.isArray(payload.services)) {
+          setServices((current) => JSON.stringify(current) === JSON.stringify(payload.services) ? current : payload.services!);
+        }
+      } catch {
+        // Keep the locally bundled catalog available if the service API is offline.
+      }
+    };
+    void refreshServices();
+    const stopPolling = startVisiblePolling(refreshServices, 15_000);
+    return () => {
+      active = false;
+      stopPolling();
+    };
+  }, []);
 
   const statusCounts = useMemo<InquiryStatusCounts>(() => {
     let pending = 0;

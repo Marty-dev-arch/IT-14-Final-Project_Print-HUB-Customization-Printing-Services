@@ -18,6 +18,7 @@ const VALID_ORDER_STATUSES = new Set<ClientOrderStatus>(['Pending', 'Done', 'Can
 const VALID_SERVICE_CATEGORIES = new Set(['print-paper', 'keepsakes-gifts', 'engraving-signage', 'physical-services']);
 const VALID_SERVICE_ACCENTS = new Set(['cyan', 'magenta', 'yellow']);
 const VALID_ORDER_FIELD_KINDS = new Set(['select', 'text', 'number', 'checkbox', 'date', 'textarea', 'artwork']);
+const VALID_ORDER_FIELD_VALIDATIONS = new Set(['whole-number', 'positive-whole-number', 'calendar-year', 'today-or-future']);
 
 function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
   if (!Array.isArray(value) || value.length > 20) return null;
@@ -33,6 +34,22 @@ function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
     const helperText = cleanText(field.helperText);
     const placeholder = cleanText(field.placeholder);
     const defaultValue = cleanText(field.defaultValue);
+    const validation = cleanText(field.validation);
+    const min = field.min === undefined ? undefined : Number(field.min);
+    const max = field.max === undefined ? undefined : Number(field.max);
+    const maxLength = field.maxLength === undefined ? undefined : Number(field.maxLength);
+    const maxFileSizeMb = field.maxFileSizeMb === undefined ? undefined : Number(field.maxFileSizeMb);
+    const artworkAccept = cleanText(field.artworkAccept);
+    let condition: ServiceOrderFieldRecord['condition'] | undefined;
+    if (field.condition !== undefined) {
+      if (!field.condition || typeof field.condition !== 'object' || Array.isArray(field.condition)) return null;
+      const rawCondition = field.condition as Record<string, unknown>;
+      const fieldKey = cleanText(rawCondition.fieldKey);
+      const conditionValue = cleanText(rawCondition.value);
+      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(fieldKey) || !conditionValue || conditionValue.length > 80 ||
+        (rawCondition.requiredWhenMatched !== undefined && typeof rawCondition.requiredWhenMatched !== 'boolean')) return null;
+      condition = { fieldKey, value: conditionValue, ...(rawCondition.requiredWhenMatched === true ? { requiredWhenMatched: true } : {}) };
+    }
     const options = Array.isArray(field.options)
       ? field.options.map((option) => cleanText(option)).filter(Boolean)
       : undefined;
@@ -42,6 +59,19 @@ function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
       helperText.length > 240 || placeholder.length > 160 || defaultValue.length > 160 ||
       typeof field.required !== 'boolean' ||
       (field.requiredWithoutArtwork !== undefined && typeof field.requiredWithoutArtwork !== 'boolean') ||
+      (field.min !== undefined && (!Number.isFinite(min) || Math.abs(min!) > 1_000_000)) ||
+      (field.max !== undefined && (!Number.isFinite(max) || Math.abs(max!) > 1_000_000)) ||
+      ((field.min !== undefined || field.max !== undefined) && kind !== 'number') ||
+      (min !== undefined && max !== undefined && min > max) ||
+      (field.maxLength !== undefined && (!Number.isInteger(maxLength) || maxLength! < 1 || maxLength! > 500)) ||
+      (field.maxLength !== undefined && !['text', 'textarea'].includes(kind)) ||
+      (validation !== '' && !VALID_ORDER_FIELD_VALIDATIONS.has(validation)) ||
+      (['whole-number', 'positive-whole-number'].includes(validation) && kind !== 'number') ||
+      (validation === 'calendar-year' && kind !== 'text' && kind !== 'number') ||
+      (validation === 'today-or-future' && kind !== 'date') ||
+      (field.artworkAccept !== undefined && !['images', 'documents-and-images'].includes(artworkAccept)) ||
+      (field.artworkAccept !== undefined && kind !== 'artwork') ||
+      (field.maxFileSizeMb !== undefined && (!Number.isInteger(maxFileSizeMb) || maxFileSizeMb! < 1 || maxFileSizeMb! > 5 || kind !== 'artwork')) ||
       (options && (options.length > 20 || options.some((option) => option.length > 80 || !isSafeText(option)))) ||
       (kind === 'select' && (!options || options.length === 0)) ||
       (kind === 'select' && defaultValue && !options?.includes(defaultValue)) ||
@@ -59,8 +89,24 @@ function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
       ...(field.requiredWithoutArtwork === true ? { requiredWithoutArtwork: true } : {}),
       ...(defaultValue ? { defaultValue } : {}),
       ...(helperText ? { helperText } : {}),
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+      ...(maxLength !== undefined ? { maxLength } : {}),
+      ...(validation ? { validation: validation as ServiceOrderFieldRecord['validation'] } : {}),
+      ...(condition ? { condition } : {}),
+      ...(artworkAccept ? { artworkAccept: artworkAccept as ServiceOrderFieldRecord['artworkAccept'] } : {}),
+      ...(maxFileSizeMb !== undefined ? { maxFileSizeMb } : {}),
     });
   }
+  const fieldsByKey = new Map(fields.map((field, index) => [field.key, { field, index }]));
+  for (const { field, index } of fields.map((field, index) => ({ field, index }))) {
+    if (!field.condition) continue;
+    const parent = fieldsByKey.get(field.condition.fieldKey);
+    if (!parent || parent.index >= index || !['select', 'checkbox'].includes(parent.field.kind) || parent.field.condition) return null;
+    if (parent.field.kind === 'select' && !parent.field.options?.includes(field.condition.value)) return null;
+    if (parent.field.kind === 'checkbox' && !['true', 'false'].includes(field.condition.value)) return null;
+  }
+  if (fields.some((field) => field.requiredWithoutArtwork && (field.kind === 'artwork' || !fields.some((candidate) => candidate.kind === 'artwork')))) return null;
   return fields;
 }
 
@@ -128,6 +174,7 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     description,
     inquiryGuidance,
     ...(orderFields !== undefined && orderFields !== null ? { orderFields } : {}),
+    orderFormConfigured: orderFields !== undefined && orderFields !== null,
     isActive: body.isActive,
   };
 }
@@ -231,7 +278,8 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     '/services',
     requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
     async (_req, res) => {
-      res.json({ overrides: await store.getServiceOverrides() });
+      const [overrides, services] = await Promise.all([store.getServiceOverrides(), store.getServices()]);
+      res.json({ overrides, services });
     },
   );
 

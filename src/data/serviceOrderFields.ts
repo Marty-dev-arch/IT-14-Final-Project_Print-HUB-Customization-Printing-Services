@@ -37,6 +37,9 @@ const customColorDetailsField: ServiceOrderField = {
   label: 'How many pages have color?',
   kind: 'number',
   placeholder: 'Enter the number of color pages.',
+  min: 1,
+  validation: 'positive-whole-number',
+  condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true },
 };
 
 const preferredDateField: ServiceOrderField = {
@@ -44,13 +47,56 @@ const preferredDateField: ServiceOrderField = {
   label: 'Preferred Date',
   kind: 'date',
   required: true,
+  validation: 'today-or-future',
 };
+
+const mugPackagingField: ServiceOrderField = {
+  key: 'mugPackaging',
+  label: 'Mug Packaging',
+  kind: 'select',
+  options: ['No Box', 'With Box'],
+  defaultValue: 'No Box',
+  required: true,
+};
+
+function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): ServiceOrderField[] {
+  const isDocumentPrint = service.id === 'document-printing';
+  if (fields.some((field) => field.kind === 'artwork')) return fields.map((field) => field.kind === 'artwork'
+    ? { ...field, artworkAccept: field.artworkAccept ?? (isDocumentPrint ? 'documents-and-images' : 'images'), maxFileSizeMb: field.maxFileSizeMb ?? 5 }
+    : field);
+  return [...fields, {
+    key: 'artworkUpload',
+    label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
+    kind: 'artwork',
+    required: false,
+    artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
+    maxFileSizeMb: 5,
+    helperText: isDocumentPrint
+      ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
+      : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+  }];
+}
+
+function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[]): ServiceOrderField[] {
+  let normalized = service.id === 'document-printing'
+    ? withDocumentPrintColorOptions(fields)
+    : fields;
+  normalized = normalized.map((field) => ({
+    ...field,
+    required: Boolean(field.required),
+    ...(field.key === 'calendarYear' ? { validation: field.validation ?? 'calendar-year', maxLength: field.maxLength ?? 4 } : {}),
+  }));
+  if (service.id === 'mug-customization' && !normalized.some((field) => field.key === mugPackagingField.key)) {
+    normalized = [mugPackagingField, ...normalized];
+  }
+  return withArtworkUpload(withPreferredDate(normalized), service);
+}
 
 function withPreferredDate(fields: ServiceOrderField[]): ServiceOrderField[] {
   const existingDateIndex = fields.findIndex((field) => field.key === preferredDateField.key);
   if (existingDateIndex < 0) return [...fields, preferredDateField];
   return fields.map((field, index) => index === existingDateIndex
-    ? { ...field, kind: 'date', required: true }
+    ? { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' }
     : field);
 }
 
@@ -78,12 +124,11 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
+  if (service.orderFormConfigured) return [...(service.orderFields ?? [])];
   if (service.orderFields?.length) {
-    return withPreferredDate(service.id === 'document-printing'
-      ? withDocumentPrintColorOptions(service.orderFields)
-      : service.orderFields);
+    return completeLegacyFields(service, service.orderFields);
   }
-  if (service.id === 'mug-customization') return [preferredDateField];
+  if (service.id === 'mug-customization') return completeLegacyFields(service, [mugPackagingField]);
 
   const fields = ((): ServiceOrderField[] => {
     switch (service.id) {
@@ -146,7 +191,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
     case 'a4-calendar':
       return [
         select('calendarSize', 'Calendar size', catalogSizes(service, ['A4', 'A3 Wall'])),
-        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true },
+        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true, validation: 'calendar-year', maxLength: 4 },
         text('calendarHeader', 'Header title or name', 'Name, family title, business name, or event.'),
         artworkNotes('Photo or calendar design details', 'Describe the photo, header, or theme, or attach a file.'),
       ];
@@ -226,9 +271,27 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
     }
   })();
 
-  return withPreferredDate(fields);
+  return completeLegacyFields(service, fields);
 }
 
-export function getInitialServiceOrderValues(): Record<string, string> {
-  return {};
+export function isServiceOrderFieldVisible(field: ServiceOrderField, values: Record<string, string>): boolean {
+  if (!field.condition) return true;
+  const parentValue = values[field.condition.fieldKey] ?? '';
+  return parentValue === field.condition.value;
+}
+
+export function isServiceOrderFieldRequired(field: ServiceOrderField, values: Record<string, string>): boolean {
+  return Boolean(field.required || field.requiredWithoutArtwork || (field.condition?.requiredWhenMatched && isServiceOrderFieldVisible(field, values)));
+}
+
+export function getVisibleServiceOrderFields(fields: ServiceOrderField[], values: Record<string, string>): ServiceOrderField[] {
+  return fields.filter((field) => isServiceOrderFieldVisible(field, values));
+}
+
+export function getInitialServiceOrderValues(fields: ServiceOrderField[] = []): Record<string, string> {
+  return Object.fromEntries(fields.flatMap((field) => {
+    if (field.defaultValue !== undefined) return [[field.key, field.defaultValue]];
+    if (field.kind === 'checkbox') return [[field.key, 'false']];
+    return [];
+  }));
 }

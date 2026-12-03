@@ -78,15 +78,24 @@ function validateCustomerAddressList(raw: unknown): { value?: CustomerAddressInp
   return { value: addresses };
 }
 
-function sanitizeInquiryAttachment(raw: unknown, serviceId: string): string | undefined {
+function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxSizeMb = 5): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 7_500_000) return undefined;
   if (/^(https:\/\/|\/services\/|data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,)/i.test(trimmed)) {
+    if (trimmed.startsWith('data:')) {
+      const comma = trimmed.indexOf(',');
+      const encodedBytes = comma >= 0 ? trimmed.length - comma - 1 : 0;
+      if (encodedBytes * 0.75 > maxSizeMb * 1024 * 1024) return undefined;
+    }
     return trimmed;
   }
   const documentDataUrl = /^data:(?:application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain);base64,/i;
-  if (serviceId === 'document-printing' && documentDataUrl.test(trimmed)) return trimmed;
+  if (allowDocuments && documentDataUrl.test(trimmed)) {
+    const comma = trimmed.indexOf(',');
+    const encodedBytes = comma >= 0 ? trimmed.length - comma - 1 : 0;
+    if (encodedBytes * 0.75 <= maxSizeMb * 1024 * 1024) return trimmed;
+  }
   return undefined;
 }
 
@@ -1042,26 +1051,50 @@ export function createPublicRouter(store: BackendStore): Router {
     const selectedService = selectedServiceId === 'General Inquiry'
       ? undefined
       : (await store.getServices()).find((service) => service.id === selectedServiceId);
-    const selectedServiceOrderFields = (selectedService?.orderFields ?? [])
+    const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
+    const selectedServiceOrderFields = selectedService?.orderFormConfigured
+      ? [...(selectedService.orderFields ?? [])]
+      : (selectedService?.orderFields ?? [])
       .filter((field) => !(selectedServiceId === 'document-printing' && field.key === 'printSides'))
       .map((field) =>
       selectedServiceId === 'document-printing' && field.key === 'customColorDetails'
-        ? { ...field, label: 'How many pages have color?', kind: 'number' as const, placeholder: 'Enter the number of color pages.', required: false }
+        ? { ...field, label: 'How many pages have color?', kind: 'number' as const, placeholder: 'Enter the number of color pages.', required: false, min: 1, validation: 'positive-whole-number' as const, condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true } }
         : selectedServiceId === 'document-printing' && field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
           ? { ...field, options: [...(field.options ?? []), 'Custom'] }
           : field,
       );
-    if (selectedServiceId === 'mug-customization' && !selectedServiceOrderFields.some((field) => field.key === 'mugPackaging')) {
+    if (!selectedService?.orderFormConfigured && hasLegacyServiceFields) {
+      for (let index = 0; index < selectedServiceOrderFields.length; index += 1) {
+        const field = selectedServiceOrderFields[index]!;
+        if (field.key === 'preferredDate') {
+          selectedServiceOrderFields[index] = { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' };
+        } else if (field.key === 'calendarYear') {
+          selectedServiceOrderFields[index] = { ...field, validation: field.validation ?? 'calendar-year', maxLength: field.maxLength ?? 4 };
+        }
+      }
+    }
+    const rawOrderAnswers = Array.isArray(body.orderFieldAnswers) ? body.orderFieldAnswers : [];
+    const submittedOrderValues = new Map(rawOrderAnswers.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+      const answer = raw as Record<string, unknown>;
+      return typeof answer.key === 'string' && typeof answer.value === 'string'
+        ? [[answer.key, answer.value] as const]
+        : [];
+    }));
+    if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'mug-customization' && !selectedServiceOrderFields.some((field) => field.key === 'mugPackaging')) {
       selectedServiceOrderFields.push({
         key: 'mugPackaging',
         label: 'Mug packaging',
         kind: 'select',
         options: ['No Box', 'With Box'],
-        required: false,
+        defaultValue: 'No Box',
+        required: true,
       });
     }
     if (
       selectedService
+      && hasLegacyServiceFields
+      && !selectedService.orderFormConfigured
       && selectedServiceOrderFields.length > 0
       && !selectedServiceOrderFields.some((field) => field.key === 'preferredDate')
     ) {
@@ -1069,10 +1102,25 @@ export function createPublicRouter(store: BackendStore): Router {
         key: 'preferredDate',
         label: 'Preferred Date',
         kind: 'date',
-        required: false,
+        required: true,
+        validation: 'today-or-future',
       });
     }
-    if (selectedServiceId === 'document-printing' && selectedServiceOrderFields.length > 0 && !selectedServiceOrderFields.some((field) => field.key === 'customColorDetails')) {
+    if (selectedService && hasLegacyServiceFields && !selectedService.orderFormConfigured && !selectedServiceOrderFields.some((field) => field.kind === 'artwork')) {
+      const isDocumentPrint = selectedServiceId === 'document-printing';
+      selectedServiceOrderFields.push({
+        key: 'artworkUpload',
+        label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
+        kind: 'artwork',
+        required: false,
+        artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
+        maxFileSizeMb: 5,
+        helperText: isDocumentPrint
+          ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
+          : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+      });
+    }
+    if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'document-printing' && !selectedServiceOrderFields.some((field) => field.key === 'customColorDetails')) {
       const colorModeIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'colorMode');
       selectedServiceOrderFields.splice(colorModeIndex >= 0 ? colorModeIndex + 1 : selectedServiceOrderFields.length, 0, {
         key: 'customColorDetails',
@@ -1081,10 +1129,26 @@ export function createPublicRouter(store: BackendStore): Router {
         required: false,
       });
     }
+    const visibleArtworkField = selectedServiceOrderFields.find((field) => {
+      if (field.kind !== 'artwork') return false;
+      if (!field.condition) return true;
+      const parentField = selectedServiceOrderFields.find((candidate) => candidate.key === field.condition?.fieldKey);
+      const parentValue = submittedOrderValues.get(field.condition.fieldKey) ?? (parentField?.kind === 'checkbox' ? 'false' : '');
+      return parentValue === field.condition.value;
+    });
+    const hasConfiguredServiceForm = Boolean(selectedService?.orderFormConfigured);
+    const allowServiceAttachment = !hasConfiguredServiceForm || Boolean(visibleArtworkField);
+    const allowDocumentAttachment = visibleArtworkField?.artworkAccept === 'documents-and-images'
+      || (!hasConfiguredServiceForm && selectedServiceId === 'document-printing');
+    const maxAttachmentSizeMb = visibleArtworkField?.maxFileSizeMb ?? 5;
+    const sanitizedAttachment = allowServiceAttachment
+      ? sanitizeInquiryAttachment(body.imageDataUrl, allowDocumentAttachment, maxAttachmentSizeMb)
+      : undefined;
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
       body.orderFieldAnswers,
-      Boolean(sanitizeInquiryAttachment(body.imageDataUrl, selectedServiceId)?.startsWith('data:')),
+      Boolean(sanitizedAttachment?.startsWith('data:')),
+      Boolean(selectedService && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });
@@ -1092,14 +1156,22 @@ export function createPublicRouter(store: BackendStore): Router {
     }
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
     const preferredDate = submittedOrderAnswers.get('preferredDate')?.trim() ?? '';
+    if (selectedService && !selectedService.orderFormConfigured && !preferredDate) {
+      res.status(400).json({ error: 'Preferred Date is required.' });
+      return;
+    }
     if (preferredDate) {
       const date = new Date(`${preferredDate}T00:00:00.000Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== preferredDate) {
         res.status(400).json({ error: 'Enter a valid preferred date.' });
         return;
       }
+      if (selectedService && !selectedService.orderFormConfigured && preferredDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
+        res.status(400).json({ error: 'Choose today or a future preferred date.' });
+        return;
+      }
     }
-    if (selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
+    if (!selectedService?.orderFormConfigured && selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
       const colorPageCount = submittedOrderAnswers.get('customColorDetails')?.trim() ?? '';
       if (!/^\d+$/.test(colorPageCount) || Number(colorPageCount) < 1) {
         res.status(400).json({ error: 'Enter a whole number of color pages.' });
@@ -1122,7 +1194,7 @@ export function createPublicRouter(store: BackendStore): Router {
       totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
       reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
       wantsReservation: body.wantsReservation === true,
-      imageDataUrl: sanitizeInquiryAttachment(body.imageDataUrl, selectedServiceId),
+      imageDataUrl: sanitizedAttachment,
       orderFieldAnswers: configuredAnswers.answers,
     });
 
