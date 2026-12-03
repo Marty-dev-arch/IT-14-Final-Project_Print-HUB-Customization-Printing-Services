@@ -62,7 +62,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
 
   return (
     <article
-      className="service-catalog-card"
+      className={`service-catalog-card${service.id === 'refrigerator-magnets' ? ' service-catalog-card--magnets' : ''}`}
       onMouseEnter={() => {
         setActiveImageIndex(0);
         setIsHovered(true);
