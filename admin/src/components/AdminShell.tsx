@@ -428,9 +428,7 @@ export function AdminShell() {
       {/* Warm, open dashboard workspace */}
       <main id="admin-main-content" tabIndex={-1} className="admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9">
         <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
-          <div className="flex items-center gap-2 text-sm text-[#667982]">
-            <span>Home</span><ChevronRight className="h-4 w-4 text-[#A8BCC4]" aria-hidden="true" />
-            <span>Pages</span><ChevronRight className="h-4 w-4 text-[#A8BCC4]" aria-hidden="true" />
+          <div className="flex items-center text-sm text-[#667982]">
             <span className="font-semibold text-[#151515]">{currentPage?.label ?? 'Dashboard'}</span>
           </div>
           <div className="flex items-center gap-3 sm:gap-5">
