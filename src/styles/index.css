@@ -620,6 +620,12 @@
   pointer-events: auto;
 }
 
+@media (min-width: 1024px) {
+  .mobile-bottom-nav {
+    display: none;
+  }
+}
+
 .mobile-bottom-nav-link {
   display: inline-flex;
   min-width: 0;
