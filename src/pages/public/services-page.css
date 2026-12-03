@@ -868,7 +868,7 @@
   .service-catalog-card__copy {
     display: block;
     min-height: 0;
-    flex: 1;
+    flex: none;
     overflow: hidden;
   }
 
