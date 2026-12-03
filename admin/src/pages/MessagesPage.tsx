@@ -633,29 +633,6 @@ export function MessagesPage() {
                   </div>
                 )}
 
-                {emojiOpen && (
-                  <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] px-2.5 py-1.5">
-                    {ADMIN_EMOJIS.map((em) => (
-                      <button
-                        key={em}
-                        type="button"
-                        onClick={() => setReplyText((prev) => `${prev}${em}`)}
-                        className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-white cursor-pointer"
-                      >
-                        {em}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <textarea
-                  rows={2}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Write an administrator response..."
-                  className="w-full rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] px-4 py-2.5 text-sm text-[#151515]"
-                />
-
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -665,24 +642,46 @@ export function MessagesPage() {
                   tabIndex={-1}
                 />
 
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label="Upload photo"
-                      title="Upload photo"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf] cursor-pointer"
-                    >
-                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                <div className="flex min-w-0 items-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Upload photo"
+                    title="Upload photo"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf] cursor-pointer"
+                  >
+                    <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <div className="relative min-w-0 flex-1">
+                    {emojiOpen && (
+                      <div className="absolute bottom-[calc(100%+0.5rem)] right-0 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-1 rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] px-2.5 py-1.5 shadow-lg">
+                        {ADMIN_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => setReplyText((prev) => `${prev}${em}`)}
+                            className="flex h-10 w-10 items-center justify-center rounded-lg text-base hover:bg-white cursor-pointer"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <textarea
+                      rows={2}
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Write an administrator response..."
+                      className="min-h-11 w-full resize-y rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] py-2.5 pl-4 pr-12 text-sm text-[#151515]"
+                    />
                     <button
                       type="button"
                       onClick={() => setEmojiOpen((prev) => !prev)}
                       aria-label="Add emoji"
                       aria-expanded={emojiOpen}
                       title="Add emoji"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf] cursor-pointer"
+                      className="absolute bottom-1.5 right-1.5 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#536F79] hover:bg-white hover:text-[#151515] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf] cursor-pointer"
                     >
                       <Smile className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -690,12 +689,12 @@ export function MessagesPage() {
 
                   <button
                     type="submit"
-                    disabled={!replyText.trim() && !replyImageDataUrl}
+                    disabled={(!replyText.trim() && !replyImageDataUrl) || pendingReplies.some((item) => item.delivery === 'sending')}
                     style={{ backgroundColor: CHAT_THEME.btnBg, borderColor: CHAT_THEME.btnBg }}
-                    className="btn-admin-submit"
+                    className="btn-admin-submit shrink-0"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    {pendingReplies.some((item) => item.delivery === 'sending') ? 'Sending…' : 'Send Response'}
+                    Send
                   </button>
                 </div>
               </form>
