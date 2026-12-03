@@ -196,6 +196,7 @@ export interface InquiryRecord {
   isBlocked?: boolean;
   status: InquiryStatus;
   submittedAt: string;
+  completedAt?: string | null;
   updatedAt: string;
   responses: InquiryResponseRecord[];
 }

@@ -1018,6 +1018,7 @@ export class LocalFileStore implements BackendStore {
           ),
           archivedToHistory: false,
           status: 'Pending',
+          completedAt: null,
           updatedAt: now,
           responses: [...existingInq.responses, appendedMsg],
         };
@@ -1049,6 +1050,7 @@ export class LocalFileStore implements BackendStore {
           pricing.reservationFee !== null ? pricing.reservationFee : existingInq.reservationFee,
         archivedToHistory: false,
         status: 'Pending',
+        completedAt: null,
         updatedAt: now,
         responses: [...existingInq.responses, appendedMsg],
       };
@@ -1189,21 +1191,53 @@ export class LocalFileStore implements BackendStore {
     if (idx < 0) return null;
     const prev = this.data.inquiries[idx]!;
     const now = new Date().toISOString();
+    let linkedCustomer = prev.customerId
+      ? this.data.customers.find((customer) => customer.id === prev.customerId)
+      : undefined;
+    linkedCustomer ??= this.data.customers.find((customer) =>
+      sameCustomerIdentity(
+        { name: customer.fullName, contact: customer.contactInfo },
+        {
+          name: prev.customerNameSnapshot,
+          email: prev.customerEmail,
+          contact: prev.customerContactSnapshot,
+        },
+      ),
+    );
+    if (!linkedCustomer) {
+      linkedCustomer = {
+        id: crypto.randomUUID(),
+        fullName: prev.customerNameSnapshot,
+        contactInfo: prev.customerContactSnapshot,
+        notes: '',
+        orderItem: prev.orderItem ?? resolveServiceDisplayName(prev.serviceId, this.data.serviceOverrides),
+        quantity: prev.quantity ?? 1,
+        totalPrice: prev.totalPrice ?? 0,
+        reservationFee: prev.reservationFee ?? null,
+        orderDate: prev.submittedAt.slice(0, 10),
+        orderStatus: 'Pending',
+        statusUpdatedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.customers.unshift(linkedCustomer);
+    }
     const next: InquiryRecord = {
       ...prev,
+      customerId: linkedCustomer.id,
       status,
+      completedAt: status === 'Completed'
+        ? (prev.status === 'Completed' ? prev.completedAt ?? now : now)
+        : null,
       adminSeenAt: prev.adminSeenAt ?? now,
       updatedAt: now,
     };
     this.data.inquiries[idx] = next;
-    const linkedCustomer = prev.customerId ? this.data.customers.find((customer) => customer.id === prev.customerId) : null;
-    if (linkedCustomer) {
-      const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
-      if (linkedCustomer.orderStatus !== orderStatus) {
-        linkedCustomer.orderStatus = orderStatus;
-        linkedCustomer.statusUpdatedAt = now;
-        linkedCustomer.updatedAt = now;
-      }
+    const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
+    if (linkedCustomer.orderStatus !== orderStatus) {
+      linkedCustomer.orderStatus = orderStatus;
+      linkedCustomer.statusUpdatedAt = now;
+      linkedCustomer.updatedAt = now;
     }
     this.persist();
     return next;
@@ -1475,6 +1509,9 @@ export class LocalFileStore implements BackendStore {
       totalPrice: nextTotalPrice,
       adminSeenAt: input.senderRole === 'admin' ? now : current.adminSeenAt,
       acceptedAt: input.senderRole === 'admin' ? (current.acceptedAt ?? now) : current.acceptedAt,
+      completedAt: nextStatus === 'Completed'
+        ? (current.status === 'Completed' ? current.completedAt ?? now : now)
+        : null,
       archivedToHistory: input.senderRole === 'customer' ? false : current.archivedToHistory,
       isArchived: input.senderRole === 'customer' ? false : current.isArchived,
       updatedAt: now,
@@ -2808,24 +2845,59 @@ export class SupabaseStore implements BackendStore {
     const now = new Date().toISOString();
     const current = await this.getInquiryById(id);
     if (!current) return null;
+    let linkedCustomer = current.customerId ? await this.getClientById(current.customerId) : null;
+    linkedCustomer ??= (await this.listClients()).find((candidate) =>
+          sameCustomerIdentity(
+            { name: candidate.fullName, contact: candidate.contactInfo },
+            {
+              name: current.customerNameSnapshot,
+              email: current.customerEmail,
+              contact: current.customerContactSnapshot,
+            },
+          ),
+        ) ?? null;
+    if (!linkedCustomer) {
+      const serviceOverrides = await this.serviceOverridesById();
+      const pricing = computeInquiryPricing({
+        serviceId: current.serviceId,
+        message: current.message,
+        quantity: current.quantity,
+        totalPrice: current.totalPrice,
+        reservationFee: current.reservationFee,
+        orderFieldAnswers: Object.values(current.orderFieldAnswers ?? {}).flat(),
+      }, serviceOverrides);
+      linkedCustomer = await this.createClient({
+        fullName: current.customerNameSnapshot,
+        contactInfo: current.customerContactSnapshot,
+        notes: '',
+        orderItem: current.orderItem ?? pricing.orderItem,
+        quantity: current.quantity ?? pricing.quantity,
+        totalPrice: current.totalPrice ?? pricing.totalPrice,
+        reservationFee: current.reservationFee ?? pricing.reservationFee,
+        orderDate: current.submittedAt.slice(0, 10),
+        orderStatus: 'Pending',
+      });
+    }
+    const linkedCustomerId = linkedCustomer.id;
     const { error } = await this.db
       .from('inquiries')
-      .update({ status, updated_at: now })
+      .update({
+        status,
+        updated_at: now,
+        customer_id: linkedCustomerId,
+      })
       .eq('id', id);
     if (error) throw new Error(error.message || 'Unable to save the request status.');
-    if (current.customerId) {
-      const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
-      const customer = await this.getClientById(current.customerId);
-      if (customer && customer.orderStatus !== orderStatus) {
-        const updatedCustomer = await this.updateClient(current.customerId, {
-          fullName: customer.fullName,
-          contactInfo: customer.contactInfo,
-          notes: customer.notes,
-          orderStatus,
-        });
-        if (!updatedCustomer) return null;
+    const orderStatus: ClientOrderStatus = status === 'Completed' ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
+    if (linkedCustomer.orderStatus !== orderStatus) {
+      const updatedCustomer = await this.updateClient(linkedCustomerId, {
+        fullName: linkedCustomer.fullName,
+        contactInfo: linkedCustomer.contactInfo,
+        notes: linkedCustomer.notes,
+        orderStatus,
+      });
+      if (!updatedCustomer) return null;
       }
-    }
     return this.getInquiryById(id);
   }
 
@@ -3198,7 +3270,43 @@ export class SupabaseStore implements BackendStore {
 
   async getClientInquiries(clientId: string): Promise<InquiryRecord[]> {
     const all = await this.listInquiries();
-    return all.filter((i) => i.customerId === clientId);
+    const inquiries = all.filter((inquiry) => inquiry.customerId === clientId);
+    if (inquiries.length === 0) return [];
+
+    const { data: statusEvents, error } = await this.db
+      .from('activity_logs')
+      .select('target_id, metadata, created_at')
+      .eq('target_type', 'inquiry')
+      .eq('action', 'INQUIRY_STATUS_UPDATED')
+      .in('target_id', inquiries.map((inquiry) => inquiry.id))
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message || 'Unable to load completed order dates.');
+
+    const completionDates = new Map<string, string>();
+    for (const event of statusEvents ?? []) {
+      const id = String(event.target_id ?? '');
+      const metadata = (event.metadata as Record<string, unknown> | null) ?? {};
+      const status = String(metadata.status ?? '');
+      const previousStatus = String(metadata.previousStatus ?? '');
+      if (!id) continue;
+
+      if (status === 'Completed') {
+        if (previousStatus && previousStatus !== 'Completed') {
+          completionDates.set(id, String(event.created_at));
+        } else if (!completionDates.has(id)) {
+          completionDates.set(id, String(event.created_at));
+        }
+      } else {
+        completionDates.delete(id);
+      }
+    }
+
+    return inquiries.map((inquiry) => ({
+      ...inquiry,
+      completedAt: inquiry.status === 'Completed'
+        ? completionDates.get(inquiry.id) ?? inquiry.updatedAt
+        : null,
+    }));
   }
 
   async createClient(input: {

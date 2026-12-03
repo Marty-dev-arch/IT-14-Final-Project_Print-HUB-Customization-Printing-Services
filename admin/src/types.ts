@@ -53,6 +53,7 @@ export interface InquiryItem {
   isBlocked?: boolean;
   status: InquiryStatus;
   submittedAt: string;
+  completedAt?: string | null;
   updatedAt: string;
   responses: InquiryResponseItem[];
 }

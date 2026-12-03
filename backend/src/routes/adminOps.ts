@@ -639,6 +639,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       return;
     }
 
+    const previous = await store.getInquiryById(id);
     const updated = await store.updateInquiryStatus(id, status);
     if (!updated) {
       res.status(404).json({ error: 'Inquiry not found.' });
@@ -654,7 +655,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       description: `Changed ${updated.referenceCode} status to ${status}.`,
       targetType: 'inquiry',
       targetId: updated.id,
-      metadata: { referenceCode: updated.referenceCode, status },
+      metadata: { referenceCode: updated.referenceCode, previousStatus: previous?.status, status },
     });
 
     res.json({ inquiry: updated });
@@ -674,6 +675,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     }
     const nextStatusRaw = cleanText(body.nextStatus) as InquiryStatus;
     const nextStatus = VALID_STATUSES.has(nextStatusRaw) ? nextStatusRaw : undefined;
+    const previous = await store.getInquiryById(id);
 
     const saved = await store.addInquiryResponse({
       inquiryId: id,
@@ -687,6 +689,24 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     if (!saved) {
       res.status(404).json({ error: 'Inquiry not found.' });
       return;
+    }
+
+    if (previous && previous.status !== saved.inquiry.status) {
+      await store.appendActivityLog({
+        actorType: 'admin',
+        actorId: req.admin!.id,
+        actorIdentity: req.admin!.email,
+        category: 'inquiries',
+        action: 'INQUIRY_STATUS_UPDATED',
+        description: `Changed ${saved.inquiry.referenceCode} status to ${saved.inquiry.status}.`,
+        targetType: 'inquiry',
+        targetId: saved.inquiry.id,
+        metadata: {
+          referenceCode: saved.inquiry.referenceCode,
+          previousStatus: previous.status,
+          status: saved.inquiry.status,
+        },
+      });
     }
 
     await store.appendActivityLog({
