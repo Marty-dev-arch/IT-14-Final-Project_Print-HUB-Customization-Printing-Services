@@ -9,11 +9,9 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Check,
   FileText,
   ImagePlus,
   Inbox,
-  Palette,
   Phone,
   Search,
   Send,
@@ -28,19 +26,11 @@ import type { ClientItem, InquiryItem } from '../types';
 
 type InboxTab = 'all' | 'history';
 
-const BUBBLE_THEMES = [
-  { id: 'sky', label: 'Sky Blue', bubbleBg: '#E0F2FE', bubbleText: '#0C4A6E', btnBg: '#0EA5E9' },
-  { id: 'ocean', label: 'Ocean', bubbleBg: '#BAE6FD', bubbleText: '#075985', btnBg: '#0284C7' },
-  { id: 'teal', label: 'Teal', bubbleBg: '#CCFBF1', bubbleText: '#115E59', btnBg: '#0D9488' },
-  { id: 'indigo', label: 'Indigo', bubbleBg: '#E0E7FF', bubbleText: '#312E81', btnBg: '#4F46E5' },
-  { id: 'slate', label: 'Charcoal', bubbleBg: '#E2E8F0', bubbleText: '#0F172A', btnBg: '#334155' },
-] as const;
+const CHAT_THEME = { bubbleBg: '#E0F2FE', bubbleText: '#0C4A6E', btnBg: '#0EA5E9' };
 
 const ADMIN_EMOJIS = [0x1f44d, 0x1f60a, 0x1f64f, 0x2705, 0x1f4e6, 0x2728].map((cp) =>
   String.fromCodePoint(cp),
 );
-
-const THEME_STORAGE_KEY = 'rjhub_admin_chat_theme_v1';
 
 function getInquiryAttachmentName(dataUrl: string): string {
   const mimeType = dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
@@ -105,17 +95,7 @@ export function MessagesPage() {
   const [replyText, setReplyText] = useState('');
   const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>(undefined);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [themeId, setThemeId] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(THEME_STORAGE_KEY) || 'sky';
-    } catch {
-      return 'sky';
-    }
-  });
   const [sending, setSending] = useState(false);
-  const [actionBusy, setActionBusy] = useState(false);
-  const actionInFlightRef = useRef(false);
   const replyInFlightRef = useRef(false);
   const [listLoading, setListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -128,7 +108,6 @@ export function MessagesPage() {
   const [clearingHistory, setClearingHistory] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const activeTheme = BUBBLE_THEMES.find((t) => t.id === themeId) ?? BUBBLE_THEMES[0];
 
   useEffect(() => {
     const requestedId = searchParams.get('id');
@@ -217,16 +196,6 @@ export function MessagesPage() {
     return startVisiblePolling(() => loadDetail(selectedId, true), 5000);
   }, [selectedId, loadDetail]);
 
-  function selectTheme(id: string) {
-    setThemeId(id);
-    setThemeMenuOpen(false);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, id);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -243,45 +212,6 @@ export function MessagesPage() {
       }
     };
     reader.readAsDataURL(file);
-  }
-
-  async function handleAcceptInquiry() {
-    if (!detail || actionInFlightRef.current) return;
-    actionInFlightRef.current = true;
-    setActionBusy(true);
-    setError(null);
-    try {
-      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/accept`, {
-        method: 'POST',
-      });
-      notifyAdminNotificationCountsChanged();
-      await Promise.all([loadDetail(detail.inquiry.id), loadList()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to accept message.');
-    } finally {
-      actionInFlightRef.current = false;
-      setActionBusy(false);
-    }
-  }
-
-  async function handleDeclineInquiry() {
-    if (!detail || actionInFlightRef.current) return;
-    actionInFlightRef.current = true;
-    setActionBusy(true);
-    setError(null);
-    try {
-      await apiRequest(`/api/admin/inquiries/${encodeURIComponent(detail.inquiry.id)}/decline`, {
-        method: 'POST',
-      });
-      notifyAdminNotificationCountsChanged();
-      setSelectedId('');
-      await loadList();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to move message to history.');
-    } finally {
-      actionInFlightRef.current = false;
-      setActionBusy(false);
-    }
   }
 
   async function handleSendReply(e: FormEvent) {
@@ -567,71 +497,6 @@ export function MessagesPage() {
                   </div>
                 </div>
 
-                {/* Theme Picker + Check (Accept) / X (Decline to History) */}
-                <div className="relative flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setThemeMenuOpen((prev) => !prev)}
-                    aria-label="Customize message theme color"
-                    title="Customize theme color"
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf] cursor-pointer"
-                  >
-                    <Palette className="h-4 w-4" aria-hidden="true" />
-                  </button>
-
-                  {themeMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Message theme swatches"
-                      className="absolute right-0 top-11 z-20 flex items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white p-2.5 shadow-lg"
-                    >
-                      {BUBBLE_THEMES.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => selectTheme(t.id)}
-                          aria-label={`Select ${t.label} theme`}
-                          title={t.label}
-                          style={{ backgroundColor: t.btnBg }}
-                          className={`h-11 w-11 rounded-full cursor-pointer transition-transform hover:scale-105 ${
-                            themeId === t.id ? 'ring-2 ring-offset-2 ring-[#151515]' : ''
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  {!detail.inquiry.acceptedAt ? (
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void handleAcceptInquiry()}
-                      aria-label="Accept inquiry"
-                      title="Accept inquiry into Customer Records"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#15803D] hover:bg-[#F5FAFC] active:border-[#38BDF8] active:bg-[#E4F8FC] disabled:opacity-50 cursor-pointer"
-                    >
-                      <Check className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      Accepted
-                    </span>
-                  )}
-
-                  {!detail.inquiry.archivedToHistory && (
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void handleDeclineInquiry()}
-                      aria-label="Remove message to history"
-                      title="Move to Message History"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white text-[#DC2626] hover:bg-[#F5FAFC] active:border-[#38BDF8] active:bg-[#E4F8FC] disabled:opacity-50 cursor-pointer"
-                    >
-                      <X className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
               </div>
 
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#F5FAFC]/60 p-4 sm:p-6">
@@ -691,7 +556,7 @@ export function MessagesPage() {
                         <div
                           style={
                             isAdmin
-                              ? { backgroundColor: activeTheme.bubbleBg, color: activeTheme.bubbleText }
+                              ? { backgroundColor: CHAT_THEME.bubbleBg, color: CHAT_THEME.bubbleText }
                               : undefined
                           }
                           className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
@@ -788,7 +653,7 @@ export function MessagesPage() {
                   <button
                     type="submit"
                     disabled={sending || (!replyText.trim() && !replyImageDataUrl)}
-                    style={{ backgroundColor: activeTheme.btnBg, borderColor: activeTheme.btnBg }}
+                    style={{ backgroundColor: CHAT_THEME.btnBg, borderColor: CHAT_THEME.btnBg }}
                     className="btn-admin-submit"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />

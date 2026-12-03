@@ -47,7 +47,7 @@ const GUIDE_SECTIONS = [
   {
     id: 'messages',
     title: 'Message',
-    body: 'View unread customer inquiries highlighted in bold, accept threads into Customer Records with Check, archive finished threads with X to Message History, attach photos, insert emojis, and customize bubble colors.',
+    body: 'View customer conversations, reply with text or emojis, and attach photos. Order requests are handled separately in Order Request.',
   },
   {
     id: 'requests',
