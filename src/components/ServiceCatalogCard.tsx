@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Heart, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Heart } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -104,10 +104,6 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
             })}
           </span>
         </button>
-        <span className="service-catalog-card__quality">
-          <ShieldCheck size={14} aria-hidden="true" />
-          <span>{t('High Quality')}</span>
-        </span>
         <button
           type="button"
           className={`service-catalog-card__favorite${isFavorite ? ' is-favorite' : ''}`}
