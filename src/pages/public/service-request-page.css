@@ -1,8 +1,9 @@
 @media (min-width: 1024px) {
   .service-request-article {
+    height: calc(100dvh - 15rem);
     min-height: 0;
     grid-template-columns: minmax(18rem, min(30rem, 34vw)) minmax(0, 1fr);
-    grid-template-rows: auto;
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .service-request-preview-panel {
@@ -11,6 +12,14 @@
   }
 
   .service-request-preview-frame {
-    max-height: 38rem;
+    max-height: min(38rem, calc(100dvh - 22.5rem));
+  }
+
+  .service-request-details {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: #c4d0d5 transparent;
+    scrollbar-width: thin;
   }
 }
