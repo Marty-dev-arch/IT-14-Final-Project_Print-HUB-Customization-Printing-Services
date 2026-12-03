@@ -90,13 +90,15 @@
 .what-we-print-finder {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
   margin-bottom: 14px;
 }
 
 .what-we-print-search {
   display: flex;
-  width: min(100%, 680px);
+  width: min(100%, 500px);
+  flex: 0 1 500px;
   min-width: 0;
   min-height: 54px;
   align-items: center;
