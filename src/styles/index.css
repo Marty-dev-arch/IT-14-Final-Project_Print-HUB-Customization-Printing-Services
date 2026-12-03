@@ -178,6 +178,19 @@
   display: none;
 }
 
+@media (max-width: 640px) {
+  .notification-dropdown {
+    position: fixed;
+    top: 4rem;
+    right: max(0.75rem, env(safe-area-inset-right));
+    left: max(0.75rem, env(safe-area-inset-left));
+    width: auto;
+    max-height: calc(100dvh - 5rem);
+    margin-top: 0;
+    overflow-y: auto;
+  }
+}
+
 /* Printula /style-guide exact typography scale & responsive steps */
 .heading-style-h1,
 .heading-style-h2,

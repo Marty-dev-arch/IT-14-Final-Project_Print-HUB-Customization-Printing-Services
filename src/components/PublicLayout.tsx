@@ -261,7 +261,7 @@ export function PublicLayout() {
               </button>
 
               {notificationsOpen && customerSession && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_18px_48px_rgba(24,55,69,0.16)]">
+                <div className="notification-dropdown absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_18px_48px_rgba(24,55,69,0.16)]">
                   <div className="flex items-center justify-between border-b border-[#edf1f3] px-4 py-3.5">
                     <div>
                       <h2 className="text-sm font-bold text-[#17242b]">{t('Notifications')}</h2>
