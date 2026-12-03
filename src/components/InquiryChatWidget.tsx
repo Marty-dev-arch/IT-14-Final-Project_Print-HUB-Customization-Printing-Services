@@ -305,6 +305,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   });
 
   const [isEmojiOpen, setIsEmojiOpen] = useState(false);
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [messageText, setMessageText] = useState('');
   const [attachmentDataUrl, setAttachmentDataUrl] = useState<string | undefined>(undefined);
   const [composerError, setComposerError] = useState<string | undefined>(undefined);
@@ -568,6 +569,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   };
 
   const handleQuickSupportChoice = (prompt: string) => {
+    setIsComposerFocused(false);
     const customerBubble: IntakeMessage = {
       id: nextId('cust-help'),
       sender: 'customer',
@@ -1167,11 +1169,20 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
               </div>
             )}
 
-            {!isBlocked && (
+            {!isBlocked && isComposerFocused && (
               <div
                 className="flex flex-col items-end gap-1.5 pt-1"
                 role="group"
                 aria-label={t('Questions about the shop')}
+                data-chat-quick-replies
+                onBlur={(event) => {
+                  const nextTarget = event.relatedTarget;
+                  if (nextTarget instanceof HTMLElement && (
+                    nextTarget.closest('[data-chat-quick-replies]')
+                    || nextTarget.closest('[data-chat-composer]')
+                  )) return;
+                  setIsComposerFocused(false);
+                }}
               >
                 {SUPPORT_QUICK_REPLIES.map((prompt) => (
                   <button
@@ -1298,11 +1309,20 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
               </div>
             )}
 
-            {!isBlocked && activeInquiry && (
+            {!isBlocked && isComposerFocused && activeInquiry && (
               <div
                 className="flex flex-col items-end gap-1.5 pt-1"
                 role="group"
                 aria-label={t('Questions about the shop')}
+                data-chat-quick-replies
+                onBlur={(event) => {
+                  const nextTarget = event.relatedTarget;
+                  if (nextTarget instanceof HTMLElement && (
+                    nextTarget.closest('[data-chat-quick-replies]')
+                    || nextTarget.closest('[data-chat-composer]')
+                  )) return;
+                  setIsComposerFocused(false);
+                }}
               >
                 {availableFollowUps.map((prompt) => (
                   <button
@@ -1378,6 +1398,13 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
           rows={2}
           disabled={isBlocked}
           value={messageText}
+          data-chat-composer
+          onFocus={() => setIsComposerFocused(true)}
+          onBlur={(event) => {
+            const nextTarget = event.relatedTarget;
+            if (nextTarget instanceof HTMLElement && nextTarget.closest('[data-chat-quick-replies]')) return;
+            setIsComposerFocused(false);
+          }}
           onChange={(event) => {
             setMessageText(event.target.value);
             if (composerError) setComposerError(undefined);
