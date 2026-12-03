@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Search, Settings, Trash2, User, X } from 'lucide-react';
+import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Menu, Minus, Phone, Plus, Printer, Settings, Trash2, User, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../data/services';
@@ -12,7 +12,7 @@ import { StudioModal } from './StudioModal';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home', Icon: Home },
-  { to: '/services', label: 'Services', Icon: Search },
+  { to: '/services', label: 'Services', Icon: Printer },
   { to: '/blog', label: 'Blog', Icon: BookOpen },
   { to: '/about', label: 'About', Icon: Info },
   { to: '/contact', label: 'Contact', Icon: Phone },
