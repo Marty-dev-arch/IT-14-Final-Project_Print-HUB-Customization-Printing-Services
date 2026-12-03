@@ -379,7 +379,6 @@ export function OrderRequestPage() {
                   <th className="px-4 py-3.5">Customer</th>
                   <th className="px-4 py-3.5">Qty</th>
                   <th className="px-4 py-3.5">Total</th>
-                  <th className="px-4 py-3.5">Reservation</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-4 py-3.5">Submitted</th>
                   <th className="px-5 py-3.5 text-right">Request details</th>
@@ -399,7 +398,6 @@ export function OrderRequestPage() {
                     </td>
                     <td className="px-4 py-4 text-[#536F79] tabular-nums">{request.quantity ?? 1}</td>
                     <td className="px-4 py-4 font-medium text-[#152127] tabular-nums">{typeof request.totalPrice === 'number' ? `₱${request.totalPrice.toLocaleString()}` : '—'}</td>
-                    <td className="px-4 py-4 text-[#536F79] tabular-nums">{typeof request.reservationFee === 'number' ? `₱${request.reservationFee.toLocaleString()}` : '—'}</td>
                     <td className="px-4 py-4">
                       <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[request.status]}`}>{request.status}</span>
                     </td>
