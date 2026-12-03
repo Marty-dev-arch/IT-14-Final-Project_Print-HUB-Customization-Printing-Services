@@ -2570,6 +2570,22 @@ export class SupabaseStore implements BackendStore {
     const pricing = computeInquiryPricing(input, serviceOverrides);
     const now = new Date().toISOString();
 
+    // General Inquiry is the internal chat category, not a customer-facing
+    // print service. Ensure its FK target exists in older Supabase projects so
+    // the first customer chat message can be saved without a manual DB repair.
+    if (isGeneralInquiry) {
+      const { error: chatCategoryError } = await this.db.from('services').upsert(
+        {
+          id: 'General Inquiry',
+          service_name: 'Customer chat',
+          description: 'Internal category for customer-to-admin chat threads.',
+          is_active: false,
+        },
+        { onConflict: 'id' },
+      );
+      if (chatCategoryError) throw new Error(chatCategoryError.message || 'Unable to prepare customer chat.');
+    }
+
     const { data: allClients, error: clientsReadError } = await this.db
       .from('customers')
       .select('id, full_name, contact_info, order_item, quantity, total_price, order_status');
