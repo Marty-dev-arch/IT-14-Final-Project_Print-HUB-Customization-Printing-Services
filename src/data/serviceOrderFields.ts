@@ -7,7 +7,7 @@ const select = (key: string, label: string, options: string[], defaultValue?: st
   kind: 'select',
   options,
   required: true,
-  defaultValue: defaultValue ?? options[0],
+  ...(defaultValue ? { defaultValue } : {}),
 });
 
 const text = (key: string, label: string, placeholder: string, required = false): ServiceOrderField => ({
@@ -43,13 +43,15 @@ const preferredDateField: ServiceOrderField = {
   key: 'preferredDate',
   label: 'Preferred Date',
   kind: 'date',
-  required: false,
+  required: true,
 };
 
 function withPreferredDate(fields: ServiceOrderField[]): ServiceOrderField[] {
-  return fields.some((field) => field.key === preferredDateField.key)
-    ? fields
-    : [...fields, preferredDateField];
+  const existingDateIndex = fields.findIndex((field) => field.key === preferredDateField.key);
+  if (existingDateIndex < 0) return [...fields, preferredDateField];
+  return fields.map((field, index) => index === existingDateIndex
+    ? { ...field, kind: 'date', required: true }
+    : field);
 }
 
 function withDocumentPrintColorOptions(fields: ServiceOrderField[]): ServiceOrderField[] {
@@ -144,7 +146,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
     case 'a4-calendar':
       return [
         select('calendarSize', 'Calendar size', catalogSizes(service, ['A4', 'A3 Wall'])),
-        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true, defaultValue: String(new Date().getFullYear() + 1) },
+        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true },
         text('calendarHeader', 'Header title or name', 'Name, family title, business name, or event.'),
         artworkNotes('Photo or calendar design details', 'Describe the photo, header, or theme, or attach a file.'),
       ];
@@ -227,54 +229,6 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
   return withPreferredDate(fields);
 }
 
-export function getInitialServiceOrderValues(service: ServiceItem | undefined, initialMessage = ''): Record<string, string> {
-  const fields = getServiceOrderFields(service);
-  const values: Record<string, string> = {};
-  fields.forEach((field) => {
-    const value = field.defaultValue ?? (field.kind === 'select' ? field.options?.[0] : field.kind === 'checkbox' ? 'false' : undefined);
-    if (value !== undefined) values[field.key] = value;
-  });
-
-  const source = initialMessage.toLowerCase();
-  const findOption = (options: string[] | undefined, matches: string[]) =>
-    options?.find((option) => matches.some((match) =>
-      option.toLowerCase().includes(match.toLowerCase()) && source.includes(match.toLowerCase()),
-    ));
-
-  if (service?.id === 'sintra-board') {
-    const boardSize = findOption(fields.find((field) => field.key === 'boardSize')?.options, ['a4', 'a3', '8×10', '8x10']);
-    const orientation = findOption(fields.find((field) => field.key === 'orientation')?.options, ['landscape', 'portrait']);
-    if (boardSize) values.boardSize = boardSize;
-    if (orientation) values.orientation = orientation;
-    const thickness = initialMessage.match(/\b(3|5)\s*mm\b/i)?.[0];
-    if (thickness) values.boardThickness = thickness;
-    if (/holographic rainbow finish:\s*on/i.test(initialMessage)) values.holographicFinish = 'Yes';
-    if (/holographic rainbow finish:\s*off/i.test(initialMessage)) values.holographicFinish = 'No';
-  }
-
-  if (service?.id === 'laser-engraving') {
-    if (/bamboo hairbrush/i.test(source)) values.engravingItem = 'Bamboo hairbrush';
-    else if (/bamboo pen/i.test(source)) values.engravingItem = 'Bamboo pen';
-    else if (/plaque/i.test(source)) values.engravingItem = 'Plaque';
-    const engravingText = initialMessage.match(/^Engraving text:\s*(.*)$/im)?.[1]?.trim();
-    if (engravingText && engravingText !== '(none)') values.engravingText = engravingText;
-    const placement = initialMessage.match(/^Placement:\s*(.*)$/im)?.[1]?.trim();
-    if (placement) values.engravingPlacement = placement;
-  }
-
-  if (service?.id === 'custom-keychains') {
-    if (/clear acrylic photo keychain/i.test(source)) values.keychainStyle = 'Clear acrylic keychain';
-    else if (/custom photo keychain/i.test(source)) values.keychainStyle = 'Photo keychain';
-    const dimensions = initialMessage.match(/([\d.]+\s*[×x]\s*[\d.]+\s*cm)\s+body/i)?.[1];
-    if (dimensions) values.keychainDimensions = dimensions;
-  }
-
-  if (service?.id === 'refrigerator-magnets') {
-    if (/flexible magnetic sheet/i.test(source)) values.magnetStyle = 'Flexible magnetic sheet';
-    else if (/acrylic magnet/i.test(source)) values.magnetStyle = 'Acrylic magnet';
-    const dimensions = initialMessage.match(/([\d.]+\s*[×x]\s*[\d.]+\s*in)/i)?.[1];
-    if (dimensions) values.magnetDimensions = dimensions;
-  }
-
-  return values;
+export function getInitialServiceOrderValues(): Record<string, string> {
+  return {};
 }

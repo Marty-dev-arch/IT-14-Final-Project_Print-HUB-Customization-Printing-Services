@@ -158,12 +158,11 @@ export function InquiryForm({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewPayload, setReviewPayload] = useState<InquiryDraft | null>(null);
   const [serviceFieldValues, setServiceFieldValues] = useState<Record<string, Record<string, string>>>(() => {
-    const initialService = services.find((service) => service.id === resolvedInitialService);
     const existingAnswers = existingInquiry?.orderFieldAnswers?.[resolvedInitialService ?? ''];
     return resolvedInitialService
       ? { [resolvedInitialService]: existingAnswers
           ? Object.fromEntries(existingAnswers.map((answer) => [answer.key, answer.value]))
-          : getInitialServiceOrderValues(initialService, initialMessage) }
+          : getInitialServiceOrderValues() }
       : {};
   });
   const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
@@ -267,7 +266,7 @@ export function InquiryForm({
     ? serviceOrderFields.find((field) => field.key === 'artworkDetails')
     : undefined;
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
-    ?? getInitialServiceOrderValues(selectedService, draft.serviceId === resolvedInitialService ? initialMessage : '');
+    ?? getInitialServiceOrderValues();
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
@@ -315,10 +314,7 @@ export function InquiryForm({
       ? current
       : {
           ...current,
-          [serviceId]: getInitialServiceOrderValues(
-            nextService,
-            serviceId === resolvedInitialService ? initialMessage : '',
-          ),
+          [serviceId]: getInitialServiceOrderValues(),
         });
     setServiceFieldErrors({});
     setErrors({});
@@ -709,10 +705,7 @@ export function InquiryForm({
     setActiveInitialImageDataUrl(resetToInitialService ? initialImageDataUrl : undefined);
     setServiceFieldValues((current) => ({
       ...current,
-      [resetServiceId]: getInitialServiceOrderValues(
-        selectedService,
-        resetToInitialService ? initialMessage : '',
-      ),
+      [resetServiceId]: getInitialServiceOrderValues(),
     }));
     setServiceFieldErrors({});
     setLocalMugPackaging('no-box');
@@ -1111,7 +1104,7 @@ export function InquiryForm({
                       </div>
                     ) : field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
-                        <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} className="h-4 w-4 accent-[#0799bf]" />
+                        <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
                         <span>{t(field.placeholder || 'Yes')}</span>
                       </label>
                     ) : field.kind === 'select' ? (
@@ -1122,6 +1115,7 @@ export function InquiryForm({
                           value={fieldValue}
                           onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
                           aria-invalid={Boolean(fieldError)}
+                          aria-required={fieldRequired}
                           className={inputClass(Boolean(fieldError))}
                         >
                           <option value="">{t('Select an option')}</option>
@@ -1153,6 +1147,7 @@ export function InquiryForm({
                         value={fieldValue}
                         onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
                         aria-invalid={Boolean(fieldError)}
+                        aria-required={fieldRequired}
                         placeholder={field.placeholder ? t(field.placeholder) : undefined}
                         className={`min-h-24 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}
                       />
@@ -1169,6 +1164,7 @@ export function InquiryForm({
                         value={fieldValue}
                           onChange={(event) => handleServiceFieldChange(field.key, field.key === 'customColorDetails' ? event.target.value.replace(/\D/g, '').slice(0, 5) : event.target.value)}
                         aria-invalid={Boolean(fieldError)}
+                        aria-required={fieldRequired}
                         placeholder={field.placeholder ? t(field.placeholder) : undefined}
                         className={inputClass(Boolean(fieldError))}
                       />
