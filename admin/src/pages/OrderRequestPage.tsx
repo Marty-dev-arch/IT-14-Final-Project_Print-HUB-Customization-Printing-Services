@@ -19,6 +19,12 @@ function serviceLabel(request: InquiryItem): string {
   return request.orderItem || SERVICE_NAMES[request.serviceId] || request.serviceId;
 }
 
+function statusLabel(status: RequestFilter): string {
+  if (status === 'Answered') return 'To Create';
+  if (status === 'Cancelled') return 'Canceled';
+  return status;
+}
+
 function getAttachmentName(dataUrl: string): string {
   const mimeType = dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
   if (mimeType === 'application/pdf') return 'order-attachment.pdf';
@@ -300,6 +306,12 @@ export function OrderRequestPage() {
     : [];
 
   const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
+  const statusCards = [
+    { status: 'Pending' as const, value: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
+    { status: 'Answered' as const, label: 'To Create', value: counts.Answered, icon: MessageSquare, color: 'text-[#477497]' },
+    { status: 'Completed' as const, value: counts.Completed, icon: ClipboardCheck, color: 'text-[#467052]' },
+    { status: 'Cancelled' as const, label: 'Canceled', value: counts.Cancelled, icon: Archive, color: 'text-[#A63A27]' },
+  ];
 
   return (
     <div className="w-full space-y-6 pb-4">
@@ -314,23 +326,24 @@ export function OrderRequestPage() {
         </div>
       </section>
 
-      <section aria-label="Request status totals" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        {([
-          { label: 'All Requests', value: counts.All, icon: ShoppingBag, color: 'text-[#6B5A48]' },
-          { label: 'Pending', value: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
-          { label: 'Answered', value: counts.Answered, icon: MessageSquare, color: 'text-[#477497]' },
-          { label: 'Completed', value: counts.Completed, icon: ClipboardCheck, color: 'text-[#467052]' },
-          { label: 'Cancelled', value: counts.Cancelled, icon: Archive, color: 'text-[#A63A27]' },
-        ]).map((card) => {
+      <section aria-label="Filter by order status" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {statusCards.map((card) => {
           const Icon = card.icon;
+          const active = filter === card.status;
           return (
-            <div key={card.label} className="rounded-[20px] border border-[#DCE8ED] bg-[#FFFFFF]/85 p-4 shadow-[0_4px_14px_rgba(75,56,35,0.035)]">
+            <button
+              key={card.status}
+              type="button"
+              onClick={() => setFilter(card.status)}
+              aria-pressed={active}
+              className={`group rounded-[20px] border p-4 text-left shadow-[0_4px_14px_rgba(75,56,35,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9BDCE9] hover:bg-[#F8FDFF] hover:shadow-[0_10px_24px_rgba(7,153,191,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] active:translate-y-0 ${active ? 'border-[#0799bf] bg-[#E4F8FC]/70 ring-1 ring-[#0799bf]/20' : 'border-[#DCE8ED] bg-[#FFFFFF]/85'}`}
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#667982]">{card.label}</span>
+                <span className="text-xs font-medium text-[#667982]">{'label' in card ? card.label : statusLabel(card.status)}</span>
                 <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
               </div>
               <p className="mt-2 text-2xl font-bold tracking-tight text-[#151515] tabular-nums">{card.value}</p>
-            </div>
+            </button>
           );
         })}
       </section>
@@ -363,7 +376,7 @@ export function OrderRequestPage() {
               aria-pressed={filter === status}
               className={`rounded-full border px-3.5 py-1.5 text-xs transition-colors ${filter === status ? 'border-[#292929] bg-[#292929] font-semibold text-white' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC]'}`}
             >
-              {status === 'All' ? 'All' : status}
+              {statusLabel(status)}
               <span className="ml-1.5 opacity-75">{counts[status]}</span>
             </button>
           ))}
@@ -411,7 +424,7 @@ export function OrderRequestPage() {
                     <td className="px-4 py-4 text-[#536F79] tabular-nums">{request.quantity ?? 1}</td>
                     <td className="px-4 py-4 font-medium text-[#152127] tabular-nums">{typeof request.totalPrice === 'number' ? `₱${request.totalPrice.toLocaleString()}` : '—'}</td>
                     <td className="px-4 py-4">
-                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[request.status]}`}>{request.status}</span>
+                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[request.status]}`}>{statusLabel(request.status)}</span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-xs text-[#667982]">{formatDateTime(request.submittedAt)}</td>
                     <td className="px-5 py-4 text-right">
@@ -436,7 +449,7 @@ export function OrderRequestPage() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#667982]">Order request</p>
-                  {selectedRequest && <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{selectedRequest.status}</span>}
+                  {selectedRequest && <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span>}
                 </div>
                 <h2 id="order-request-detail-title" className="mt-1 truncate text-xl font-bold text-[#151515] sm:text-2xl">{selectedRequest ? serviceLabel(selectedRequest) : detailLoading ? 'Loading request…' : 'Request details'}</h2>
                 {selectedRequest && <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#667982]"><span className="font-semibold text-[#087fa1]">{selectedRequest.referenceCode}</span><span className="inline-flex items-center gap-1"><UserRound className="h-3.5 w-3.5" aria-hidden="true" />{selectedRequest.customerNameSnapshot}</span></div>}
@@ -489,9 +502,9 @@ export function OrderRequestPage() {
 
                 <aside className="space-y-4 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:overflow-y-auto lg:border-l lg:border-t-0">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Order status</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Choose the current stage of this request.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{selectedRequest.status}</span></div>
+                    <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Order status</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Choose the current stage of this request.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
                     <label className="mt-4 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Change status</label>
-                    <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{status}</option>)}</select>
+                    <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
                     <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
                   </section>
 
