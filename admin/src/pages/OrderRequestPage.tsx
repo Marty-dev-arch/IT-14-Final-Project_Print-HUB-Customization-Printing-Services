@@ -70,6 +70,10 @@ export function OrderRequestPage() {
   const [statusSaving, setStatusSaving] = useState(false);
   const [requestActionBusy, setRequestActionBusy] = useState(false);
   const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
+  const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' } | null>(null);
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const replyInFlight = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -225,6 +229,34 @@ export function OrderRequestPage() {
     }
   }
 
+  async function confirmListDecision() {
+    if (!pendingDecision || decisionBusy) return;
+    const { request, action } = pendingDecision;
+    setDecisionBusy(true);
+    setDecisionError(null);
+    setActionNotice(null);
+    try {
+      if (action === 'approve') {
+        await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/accept`, { method: 'POST' });
+        setActionNotice(`${request.referenceCode} approved and moved to To Create.`);
+      } else {
+        await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/status`, {
+          method: 'PATCH',
+          body: { status: 'Cancelled' },
+        });
+        setActionNotice(`${request.referenceCode} declined and marked Canceled.`);
+      }
+      setPendingDecision(null);
+      await loadRequests(true);
+      notifyAdminNotificationCountsChanged();
+      if (selectedRequest?.id === request.id) await loadRequestDetail(request.id, true);
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : `Unable to ${action} this request.`);
+    } finally {
+      setDecisionBusy(false);
+    }
+  }
+
   async function handleArchiveRequest() {
     if (!selectedRequest || requestActionBusy) return;
     setRequestActionBusy(true);
@@ -326,6 +358,8 @@ export function OrderRequestPage() {
         </div>
       </section>
 
+      {actionNotice && <div role="status" className="rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348]">{actionNotice}</div>}
+
       <section aria-label="Filter by order status" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {statusCards.map((card) => {
           const Icon = card.icon;
@@ -397,7 +431,7 @@ export function OrderRequestPage() {
           </div>
           ) : (
           <div className="overflow-x-auto overscroll-x-contain" role="region" aria-label="Customer requests table; scroll horizontally on small screens" tabIndex={0}>
-            <table className="w-full min-w-[930px] text-left text-sm">
+            <table className="w-full min-w-[1080px] text-left text-sm">
               <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
                 <tr>
                   <th className="px-5 py-3.5">Request</th>
@@ -428,9 +462,19 @@ export function OrderRequestPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-xs text-[#667982]">{formatDateTime(request.submittedAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {request.status === 'Pending' && <>
+                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]">
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approve
+                          </button>
+                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]">
+                            <X className="h-3.5 w-3.5" aria-hidden="true" /> Decline
+                          </button>
+                        </>}
+                        <button type="button" onClick={() => setSearchParams({ id: request.id })} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> View request
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -529,6 +573,26 @@ export function OrderRequestPage() {
                 </aside>
               </div>
             ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
+          </section>
+        </div>
+      )}
+
+      {pendingDecision && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#152127]/45 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !decisionBusy) setPendingDecision(null); }}>
+          <section role="alertdialog" aria-modal="true" aria-labelledby="request-decision-title" aria-describedby="request-decision-description" className="w-full max-w-md rounded-2xl border border-[#DCE8ED] bg-white p-5 shadow-[0_24px_80px_rgba(21,33,39,0.22)] sm:p-6">
+            <h2 id="request-decision-title" className="text-lg font-bold text-[#151515]">{pendingDecision.action === 'approve' ? 'Approve this request?' : 'Decline this request?'}</h2>
+            <p id="request-decision-description" className="mt-2 text-sm leading-6 text-[#536F79]">
+              {pendingDecision.action === 'approve'
+                ? <>Approve <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will move to <strong>To Create</strong>.</>
+                : <>Decline <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will remain in Order Requests with a <strong>Canceled</strong> status.</>}
+            </p>
+            {decisionError && <p role="alert" className="mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2.5 text-sm text-[#A63A27]">{decisionError}</p>}
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" disabled={decisionBusy} onClick={() => setPendingDecision(null)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] transition-colors hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-60">Cancel</button>
+              <button type="button" disabled={decisionBusy} onClick={() => void confirmListDecision()} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-colors disabled:cursor-wait disabled:opacity-60 ${pendingDecision.action === 'approve' ? 'bg-[#356348] hover:bg-[#294f39]' : 'bg-[#A63A27] hover:bg-[#8f3020]'}`}>
+                {decisionBusy ? 'Saving…' : pendingDecision.action === 'approve' ? <><Check className="h-4 w-4" aria-hidden="true" />Approve request</> : <><X className="h-4 w-4" aria-hidden="true" />Decline request</>}
+              </button>
+            </div>
           </section>
         </div>
       )}
