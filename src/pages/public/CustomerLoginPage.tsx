@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { ProfileAvatar } from '../../components/ProfileAvatar';
-import { ServiceArtwork } from '../../components/ServiceArtwork';
 import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -14,6 +13,19 @@ import './customer-login.css';
 
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
+
+const AUTH_SHOWCASE_SERVICE_IDS = [
+  'document-printing',
+  'photo-copy',
+  't-shirt-logo-printing',
+  'souvenir-making',
+  'lamination',
+  'custom-keychains',
+] as const;
+
+const AUTH_SHOWCASE_IMAGE_OVERRIDES: Readonly<Record<string, string>> = {
+  't-shirt-logo-printing': '/blog/school-prints.jpg',
+};
 
 function PasswordVisibilityToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
   const { t } = useLanguage();
@@ -75,6 +87,11 @@ export function CustomerLoginPage() {
     ? requestedReturnTo
     : '/';
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
+  const authShowcaseServices = AUTH_SHOWCASE_SERVICE_IDS.flatMap((serviceId) => {
+    const service = SERVICES.find((candidate) => candidate.id === serviceId);
+    const imageSrc = service && (AUTH_SHOWCASE_IMAGE_OVERRIDES[serviceId] ?? service.imageSrc);
+    return service && imageSrc ? [{ ...service, imageSrc }] : [];
+  });
 
   const [legalModal, setLegalModal] = useState<LegalModalKind>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
@@ -837,16 +854,34 @@ export function CustomerLoginPage() {
           )}
         </div>
 
+        <section className="mx-auto mt-8 grid w-full max-w-[24rem] grid-cols-2 gap-3 lg:hidden" aria-label="Printing services">
+          {authShowcaseServices.slice(0, 4).map((service) => (
+            <article key={service.id} className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
+              <img
+                src={service.imageSrc}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="aspect-[4/3] w-full object-cover"
+              />
+              <div className="px-3 py-2.5">
+                <h2 className="line-clamp-2 min-h-8 text-xs font-semibold leading-4 text-black">{service.serviceName}</h2>
+                <p className="mt-1 truncate text-[11px] leading-4 text-[var(--ink-muted)]">{service.pricePhp}</p>
+              </div>
+            </article>
+          ))}
+        </section>
+
         <div />
       </div>
 
-      {/* Right Column: Tilted 6-Card Animated Studio Showcase */}
+      {/* Right Column: Tilted showcase of real service photos */}
       <div className="hidden lg:flex lg:col-span-6 relative items-center justify-center overflow-hidden bg-[#FAFAFA] border-l border-[#EAEAEA]">
         <div
           aria-hidden="true"
           className="grid grid-cols-3 gap-4 -rotate-12 scale-105 printula-spotlight-float w-[120%] max-w-none px-4"
         >
-          {SERVICES.slice(0, 6).map((service, idx) => (
+          {authShowcaseServices.map((service, idx) => (
             <div
               key={service.id}
               style={{ animationDelay: `${idx * 100}ms` }}
@@ -858,10 +893,12 @@ export function CustomerLoginPage() {
                   {service.pricePhp}
                 </p>
               </div>
-              <ServiceArtwork
-                serviceId={service.id}
-                pastelHex={service.pastelHex}
-                className="my-2 h-24 w-full"
+              <img
+                src={service.imageSrc}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="my-2 h-24 w-full rounded-xl object-cover"
               />
               <div>
                 <span className="inline-block rounded-full bg-[#38BDF8] px-2.5 py-0.5 text-[11px] font-semibold text-black tabular-nums">
