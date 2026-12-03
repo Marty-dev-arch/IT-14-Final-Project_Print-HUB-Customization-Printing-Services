@@ -693,6 +693,14 @@ export function createPublicRouter(store: BackendStore): Router {
           }),
         });
         if (!tokenResp.ok) {
+          const googleError = (await tokenResp.json().catch(() => null)) as
+            | { error?: string; error_description?: string }
+            | null;
+          console.error('[Google OAuth] authorization-code exchange rejected', {
+            status: tokenResp.status,
+            error: googleError?.error,
+            description: googleError?.error_description,
+          });
           res.status(401).json({ error: 'Invalid Google authorization code.' });
           return;
         }
