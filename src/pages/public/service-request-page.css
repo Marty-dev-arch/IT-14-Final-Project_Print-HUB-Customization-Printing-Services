@@ -5,6 +5,8 @@
   }
 
   .service-request-preview-panel {
+    position: sticky;
+    top: 6rem;
     min-width: 0;
     align-self: start;
   }
