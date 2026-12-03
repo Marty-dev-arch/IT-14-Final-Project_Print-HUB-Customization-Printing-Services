@@ -247,7 +247,7 @@ function AttachmentImageFrame({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-export function InquiryChatWidget() {
+export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden?: boolean }) {
   const { t } = useLanguage();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -686,7 +686,8 @@ export function InquiryChatWidget() {
     const safeAreaBottom = Number.parseFloat(
       window.getComputedStyle(document.documentElement).getPropertyValue('--safe-area-bottom'),
     ) || 0;
-    const bottomClearance = window.innerWidth < 1024 ? 88 + safeAreaBottom : 24;
+    const mobileNavClearance = mobileNavHidden ? 24 : 88;
+    const bottomClearance = window.innerWidth < 1024 ? mobileNavClearance + safeAreaBottom : 24;
     return Math.max(0, viewportHeight - 56 - bottomClearance);
   }
 
@@ -760,7 +761,14 @@ export function InquiryChatWidget() {
 
   const maxLauncherTop = getMaxLauncherTop();
   const launcherStyle = chatLauncherTopRatio >= 1
-    ? { top: 'auto' as const, bottom: window.innerWidth < 1024 ? 'calc(5.5rem + env(safe-area-inset-bottom))' : 24 }
+    ? {
+        top: 'auto' as const,
+        bottom: window.innerWidth < 1024
+          ? mobileNavHidden
+            ? 'calc(1rem + env(safe-area-inset-bottom))'
+            : 'calc(5.5rem + env(safe-area-inset-bottom))'
+          : 24,
+      }
     : { top: chatLauncherTopRatio * maxLauncherTop, bottom: 'auto' as const };
 
   if (hideCollapsedButton) {
@@ -773,7 +781,7 @@ export function InquiryChatWidget() {
         role="group"
         aria-label={t('Chat launcher. Drag up or down to move.')}
         style={launcherStyle}
-        className={`fixed right-6 z-50 flex touch-none select-none items-center ${isChatLauncherDragging ? 'cursor-grabbing' : 'cursor-grab chat-launcher-bounce'}`}
+        className={`fixed right-6 z-50 flex touch-none select-none items-center ${isChatLauncherDragging ? 'cursor-grabbing' : 'cursor-grab chat-launcher-bounce chat-launcher-position-transition'}`}
         onPointerDown={handleLauncherPointerDown}
         onPointerMove={handleLauncherPointerMove}
         onPointerUp={finishLauncherDrag}

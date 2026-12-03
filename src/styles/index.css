@@ -660,8 +660,18 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 1023px) {
+  .chat-launcher-position-transition {
+    transition: top 280ms ease, bottom 280ms ease;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mobile-bottom-nav {
+    transition: none;
+  }
+
+  .chat-launcher-position-transition {
     transition: none;
   }
 

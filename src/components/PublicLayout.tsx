@@ -663,7 +663,7 @@ export function PublicLayout() {
         </div>
       </main>
 
-      <InquiryChatWidget />
+      <InquiryChatWidget mobileNavHidden={headerHidden} />
       <SignInPromptCard />
 
       {location.pathname !== '/requests' && !isProductRequestPage && !isProfileUtilityTab && (
