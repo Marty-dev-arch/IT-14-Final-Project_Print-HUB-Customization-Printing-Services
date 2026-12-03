@@ -676,7 +676,7 @@ export function MessagesPage() {
                       </div>
                     )}
                     <textarea
-                      rows={2}
+                      rows={1}
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="Write an administrator response..."
