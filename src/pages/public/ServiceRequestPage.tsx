@@ -93,7 +93,7 @@ export function ServiceRequestPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-[100rem] flex-1 bg-[#f5f5f5] px-3 py-5 sm:px-6 sm:py-8">
+    <main className="mx-auto w-full max-w-[100rem] flex-1 bg-[#f5f5f5] px-3 py-5 sm:px-6 sm:py-8 lg:py-4">
       <Link
         to="/services"
         className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#52707b] transition-colors hover:text-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0799bf]"

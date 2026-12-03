@@ -1,8 +1,8 @@
 @media (min-width: 1024px) {
   .service-request-article {
-    height: calc(100dvh - 15rem);
+    height: calc(100dvh - 13rem);
     min-height: 0;
-    grid-template-columns: minmax(18rem, min(30rem, 34vw)) minmax(0, 1fr);
+    grid-template-columns: minmax(16rem, min(26rem, 29vw)) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
 
