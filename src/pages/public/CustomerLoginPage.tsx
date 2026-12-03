@@ -900,11 +900,6 @@ export function CustomerLoginPage() {
                 decoding="async"
                 className="my-2 h-24 w-full rounded-xl object-cover"
               />
-              <div>
-                <span className="inline-block rounded-full bg-[#38BDF8] px-2.5 py-0.5 text-[11px] font-semibold text-black tabular-nums">
-                  {service.reservationFeePhp}
-                </span>
-              </div>
             </div>
           ))}
         </div>
