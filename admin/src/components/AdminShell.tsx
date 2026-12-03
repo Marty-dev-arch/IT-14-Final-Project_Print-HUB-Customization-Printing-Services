@@ -182,7 +182,7 @@ export function AdminShell() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] text-sm font-medium text-[#64748B]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F5FAFC] text-sm font-medium text-[#667982]">
         Verifying administrator session...
       </div>
     );
@@ -199,8 +199,8 @@ export function AdminShell() {
   const navLinkClass = (isActive: boolean) =>
     `sidebar-nav-link group flex items-center gap-3 rounded-2xl px-3.5 py-3 text-[14px] tracking-tight whitespace-nowrap transition-colors ${
       isActive
-        ? 'bg-white/95 text-[#171717] font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.12)]'
-        : 'bg-transparent text-white/75 font-normal hover:bg-white/10 hover:text-white active:bg-white/15'
+        ? 'bg-[#E4F8FC] text-[#151515] font-semibold shadow-[0_4px_14px_rgba(7,153,191,0.12)]'
+        : 'bg-transparent text-[#667982] font-normal hover:bg-[#F5FAFC] hover:text-[#151515] active:bg-[#E4F8FC]'
     }`;
 
   const visibleNavItems = NAV_ITEMS.filter((item) => !('ownerOnly' in item) || admin.role === 'owner');
@@ -251,7 +251,7 @@ export function AdminShell() {
             alt="Print HUB"
             className={`shrink-0 object-contain ${iconOnly ? 'h-10 w-[54px]' : 'h-10 w-[68px]'}`}
           />
-          {!iconOnly && <span className="whitespace-nowrap text-[18px] font-bold tracking-tight text-white">
+          {!iconOnly && <span className="whitespace-nowrap text-[18px] font-bold tracking-tight text-[#151515]">
             Print HUB
           </span>}
         </Link>
@@ -276,7 +276,7 @@ export function AdminShell() {
                 <>
                   {item.to === '/services-setup' ? (
                     <span
-                      className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center ${isActive ? 'text-[#171717]' : 'text-white/65 group-hover:text-white'}`}
+                      className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center ${isActive ? 'text-[#0799bf]' : 'text-[#858585] group-hover:text-[#0799bf]'}`}
                       aria-hidden="true"
                     >
                       <Printer className="relative z-0 h-5 w-5 stroke-[1.8]" />
@@ -287,7 +287,7 @@ export function AdminShell() {
                   ) : (
                     <Icon
                       className={`h-5 w-5 shrink-0 stroke-[1.8] ${
-                        isActive ? 'text-[#171717]' : 'text-white/65 group-hover:text-white'
+                        isActive ? 'text-[#0799bf]' : 'text-[#858585] group-hover:text-[#0799bf]'
                       }`}
                       aria-hidden="true"
                     />
@@ -300,7 +300,7 @@ export function AdminShell() {
         })}
       </nav>
 
-      <div className="mx-1 mb-2 overflow-hidden rounded-[18px] border border-white/20 bg-white/[0.09] backdrop-blur-xl">
+      <div className="mx-1 mb-2 overflow-hidden rounded-[18px] border border-[#DCE8ED] bg-white shadow-[0_4px_14px_rgba(21,33,39,0.04)]">
         <button
           type="button"
           ref={profileButtonRef}
@@ -308,16 +308,16 @@ export function AdminShell() {
           title={iconOnly ? `${admin.displayName || 'Administrator'} profile` : undefined}
           aria-expanded={profileMenuOpen}
           aria-controls="admin-profile-actions"
-          className={`flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-white/10 ${iconOnly ? 'justify-center px-1' : 'px-3'}`}
+          className={`flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-[#F5FAFC] ${iconOnly ? 'justify-center px-1' : 'px-3'}`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-[#171717]">
             {(admin.displayName || admin.email).charAt(0).toUpperCase()}
           </span>
           {!iconOnly && <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-white">{admin.displayName || 'Administrator'}</span>
-            <span className="block truncate text-xs capitalize text-white/60">{admin.role}</span>
+            <span className="block truncate text-sm font-semibold text-[#151515]">{admin.displayName || 'Administrator'}</span>
+            <span className="block truncate text-xs capitalize text-[#667982]">{admin.role}</span>
           </span>}
-          {!iconOnly && <ChevronRight className={`h-4 w-4 shrink-0 text-white/65 transition-transform ${profileMenuOpen ? 'rotate-90' : ''}`} aria-hidden="true" />}
+          {!iconOnly && <ChevronRight className={`h-4 w-4 shrink-0 text-[#858585] transition-transform ${profileMenuOpen ? 'rotate-90' : ''}`} aria-hidden="true" />}
         </button>
       </div>
 
@@ -331,7 +331,7 @@ export function AdminShell() {
             setMobileOpen(false);
             setGuideOpen(true);
           }}
-          className={`flex w-full items-center gap-3 rounded-2xl py-3 text-[14px] font-normal tracking-tight text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0' : 'px-3.5'}`}
+          className={`flex w-full items-center gap-3 rounded-2xl py-3 text-[14px] font-normal tracking-tight text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] transition-colors cursor-pointer ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0' : 'px-3.5'}`}
         >
           <HelpCircle className="h-5 w-5 shrink-0 stroke-[1.8]" aria-hidden="true" />
           {!iconOnly && <span>User guide</span>}
@@ -342,19 +342,19 @@ export function AdminShell() {
   );
 
   return (
-    <div className="min-h-screen bg-[#FBF5ED] flex flex-col lg:flex-row">
-      <a href="#admin-main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[#0F172A] focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
+    <div className="min-h-screen bg-[#F5FAFC] flex flex-col lg:flex-row">
+      <a href="#admin-main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[#151515] focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         Skip to main content
       </a>
       {/* Mobile Header */}
-      <div className="flex items-center justify-between border-b border-[#E9DFD2] bg-[#FBF5ED] px-4 py-3 lg:hidden">
+      <div className="flex items-center justify-between border-b border-[#DCE8ED] bg-white/95 px-4 py-3 backdrop-blur-xl lg:hidden">
         <div className="flex items-center gap-3">
           <img
             src="/rj-print-hub-logo.png"
             alt="Print HUB"
             className="h-10 w-auto object-contain mix-blend-multiply"
           />
-          <span className="text-lg font-bold tracking-tight text-[#123D30]">Print HUB</span>
+          <span className="text-lg font-bold tracking-tight text-[#151515]">Print HUB</span>
         </div>
         <button
           type="button"
@@ -362,15 +362,15 @@ export function AdminShell() {
           aria-label="Toggle admin navigation"
           aria-expanded={mobileOpen}
           aria-controls="admin-mobile-navigation"
-          className="flex h-11 w-11 items-center justify-center rounded-xl text-[#123D30] hover:bg-white/60 cursor-pointer"
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-[#151515] hover:bg-[#F5FAFC] cursor-pointer"
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
 
-      {/* Monochrome glass sidebar */}
+      {/* Customer-style navigation rail */}
       <aside className={`relative hidden lg:flex lg:flex-col shrink-0 p-3 sticky top-0 h-screen transition-[width] duration-300 ${collapsed ? 'w-[112px]' : 'w-[260px]'}`}>
-        <div className={`flex h-full flex-col overflow-x-hidden rounded-[28px] border border-white/20 bg-[rgba(18,18,18,0.82)] py-4 shadow-[0_12px_36px_rgba(0,0,0,0.18)] backdrop-blur-2xl transition-[padding] duration-300 ${collapsed ? 'px-1.5' : 'px-3'}`}>
+        <div className={`flex h-full flex-col overflow-x-hidden rounded-[28px] border border-[#DCE8ED] bg-white py-4 shadow-[0_12px_36px_rgba(21,33,39,0.07)] transition-[padding] duration-300 ${collapsed ? 'px-1.5' : 'px-3'}`}>
           {renderSidebarInner()}
         </div>
         <button
@@ -378,7 +378,7 @@ export function AdminShell() {
           onClick={() => setCollapsed((value) => !value)}
           aria-label={collapsed ? 'Expand navigation bar' : 'Collapse navigation bar'}
           title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-          className="sidebar-toggle-button absolute z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#E1E5EA] bg-white text-[#20242B] shadow-[0_3px_12px_rgba(0,0,0,0.18)] transition-colors hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          className="sidebar-toggle-button absolute z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#DCE8ED] bg-white text-[#151515] shadow-[0_3px_12px_rgba(21,33,39,0.12)] transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
         >
           <ChevronLeft className={`sidebar-toggle-chevron h-4 w-4 stroke-[2.5] ${collapsed ? 'is-collapsed' : ''}`} aria-hidden="true" />
         </button>
@@ -387,18 +387,18 @@ export function AdminShell() {
       {/* Mobile Drawer */}
       <aside
         id="admin-mobile-navigation"
-        className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/20 bg-[rgba(18,18,18,0.9)] py-4 backdrop-blur-2xl lg:hidden`}
+        className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-[#DCE8ED] bg-white py-4 shadow-[0_12px_24px_rgba(21,33,39,0.08)] lg:hidden`}
       >
         {renderSidebarInner(false)}
       </aside>
 
       {/* Warm, open dashboard workspace */}
       <main id="admin-main-content" tabIndex={-1} className="admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9">
-        <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#E9DFD2]/80 py-4">
-          <div className="flex items-center gap-2 text-sm text-[#736B62]">
-            <span>Home</span><ChevronRight className="h-4 w-4 text-[#B3A99D]" aria-hidden="true" />
-            <span>Pages</span><ChevronRight className="h-4 w-4 text-[#B3A99D]" aria-hidden="true" />
-            <span className="font-semibold text-[#28231F]">{currentPage?.label ?? 'Dashboard'}</span>
+        <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
+          <div className="flex items-center gap-2 text-sm text-[#667982]">
+            <span>Home</span><ChevronRight className="h-4 w-4 text-[#A8BCC4]" aria-hidden="true" />
+            <span>Pages</span><ChevronRight className="h-4 w-4 text-[#A8BCC4]" aria-hidden="true" />
+            <span className="font-semibold text-[#151515]">{currentPage?.label ?? 'Dashboard'}</span>
           </div>
           <div className="flex items-center gap-3 sm:gap-5">
             <button
@@ -407,12 +407,12 @@ export function AdminShell() {
               aria-label={mobileSearchOpen ? 'Close admin page search' : 'Search admin pages'}
               aria-expanded={mobileSearchOpen}
               aria-controls="admin-mobile-search"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[#25221E] transition-colors hover:bg-white/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A27A18] sm:hidden"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:hidden"
             >
               {mobileSearchOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
             </button>
             <div className="relative hidden sm:block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#544D45]" aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -429,13 +429,13 @@ export function AdminShell() {
                 }}
                 placeholder="Search admin pages..."
                 aria-label="Search admin pages"
-                className="h-11 w-[min(34vw,310px)] rounded-full border border-[#EADBC9] bg-white/55 pl-11 pr-4 text-sm text-[#27231F] shadow-[0_3px_10px_rgba(73,54,31,0.06)] placeholder:text-[#8C8277] focus:border-[#CFA77E]"
+                className="h-11 w-[min(34vw,310px)] rounded-full border border-[#DCE8ED] bg-white pl-11 pr-4 text-sm text-[#151515] shadow-[0_3px_10px_rgba(21,33,39,0.05)] placeholder:text-[#858585] focus:border-[#0799bf]"
               />
               {searchOpen && searchQuery.trim() && (
-                <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full overflow-hidden rounded-2xl border border-[#EADBC9] bg-[#FFFCF8] p-1.5 shadow-xl">
+                <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white p-1.5 shadow-xl">
                   {filteredNavItems.length ? filteredNavItems.map((item) => (
-                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setSearchQuery(''); }} className="block rounded-xl px-3 py-2.5 text-sm text-[#3E3A34] hover:bg-[#F5EBDD]">{item.label}</Link>
-                  )) : <p className="px-3 py-2.5 text-sm text-[#83796E]">No matching admin pages</p>}
+                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setSearchQuery(''); }} className="block rounded-xl px-3 py-2.5 text-sm text-[#151515] hover:bg-[#F5FAFC]">{item.label}</Link>
+                  )) : <p className="px-3 py-2.5 text-sm text-[#667982]">No matching admin pages</p>}
                 </div>
               )}
             </div>
@@ -447,11 +447,11 @@ export function AdminShell() {
                 aria-expanded={notificationsOpen}
                 aria-haspopup="dialog"
                 title="Notifications"
-                className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#25221E] transition-colors hover:bg-white/65 ${notificationsOpen ? 'bg-white/65' : ''}`}
+                className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-colors hover:bg-white ${notificationsOpen ? 'bg-white' : ''}`}
               >
                 <Bell className="h-[21px] w-[21px] stroke-[1.7]" aria-hidden="true" />
                 {unreadNotifications.length > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#FAF8F5] bg-[#D95C48] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                  <span className="absolute -right-0.5 -top-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#F5FAFC] bg-[#D95C48] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications.length > 9 ? '9+' : unreadNotifications.length}
                   </span>
                 )}
@@ -461,36 +461,36 @@ export function AdminShell() {
                 <div
                   role="dialog"
                   aria-label="Notifications"
-                  className="absolute right-0 top-[calc(100%+0.75rem)] z-50 flex max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-[#E9DFD2] bg-[#FFFCF8] shadow-[0_18px_48px_rgba(73,54,31,0.18)]"
+                  className="absolute right-0 top-[calc(100%+0.75rem)] z-50 flex max-h-[calc(100dvh-6rem)] w-[min(25rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white shadow-[0_18px_48px_rgba(21,33,39,0.14)]"
                 >
-                  <div className="flex items-center justify-between gap-3 border-b border-[#EEE5DA] px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-3 border-b border-[#DCE8ED] px-4 py-3.5">
                     <div>
-                      <h2 className="text-sm font-bold text-[#28231F]">Notifications</h2>
-                      <p className="mt-0.5 text-xs text-[#81766B]">New customer inquiries waiting for review</p>
+                      <h2 className="text-sm font-bold text-[#151515]">Notifications</h2>
+                      <p className="mt-0.5 text-xs text-[#667982]">New customer inquiries waiting for review</p>
                     </div>
-                    <CheckCheck size={18} className="shrink-0 text-[#28785D]" aria-hidden="true" />
+                    <CheckCheck size={18} className="shrink-0 text-[#0799bf]" aria-hidden="true" />
                   </div>
 
                   {notificationItems.length > 0 ? (
-                    <ul className="min-h-0 max-h-80 flex-1 divide-y divide-[#F0E9E0] overflow-y-auto">
+                    <ul className="min-h-0 max-h-80 flex-1 divide-y divide-[#EDF4F6] overflow-y-auto">
                       {notificationItems.map((inquiry) => (
                         <li key={inquiry.id}>
                           <Link
                             to={`/messages?id=${encodeURIComponent(inquiry.id)}`}
                             onClick={() => setNotificationsOpen(false)}
-                            className="block px-4 py-3.5 transition-colors hover:bg-[#F7F1E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A27A18]"
+                            className="block px-4 py-3.5 transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0799bf]"
                           >
                             <span className="flex items-start gap-3">
                               <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#D95C48]" aria-hidden="true" />
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center justify-between gap-3">
-                                  <span className="truncate text-sm font-semibold text-[#28231F]">{inquiry.customerNameSnapshot}</span>
-                                  <time className="shrink-0 text-[11px] text-[#8A7D70]">{formatDateTime(inquiry.updatedAt || inquiry.submittedAt)}</time>
+                                  <span className="truncate text-sm font-semibold text-[#151515]">{inquiry.customerNameSnapshot}</span>
+                                  <time className="shrink-0 text-[11px] text-[#858585]">{formatDateTime(inquiry.updatedAt || inquiry.submittedAt)}</time>
                                 </span>
-                                <span className="mt-0.5 block truncate text-xs font-medium text-[#28785D]">
+                                <span className="mt-0.5 block truncate text-xs font-medium text-[#087fa1]">
                                   {SERVICE_NAMES[inquiry.serviceId] ?? inquiry.serviceId} · {inquiry.referenceCode}
                                 </span>
-                                <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#756B60]">
+                                <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#667982]">
                                   {getLatestCustomerMessage(inquiry)}
                                 </span>
                               </span>
@@ -501,16 +501,16 @@ export function AdminShell() {
                     </ul>
                   ) : (
                     <div className="px-5 py-8 text-center">
-                      <Bell size={22} className="mx-auto text-[#A99C8E]" aria-hidden="true" />
-                      <p className="mt-2 text-sm font-semibold text-[#3E3A34]">You’re all caught up</p>
-                      <p className="mt-1 text-xs text-[#83796E]">New customer inquiries will appear here.</p>
+                      <Bell size={22} className="mx-auto text-[#858585]" aria-hidden="true" />
+                      <p className="mt-2 text-sm font-semibold text-[#151515]">You’re all caught up</p>
+                      <p className="mt-1 text-xs text-[#667982]">New customer inquiries will appear here.</p>
                     </div>
                   )}
 
                   <Link
                     to="/messages"
                     onClick={() => setNotificationsOpen(false)}
-                    className="block border-t border-[#EEE5DA] px-4 py-3 text-center text-sm font-semibold text-[#28785D] transition-colors hover:bg-[#F7F1E9]"
+                    className="block border-t border-[#DCE8ED] px-4 py-3 text-center text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F5FAFC]"
                   >
                     Open message inbox
                   </Link>
@@ -520,7 +520,7 @@ export function AdminShell() {
           </div>
           {mobileSearchOpen && (
             <div id="admin-mobile-search" className="relative order-last basis-full sm:hidden">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#544D45]" aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -538,13 +538,13 @@ export function AdminShell() {
                 }}
                 placeholder="Search admin pages..."
                 aria-label="Search admin pages"
-                className="h-11 w-full rounded-full border border-[#EADBC9] bg-white/70 pl-11 pr-4 text-sm text-[#27231F] shadow-[0_3px_10px_rgba(73,54,31,0.06)] placeholder:text-[#8C8277] focus:border-[#CFA77E]"
+                className="h-11 w-full rounded-full border border-[#DCE8ED] bg-white pl-11 pr-4 text-sm text-[#151515] shadow-[0_3px_10px_rgba(21,33,39,0.05)] placeholder:text-[#858585] focus:border-[#0799bf]"
               />
               {searchOpen && searchQuery.trim() && (
-                <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 max-h-64 overflow-y-auto rounded-2xl border border-[#EADBC9] bg-[#FFFCF8] p-1.5 shadow-xl">
+                <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 max-h-64 overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-1.5 shadow-xl">
                   {filteredNavItems.length ? filteredNavItems.map((item) => (
-                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setMobileSearchOpen(false); setSearchQuery(''); }} onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }} className="block min-h-11 rounded-xl px-3 py-3 text-sm text-[#3E3A34] hover:bg-[#F5EBDD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A27A18]">{item.label}</Link>
-                  )) : <p className="px-3 py-3 text-sm text-[#83796E]">No matching admin pages</p>}
+                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setMobileSearchOpen(false); setSearchQuery(''); }} onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }} className="block min-h-11 rounded-xl px-3 py-3 text-sm text-[#151515] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0799bf]">{item.label}</Link>
+                  )) : <p className="px-3 py-3 text-sm text-[#667982]">No matching admin pages</p>}
                 </div>
               )}
             </div>
@@ -567,7 +567,7 @@ export function AdminShell() {
             id="admin-profile-actions"
             role="menu"
             aria-label="Profile actions"
-            className="fixed z-[61] rounded-[20px] border border-white/15 bg-[#25282E] p-3 text-white shadow-[0_16px_48px_rgba(0,0,0,0.36)] backdrop-blur-2xl"
+            className="fixed z-[61] rounded-[20px] border border-[#DCE8ED] bg-white p-3 text-[#151515] shadow-[0_16px_48px_rgba(21,33,39,0.16)]"
             style={{ left: profileCardPosition.left, top: profileCardPosition.top, width: profileCardPosition.width }}
           >
             <div className="flex items-center gap-3 px-2 py-2">
@@ -576,10 +576,10 @@ export function AdminShell() {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{admin.displayName || 'Administrator'}</span>
-                <span className="block truncate text-xs capitalize text-white/60">{admin.role}</span>
+                <span className="block truncate text-xs capitalize text-[#667982]">{admin.role}</span>
               </span>
             </div>
-            <div className="my-2 h-px bg-white/10" />
+            <div className="my-2 h-px bg-[#DCE8ED]" />
             <button
               type="button"
               role="menuitem"
@@ -587,7 +587,7 @@ export function AdminShell() {
                 setProfileMenuOpen(false);
                 setProfileDetailsOpen(true);
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
             >
               <UserRound className="h-4 w-4" aria-hidden="true" />
               <span>Profile</span>
@@ -600,7 +600,7 @@ export function AdminShell() {
                 setMobileOpen(false);
                 setLogoutModalOpen(true);
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span>Log out</span>
@@ -619,34 +619,34 @@ export function AdminShell() {
           onClick={() => setProfileDetailsOpen(false)}
         >
           <div
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-[380px] overflow-y-auto rounded-[24px] border border-white/15 bg-[#25282E] p-4 text-white shadow-[0_20px_60px_rgba(0,0,0,0.4)] sm:p-6"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[380px] overflow-y-auto rounded-[24px] border border-[#DCE8ED] bg-white p-4 text-[#151515] shadow-[0_20px_60px_rgba(21,33,39,0.18)] sm:p-6"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/45">Account</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Account</p>
                 <h2 id="admin-profile-title" className="mt-1 text-xl font-bold">Profile</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setProfileDetailsOpen(false)}
                 aria-label="Close profile"
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-white/65 transition-colors hover:bg-white/10 hover:text-white"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[#667982] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-5 space-y-3 rounded-2xl border border-white/10 bg-white/[0.045] p-4">
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#DCE8ED] bg-[#F5FAFC] p-4">
               <div>
-                <p className="text-xs text-white/45">Name</p>
+                <p className="text-xs text-[#667982]">Name</p>
                 <p className="mt-0.5 text-sm font-medium">{admin.displayName || 'Administrator'}</p>
               </div>
               <div>
-                <p className="text-xs text-white/45">Email</p>
+                <p className="text-xs text-[#667982]">Email</p>
                 <p className="mt-0.5 break-all text-sm font-medium">{admin.email}</p>
               </div>
               <div>
-                <p className="text-xs text-white/45">Role</p>
+                <p className="text-xs text-[#667982]">Role</p>
                 <p className="mt-0.5 text-sm font-medium capitalize">{admin.role}</p>
               </div>
             </div>
@@ -665,15 +665,15 @@ export function AdminShell() {
           onClick={() => setGuideOpen(false)}
         >
           <div
-            className="flex h-[100dvh] w-full max-w-xl flex-col bg-white border-r border-[#EAEAEA] shadow-2xl"
+            className="flex h-[100dvh] w-full max-w-xl flex-col bg-white border-r border-[#DCE8ED] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-[#EAEAEA] px-6 py-5">
+            <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-6 py-5">
               <div>
-                <h2 id="guide-modal-title" className="text-2xl font-bold tracking-tight text-[#0F172A]">
+                <h2 id="guide-modal-title" className="text-2xl font-bold tracking-tight text-[#151515]">
                   User guide
                 </h2>
-                <p className="mt-1 text-sm text-[#64748B]">
+                <p className="mt-1 text-sm text-[#667982]">
                   Step-by-step instructions for Print HUB inquiries and customer management.
                 </p>
               </div>
@@ -681,14 +681,14 @@ export function AdminShell() {
                 type="button"
                 onClick={() => setGuideOpen(false)}
                 aria-label="Close user guide"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6">
-              <div className="divide-y divide-[#EAEAEA]">
+              <div className="divide-y divide-[#DCE8ED]">
                 {GUIDE_SECTIONS.map((sec) => {
                   const isOpen = openGuideId === sec.id;
                   return (
@@ -696,17 +696,17 @@ export function AdminShell() {
                       <button
                         type="button"
                         onClick={() => setOpenGuideId(isOpen ? '' : sec.id)}
-                        className="flex w-full items-center justify-between gap-3 text-left text-base font-semibold text-[#0F172A] cursor-pointer"
+                        className="flex w-full items-center justify-between gap-3 text-left text-base font-semibold text-[#151515] cursor-pointer"
                       >
                         <span>{sec.title}</span>
                         <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-[#64748B] transition-transform ${
-                            isOpen ? 'rotate-180 text-[#0284C7]' : ''
+                          className={`h-4 w-4 shrink-0 text-[#667982] transition-transform ${
+                            isOpen ? 'rotate-180 text-[#0799bf]' : ''
                           }`}
                         />
                       </button>
                       {isOpen && (
-                        <p className="mt-2.5 text-sm leading-relaxed text-[#64748B]">{sec.body}</p>
+                        <p className="mt-2.5 text-sm leading-relaxed text-[#667982]">{sec.body}</p>
                       )}
                     </div>
                   );
@@ -727,20 +727,20 @@ export function AdminShell() {
           onClick={() => setLogoutModalOpen(false)}
         >
           <div
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-[24px] border border-[#EAEAEA] bg-white p-4 shadow-2xl sm:p-7"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-[24px] border border-[#DCE8ED] bg-white p-4 shadow-2xl sm:p-7"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="logout-modal-title" className="text-xl font-bold tracking-tight text-[#0F172A]">
+            <h2 id="logout-modal-title" className="text-xl font-bold tracking-tight text-[#151515]">
               Confirm log out
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#64748B]">
+            <p className="mt-2 text-sm leading-relaxed text-[#667982]">
               Are you sure you want to log out? You&apos;ll need to sign in again with your security PIN to return.
             </p>
             <div className="mt-6 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(false)}
-                className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+                className="rounded-xl border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#151515] hover:bg-[#F5FAFC] cursor-pointer"
               >
                 Cancel
               </button>

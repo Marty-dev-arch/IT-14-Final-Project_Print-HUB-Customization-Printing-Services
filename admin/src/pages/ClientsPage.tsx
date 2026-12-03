@@ -208,8 +208,8 @@ export function ClientsPage() {
     <div className="w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">Customer Records</h1>
-          <p className="mt-1 text-sm text-[#64748B]">Here are your customer records</p>
+          <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Customer Records</h1>
+          <p className="mt-1 text-sm text-[#667982]">Here are your customer records</p>
         </div>
         <button type="button" onClick={() => openForm()} className="btn-admin-green">
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -226,7 +226,7 @@ export function ClientsPage() {
       {notice && <div role="status" className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-sm text-[#166534]">{notice}</div>}
 
       <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#858585]" />
         <input
           type="search"
           value={search}
@@ -236,14 +236,14 @@ export function ClientsPage() {
           }}
           placeholder="Search customer or inquiry item..."
           aria-label="Search customer records"
-          className="h-10 w-full rounded-xl border border-[#EAE6DF] bg-white pl-10 pr-4 text-sm text-[#0F172A]"
+          className="h-10 w-full rounded-xl border border-[#DCE8ED] bg-white pl-10 pr-4 text-sm text-[#151515]"
         />
       </div>
 
       {/* Spanned Pending Customer Records Table */}
-      <div className="w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-[#EAE6DF] bg-white" role="region" aria-label="Customer records table; scroll horizontally on small screens" tabIndex={0}>
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-[#DCE8ED] bg-white" role="region" aria-label="Customer records table; scroll horizontally on small screens" tabIndex={0}>
         <table className="w-full min-w-[900px] text-left text-sm">
-          <thead className="border-b border-[#F1F5F9] text-xs font-semibold text-[#64748B]">
+          <thead className="border-b border-[#F5FAFC] text-xs font-semibold text-[#667982]">
             <tr>
               <th className="px-4 py-3.5">Name</th>
               <th className="px-4 py-3.5">Inquiry Item</th>
@@ -255,14 +255,14 @@ export function ClientsPage() {
               <th className="px-4 py-3.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
+          <tbody className="divide-y divide-[#F5FAFC]">
             {loading ? (
-              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">Loading customer records…</td></tr>
+              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">Loading customer records…</td></tr>
             ) : error && clients.length === 0 ? (
-              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">Customer records could not be loaded.</td></tr>
+              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">Customer records could not be loaded.</td></tr>
             ) : clients.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">
+                <td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">
                   No pending customer records right now.
                 </td>
               </tr>
@@ -273,33 +273,33 @@ export function ClientsPage() {
                   <tr
                     key={client.id}
                     onClick={() => void inspectClient(client.id)}
-                    className="hover:bg-[#F8FAFC] cursor-pointer"
+                    className="hover:bg-[#F5FAFC] cursor-pointer"
                   >
                     <td className="px-4 py-3.5">
-                      <p className="font-semibold text-[#0F172A]">{client.fullName}</p>
+                      <p className="font-semibold text-[#151515]">{client.fullName}</p>
                       {client.contactInfo && (
-                        <p className="text-xs text-[#64748B] tabular-nums">
+                        <p className="text-xs text-[#667982] tabular-nums">
                           {client.contactInfo.replace(/\s*·\s*/g, '  ')}
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A]">
+                    <td className="px-4 py-3.5 text-sm text-[#151515]">
                       {client.orderItem || '—'}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 text-sm text-[#151515] tabular-nums">
                       {client.quantity ?? 1}
                     </td>
-                    <td className="px-4 py-3.5 font-semibold text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 font-semibold text-[#151515] tabular-nums">
                       {typeof client.totalPrice === 'number' && client.totalPrice > 0
                         ? `₱${client.totalPrice.toLocaleString()}`
                         : '—'}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 text-sm text-[#151515] tabular-nums">
                       {typeof client.reservationFee === 'number' && client.reservationFee > 0
                         ? `₱${client.reservationFee.toLocaleString()}`
                         : 'No'}
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-[#64748B] tabular-nums">
+                    <td className="px-4 py-3.5 text-xs text-[#667982] tabular-nums">
                       {client.orderDate ?? client.createdAt.slice(0, 10)}
                     </td>
                     <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
@@ -323,7 +323,7 @@ export function ClientsPage() {
                           type="button"
                           onClick={() => openForm(client)}
                           aria-label={`Edit ${client.fullName}`}
-                          className="rounded-lg p-2 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] active:bg-[#E0F2FE] active:text-[#0284C7] cursor-pointer"
+                          className="rounded-lg p-2 text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] active:bg-[#E4F8FC] active:text-[#0799bf] cursor-pointer"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -336,7 +336,7 @@ export function ClientsPage() {
                             setDeleteError(null);
                           }}
                           aria-label={`Delete ${client.fullName}`}
-                          className="rounded-lg p-2 text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer"
+                          className="rounded-lg p-2 text-[#667982] hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -350,7 +350,7 @@ export function ClientsPage() {
         </table>
 
         {total > 15 && (
-          <div className="flex items-center justify-between border-t border-[#F1F5F9] px-5 py-3 text-xs text-[#64748B]">
+          <div className="flex items-center justify-between border-t border-[#F5FAFC] px-5 py-3 text-xs text-[#667982]">
             <span>
               Page {page} of {totalPages}
             </span>
@@ -383,41 +383,41 @@ export function ClientsPage() {
           onClick={() => setSelectedDetail(null)}
         >
           <div
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#EAE6DF] bg-white p-4 space-y-4 shadow-xl sm:p-6"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-[#F1F5F9] pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[#F5FAFC] pb-3">
               <div>
-                <h2 className="text-lg font-bold text-[#0F172A]">{selectedDetail.client.fullName}</h2>
-                <p className="text-sm text-[#64748B]">{selectedDetail.client.contactInfo}</p>
+                <h2 className="text-lg font-bold text-[#151515]">{selectedDetail.client.fullName}</h2>
+                <p className="text-sm text-[#667982]">{selectedDetail.client.contactInfo}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDetail(null)}
                 aria-label="Close customer history"
-                className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                className="rounded-lg p-1.5 text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#94A3B8]">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#858585]">
                 Inquiries ({selectedDetail.inquiries.length})
               </p>
               {selectedDetail.inquiries.length === 0 ? (
-                <p className="mt-2 text-sm text-[#64748B]">No inquiries yet.</p>
+                <p className="mt-2 text-sm text-[#667982]">No inquiries yet.</p>
               ) : (
                 <ul className="mt-2 max-h-60 space-y-2 overflow-y-auto">
                   {selectedDetail.inquiries.map((inq) => (
-                    <li key={inq.id} className="rounded-xl border border-[#EAE6DF] p-3 text-sm">
-                      <div className="flex justify-between font-semibold text-[#0F172A]">
+                    <li key={inq.id} className="rounded-xl border border-[#DCE8ED] p-3 text-sm">
+                      <div className="flex justify-between font-semibold text-[#151515]">
                         <span className="text-xs">
                           {inq.orderItem || SERVICE_NAMES[inq.serviceId] || inq.serviceId}
                         </span>
-                        <span className="text-xs text-[#0369A1]">{inq.status}</span>
+                        <span className="text-xs text-[#087fa1]">{inq.status}</span>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-sm text-[#0F172A]">{inq.message}</p>
+                      <p className="mt-1 line-clamp-2 text-sm text-[#151515]">{inq.message}</p>
                     </li>
                   ))}
                 </ul>
@@ -438,17 +438,17 @@ export function ClientsPage() {
           <form
             onSubmit={handleSaveClient}
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[100dvh] w-full max-w-md flex-col border-l border-[#EAE6DF] bg-white shadow-2xl"
+            className="flex h-[100dvh] w-full max-w-md flex-col border-l border-[#DCE8ED] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#F1F5F9] px-6 py-5">
-              <h2 className="text-xl font-bold tracking-tight text-[#0F172A]">
+            <div className="flex items-center justify-between border-b border-[#F5FAFC] px-6 py-5">
+              <h2 className="text-xl font-bold tracking-tight text-[#151515]">
                 {editing ? 'Update Customer' : 'Add Customer'}
               </h2>
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
                 aria-label="Close customer drawer"
-                className="rounded-xl p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                className="rounded-xl p-1.5 text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -462,7 +462,7 @@ export function ClientsPage() {
               )}
 
               <div>
-                <label htmlFor="client-name" className="block text-xs font-semibold text-[#0F172A]">
+                <label htmlFor="client-name" className="block text-xs font-semibold text-[#151515]">
                   Name
                 </label>
                 <input
@@ -471,12 +471,12 @@ export function ClientsPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter customer full name"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="client-order-item" className="block text-xs font-semibold text-[#0F172A]">
+                <label htmlFor="client-order-item" className="block text-xs font-semibold text-[#151515]">
                   Inquiry Item
                 </label>
                 <input
@@ -484,13 +484,13 @@ export function ClientsPage() {
                   value={orderItem}
                   onChange={(e) => setOrderItem(e.target.value)}
                   placeholder="e.g., A4 Sintra Box, KeyChain"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm"
                 />
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="client-qty" className="block text-xs font-semibold text-[#0F172A]">
+                  <label htmlFor="client-qty" className="block text-xs font-semibold text-[#151515]">
                     Quantity
                   </label>
                   <input
@@ -500,11 +500,11 @@ export function ClientsPage() {
                     max={9999}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value.replace(/\D/g, ''))}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm tabular-nums"
                   />
                 </div>
                 <div>
-                  <label htmlFor="client-price" className="block text-xs font-semibold text-[#0F172A]">
+                  <label htmlFor="client-price" className="block text-xs font-semibold text-[#151515]">
                     Total Price (₱)
                   </label>
                   <input
@@ -514,20 +514,20 @@ export function ClientsPage() {
                     step="0.01"
                     value={totalPrice}
                     onChange={(e) => setTotalPrice(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm tabular-nums"
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#0F172A]">Reservation Fee</span>
-                  <div className="inline-flex rounded-lg border border-[#E2E8F0] p-0.5">
+                  <span className="text-xs font-semibold text-[#151515]">Reservation Fee</span>
+                  <div className="inline-flex rounded-lg border border-[#DCE8ED] p-0.5">
                     <button
                       type="button"
                       onClick={() => setHasReservation(false)}
                       className={`min-h-11 rounded-md px-3 py-2 text-xs font-medium cursor-pointer ${
-                        !hasReservation ? 'bg-[#38BDF8] text-[#0F172A]' : 'text-[#64748B] hover:bg-[#F1F5F9]'
+                        !hasReservation ? 'bg-[#38BDF8] text-[#151515]' : 'text-[#667982] hover:bg-[#F5FAFC]'
                       }`}
                     >
                       No
@@ -536,7 +536,7 @@ export function ClientsPage() {
                       type="button"
                       onClick={() => setHasReservation(true)}
                       className={`min-h-11 rounded-md px-3 py-2 text-xs font-medium cursor-pointer ${
-                        hasReservation ? 'bg-[#38BDF8] text-[#0F172A]' : 'text-[#64748B] hover:bg-[#F1F5F9]'
+                        hasReservation ? 'bg-[#38BDF8] text-[#151515]' : 'text-[#667982] hover:bg-[#F5FAFC]'
                       }`}
                     >
                       Yes
@@ -552,14 +552,14 @@ export function ClientsPage() {
                     value={reservationFee}
                     onChange={(e) => setReservationFee(e.target.value)}
                     placeholder="Reservation amount (₱)"
-                    className="mt-2 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm tabular-nums"
+                    className="mt-2 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm tabular-nums"
                   />
                 )}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="client-order-date" className="block text-xs font-semibold text-[#0F172A]">
+                  <label htmlFor="client-order-date" className="block text-xs font-semibold text-[#151515]">
                     Inquiry Date
                   </label>
                   <input
@@ -567,18 +567,18 @@ export function ClientsPage() {
                     type="date"
                     value={orderDate}
                     onChange={(e) => setOrderDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm tabular-nums"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] px-3.5 text-sm tabular-nums"
                   />
                 </div>
                 <div>
-                  <label htmlFor="client-order-status" className="block text-xs font-semibold text-[#0F172A]">
+                  <label htmlFor="client-order-status" className="block text-xs font-semibold text-[#151515]">
                     Status
                   </label>
                   <select
                     id="client-order-status"
                     value={orderStatus}
                     onChange={(e) => setOrderStatus(e.target.value as ClientOrderStatus)}
-                    className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-sm"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm"
                   >
                     <option value="Pending">Pending</option>
                     <option value="Done">Done</option>
@@ -588,11 +588,11 @@ export function ClientsPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2.5 border-t border-[#F1F5F9] px-6 py-4">
+            <div className="flex justify-end gap-2.5 border-t border-[#F5FAFC] px-6 py-4">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-sm text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                className="rounded-xl border border-[#DCE8ED] px-4 py-2 text-sm text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] cursor-pointer"
               >
                 Cancel
               </button>
@@ -614,10 +614,10 @@ export function ClientsPage() {
           <form
             onSubmit={handleConfirmDeleteClient}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#EAE6DF] bg-white p-4 space-y-4 shadow-xl sm:p-6"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
           >
-            <h2 className="text-lg font-bold text-[#0F172A]">Delete Customer Record?</h2>
-            <p className="text-sm leading-relaxed text-[#64748B]">
+            <h2 className="text-lg font-bold text-[#151515]">Delete Customer Record?</h2>
+            <p className="text-sm leading-relaxed text-[#667982]">
               This permanently removes {deleteTarget.fullName} from Customer Records while preserving
               message threads on the Message page.
             </p>
@@ -631,14 +631,14 @@ export function ClientsPage() {
                 value={reauthPin}
                 onChange={(e) => setReauthPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="6-digit Security PIN"
-                className="h-10 w-full rounded-xl border border-[#E2E8F0] px-3 text-sm tabular-nums"
+                className="h-10 w-full rounded-xl border border-[#DCE8ED] px-3 text-sm tabular-nums"
               />
             )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-sm text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+                className="rounded-xl border border-[#DCE8ED] px-4 py-2 text-sm text-[#667982] hover:bg-[#F5FAFC] cursor-pointer"
               >
                 Cancel
               </button>

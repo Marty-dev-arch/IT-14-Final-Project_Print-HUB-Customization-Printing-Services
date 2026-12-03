@@ -35,9 +35,9 @@ export function SessionsPage() {
         </button>
       </div>
 
-      <div className="overflow-x-auto overscroll-x-contain rounded-2xl border border-[#EAEAEA] bg-white" role="region" aria-label="Active sessions table; scroll horizontally on small screens" tabIndex={0}>
+      <div className="overflow-x-auto overscroll-x-contain rounded-2xl border border-[#DCE8ED] bg-white" role="region" aria-label="Active sessions table; scroll horizontally on small screens" tabIndex={0}>
         <table className="w-full min-w-[720px] text-left text-xs">
-          <thead className="border-b border-[#EAEAEA] bg-[#FAFAFA] font-semibold text-[#676767]">
+          <thead className="border-b border-[#DCE8ED] bg-[#FAFAFA] font-semibold text-[#676767]">
             <tr>
               <th className="px-4 py-3">Session ID</th>
               <th className="px-4 py-3">IP Address</th>
@@ -46,7 +46,7 @@ export function SessionsPage() {
               <th className="px-4 py-3 text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EAEAEA]">
+          <tbody className="divide-y divide-[#DCE8ED]">
             {sessions.map((s) => (
               <tr key={s.id}>
                 <td className="px-4 py-3 font-mono-code text-[#151515]">

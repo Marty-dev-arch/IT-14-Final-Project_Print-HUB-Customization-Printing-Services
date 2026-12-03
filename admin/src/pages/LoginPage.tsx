@@ -98,20 +98,20 @@ export function LoginPage() {
   }
 
   return (
-    <div className="admin-page-enter min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4 py-12">
-      <div className="w-full max-w-[430px] rounded-[24px] border border-[#EAEAEA] bg-white p-9 sm:p-11 shadow-[0px_4px_25px_rgba(0,0,0,0.03)]">
+    <div className="admin-page-enter min-h-screen flex items-center justify-center bg-[#F5FAFC] px-4 py-12">
+      <div className="w-full max-w-[430px] rounded-[24px] border border-[#DCE8ED] bg-white p-9 sm:p-11 shadow-[0px_4px_25px_rgba(0,0,0,0.03)]">
         <div className="flex flex-col items-center text-center">
-          <h1 className="text-[30px] sm:text-[32px] font-bold leading-tight tracking-tight text-[#0F172A]">
+          <h1 className="text-[30px] sm:text-[32px] font-bold leading-tight tracking-tight text-[#151515]">
             Welcome back
           </h1>
-          <p className="mt-2 text-sm text-[#64748B]">
+          <p className="mt-2 text-sm text-[#667982]">
             Let&apos;s pick up where you left off
           </p>
         </div>
 
         <form onSubmit={handleFormSubmit} className="mt-9 space-y-7">
           <div>
-            <p className="text-center text-xs font-semibold tracking-tight text-[#0F172A]">
+            <p className="text-center text-xs font-semibold tracking-tight text-[#151515]">
               Enter your 6-digit security PIN
             </p>
 
@@ -142,8 +142,8 @@ export function LoginPage() {
                       error
                         ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
                         : filled
-                          ? 'border-[#0F172A] bg-white text-[#0F172A]'
-                          : 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#0F172A]'
+                          ? 'border-[#151515] bg-white text-[#151515]'
+                          : 'border-[#DCE8ED] bg-white text-[#151515] focus:border-[#151515]'
                     }`}
                   />
                 );
@@ -172,7 +172,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="w-full text-center text-xs font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+              className="w-full text-center text-xs font-medium text-[#667982] hover:text-[#151515] cursor-pointer"
             >
               Reset pending session
             </button>

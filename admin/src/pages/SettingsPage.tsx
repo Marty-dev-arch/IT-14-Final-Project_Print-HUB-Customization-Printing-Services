@@ -62,7 +62,7 @@ export function SettingsPage() {
     <div className="max-w-2xl space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight text-[#151515]">Security Settings</h1>
 
-      <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6 space-y-4">
+      <section className="rounded-2xl border border-[#DCE8ED] bg-white p-6 space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-[#151515]" />
           <h2 className="text-base font-semibold text-[#151515]">Rotate 6-Digit Security PIN</h2>
@@ -102,7 +102,7 @@ export function SettingsPage() {
         </form>
       </section>
 
-      <section className="rounded-2xl border border-[#EAEAEA] bg-white p-6 space-y-4">
+      <section className="rounded-2xl border border-[#DCE8ED] bg-white p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[#151515]" />
@@ -120,11 +120,11 @@ export function SettingsPage() {
             {admin?.mfaEnabled ? 'Rotate Authenticator Secret & Recovery Codes' : 'Setup Authenticator App'}
           </button>
         ) : (
-          <form onSubmit={confirmMfaEnroll} className="space-y-4 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4">
+          <form onSubmit={confirmMfaEnroll} className="space-y-4 rounded-xl border border-[#DCE8ED] bg-[#FAFAFA] p-4">
             <p className="text-xs text-[#676767]">
               Add this secret key to Google Authenticator, 1Password, or Authy:
             </p>
-            <p className="font-mono-code rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-xs font-semibold text-[#151515] select-all">
+            <p className="font-mono-code rounded-lg border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#151515] select-all">
               {enrollData.secret}
             </p>
             <p className="font-mono-code break-all text-[11px] text-[#676767]">{enrollData.otpauthUri}</p>
@@ -133,7 +133,7 @@ export function SettingsPage() {
               <p className="text-xs font-semibold text-[#151515]">Single-Use Recovery Codes (save offline):</p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono-code text-xs">
                 {enrollData.recoveryCodes.map((code) => (
-                  <span key={code} className="rounded border border-[#EAEAEA] bg-white px-2 py-1 text-center">
+                  <span key={code} className="rounded border border-[#DCE8ED] bg-white px-2 py-1 text-center">
                     {code}
                   </span>
                 ))}

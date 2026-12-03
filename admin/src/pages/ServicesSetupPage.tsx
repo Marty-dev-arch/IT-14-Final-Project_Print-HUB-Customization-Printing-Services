@@ -156,12 +156,12 @@ export function ServicesSetupPage() {
     <div className="w-full space-y-6 pb-4">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#99704B]">Owner controls</p>
-          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#211D18]">Services Setup</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#70685F]">Manage service details, pricing, reservation fees, and availability shown to customers.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Owner controls</p>
+          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Services Setup</h1>
+          <p className="mt-1 max-w-2xl text-sm text-[#667982]">Manage service details, pricing, reservation fees, and availability shown to customers.</p>
         </div>
-        <div className="rounded-2xl border border-[#EEDFCF] bg-[#FFFCF8]/85 px-4 py-3 text-sm text-[#665C51]">
-          <span className="font-semibold text-[#28231F]">{services.length}</span> services · <span className="font-semibold text-[#28785D]">{services.filter((service) => service.isActive).length}</span> active
+        <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
+          <span className="font-semibold text-[#151515]">{services.length}</span> services · <span className="font-semibold text-[#28785D]">{services.filter((service) => service.isActive).length}</span> active
         </div>
       </section>
 
@@ -171,25 +171,25 @@ export function ServicesSetupPage() {
       {notice && <div role="status" className="rounded-2xl border border-[#CBE2D1] bg-[#EFF7F0] px-4 py-3 text-sm text-[#286047]">{notice}</div>}
 
       <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8D8277]" aria-hidden="true" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#858585]" aria-hidden="true" />
         <input
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search services..."
           aria-label="Search services"
-          className="h-11 w-full rounded-full border border-[#EADBC9] bg-[#FFFCF8] pl-10 pr-4 text-sm text-[#27231F] placeholder:text-[#8C8277] focus:border-[#CFA77E]"
+          className="h-11 w-full rounded-full border border-[#DCE8ED] bg-[#FFFFFF] pl-10 pr-4 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]"
         />
       </div>
 
       {loading ? (
-        <p className="py-10 text-center text-sm text-[#756B60]">Loading services...</p>
+        <p className="py-10 text-center text-sm text-[#667982]">Loading services...</p>
       ) : visibleServices.length === 0 ? (
-        <div className="rounded-[24px] border border-[#EEDFCF] bg-[#FFFCF8]/85 p-8 text-center text-sm text-[#756B60]">No services match that search.</div>
+        <div className="rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF]/85 p-8 text-center text-sm text-[#667982]">No services match that search.</div>
       ) : (
         <section aria-label="Service catalog" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visibleServices.map((service) => (
-            <article key={service.id} className="relative rounded-[22px] border border-[#EEDFCF] bg-[#FFFCF8]/90 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
+            <article key={service.id} className="relative rounded-[22px] border border-[#DCE8ED] bg-[#FFFFFF]/90 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
               <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded-[16px] border border-black/5 bg-white">
                 {service.imageSrc ? (
                   <img
@@ -206,27 +206,27 @@ export function ServicesSetupPage() {
               </div>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-base font-bold text-[#211D18]">{service.serviceName}</h2>
-                  <p className="mt-0.5 text-xs text-[#82776B]">{service.categoryLabel}</p>
+                  <h2 className="truncate text-base font-bold text-[#151515]">{service.serviceName}</h2>
+                  <p className="mt-0.5 text-xs text-[#667982]">{service.categoryLabel}</p>
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${service.isActive ? 'bg-[#E7F2E8] text-[#286047]' : 'bg-[#F2EDE6] text-[#796E63]'}`}>
                   {service.isActive ? 'Active' : 'Hidden'}
                 </span>
               </div>
-              <p className="mt-4 line-clamp-2 min-h-10 text-sm leading-relaxed text-[#625B52]">{service.description}</p>
-              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#EEE2D5] pt-3">
+              <p className="mt-4 line-clamp-2 min-h-10 text-sm leading-relaxed text-[#536F79]">{service.description}</p>
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DCE8ED] pt-3">
                 <div className="min-w-0 flex-1 basis-[calc(50%-0.5rem)] sm:basis-auto">
-                  <p className="text-[11px] uppercase tracking-wide text-[#8B8176]">Price</p>
-                  <p className="truncate text-sm font-semibold text-[#3A342D]">{service.pricePhp}</p>
+                  <p className="text-[11px] uppercase tracking-wide text-[#858585]">Price</p>
+                  <p className="truncate text-sm font-semibold text-[#152127]">{service.pricePhp}</p>
                 </div>
                 <div className="min-w-0 flex-1 basis-[calc(50%-0.5rem)] text-right sm:basis-auto">
-                  <p className="text-[11px] uppercase tracking-wide text-[#8B8176]">Reservation</p>
-                  <p className="truncate text-sm font-medium text-[#625B52]">{service.reservationFeePhp}</p>
+                  <p className="text-[11px] uppercase tracking-wide text-[#858585]">Reservation</p>
+                  <p className="truncate text-sm font-medium text-[#536F79]">{service.reservationFeePhp}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: getServiceOrderFields(service) }); }}
-                  className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[#D8E4D9] bg-[#E8F0E5] px-4 py-2 text-xs font-semibold text-[#286047] transition-colors hover:bg-[#D8E9D7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#28785D] sm:ml-auto sm:w-auto"
+                  className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-4 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:ml-auto sm:w-auto"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit service
                 </button>
@@ -238,21 +238,21 @@ export function ServicesSetupPage() {
 
       {editing && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="service-editor-title" onClick={() => setEditing(null)}>
-          <form onSubmit={(event) => void saveService(event)} onClick={(event) => event.stopPropagation()} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#EADBC9] bg-[#FFFCF8] shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-[#EEE2D5] px-5 py-4 sm:px-7">
+          <form onSubmit={(event) => void saveService(event)} onClick={(event) => event.stopPropagation()} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
-                <h2 id="service-editor-title" className="text-xl font-bold text-[#211D18]">Edit service</h2>
-                <p className="mt-1 text-sm text-[#756B60]">Update the customer-facing information and pricing.</p>
+                <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit service</h2>
+                <p className="mt-1 text-sm text-[#667982]">Update the customer-facing information and pricing.</p>
               </div>
-              <button type="button" onClick={() => setEditing(null)} aria-label="Close service editor" className="rounded-xl p-2 text-[#756B60] hover:bg-[#F5EBDD]">
+              <button type="button" onClick={() => setEditing(null)} aria-label="Close service editor" className="rounded-xl p-2 text-[#667982] hover:bg-[#F5FAFC]">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-7">
               {error && <div role="alert" className="rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{error}</div>}
-              <label className="flex items-center justify-between gap-4 rounded-2xl border border-[#E8E0D4] bg-white px-4 py-3">
-                <span><span className="block text-sm font-semibold text-[#332D26]">Show this service to customers</span><span className="mt-0.5 block text-xs text-[#82776B]">Hidden services stay in this setup list.</span></span>
+              <label className="flex items-center justify-between gap-4 rounded-2xl border border-[#DCE8ED] bg-white px-4 py-3">
+                <span><span className="block text-sm font-semibold text-[#151515]">Show this service to customers</span><span className="mt-0.5 block text-xs text-[#667982]">Hidden services stay in this setup list.</span></span>
                 <input type="checkbox" checked={editing.isActive} onChange={(event) => updateEditing('isActive', event.target.checked)} className="h-5 w-5 accent-[#28785D]" />
               </label>
 
@@ -272,18 +272,18 @@ export function ServicesSetupPage() {
                 <Field label="Image path"><input maxLength={500} placeholder="/services/example.jpg" value={editing.imageSrc ?? ''} onChange={(event) => updateEditing('imageSrc', event.target.value)} className={inputClass} /></Field>
                 <Field label="Accent"><select value={editing.accent} onChange={(event) => updateEditing('accent', event.target.value as ServiceItem['accent'])} className={inputClass}><option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="yellow">Yellow</option></select></Field>
                 <Field label="Card color">
-                  <div className="flex h-11 items-center gap-3 rounded-xl border border-[#E2D8CB] bg-white px-3">
+                  <div className="flex h-11 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-white px-3">
                     <input type="color" value={editing.pastelHex} onChange={(event) => updateEditing('pastelHex', event.target.value.toUpperCase())} className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0" />
-                    <span className="text-sm font-medium uppercase text-[#554D44]">{editing.pastelHex}</span>
+                    <span className="text-sm font-medium uppercase text-[#536F79]">{editing.pastelHex}</span>
                   </div>
                 </Field>
               </div>
 
-              <details className="rounded-2xl border border-[#E8E0D4] bg-white px-4 py-3">
-                <summary className="cursor-pointer text-sm font-semibold text-[#514A42] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#28785D]">
+              <details className="rounded-2xl border border-[#DCE8ED] bg-white px-4 py-3">
+                <summary className="cursor-pointer text-sm font-semibold text-[#536F79] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
                   Optional reservation fee settings
                 </summary>
-                <p className="mt-2 text-xs leading-5 text-[#82776B]">
+                <p className="mt-2 text-xs leading-5 text-[#667982]">
                   These values are used by inquiry chat when customers ask to add a reservation fee.
                 </p>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -292,37 +292,37 @@ export function ServicesSetupPage() {
                 </div>
               </details>
 
-              <section className="space-y-4 rounded-2xl border border-[#E8E0D4] bg-white p-4 sm:p-5" aria-labelledby="order-fields-heading">
+              <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="order-fields-heading">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h3 id="order-fields-heading" className="text-base font-bold text-[#28231F]">Customer order form</h3>
-                    <p className="mt-1 max-w-xl text-sm leading-5 text-[#756B60]">Choose the questions customers see when they request this service. Existing service questions are preloaded.</p>
+                    <h3 id="order-fields-heading" className="text-base font-bold text-[#151515]">Customer order form</h3>
+                    <p className="mt-1 max-w-xl text-sm leading-5 text-[#667982]">Choose the questions customers see when they request this service. Existing service questions are preloaded.</p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-[#F5F1EA] px-3 py-1 text-xs font-semibold text-[#665C51]">{(editing.orderFields ?? []).length} / 20 fields</span>
+                  <span className="shrink-0 rounded-full bg-[#F5F1EA] px-3 py-1 text-xs font-semibold text-[#667982]">{(editing.orderFields ?? []).length} / 20 fields</span>
                 </div>
 
                 <div className="flex flex-wrap gap-2" aria-label="Add a form field">
                   {ORDER_FIELD_KINDS.map((kind) => (
-                    <button key={kind.value} type="button" disabled={(editing.orderFields ?? []).length >= 20} onClick={() => addOrderField(kind.value)} className="min-h-10 rounded-full border border-[#D8E4D9] bg-[#F6FAF5] px-3.5 text-xs font-semibold text-[#286047] hover:bg-[#E8F0E5] disabled:cursor-not-allowed disabled:opacity-50">
+                    <button key={kind.value} type="button" disabled={(editing.orderFields ?? []).length >= 20} onClick={() => addOrderField(kind.value)} className="min-h-10 rounded-full border border-[#BFEAF4] bg-[#F0FBFD] px-3.5 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] disabled:cursor-not-allowed disabled:opacity-50">
                       + {kind.label}
                     </button>
                   ))}
                 </div>
 
                 {(editing.orderFields ?? []).length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-[#E5D9CA] px-4 py-5 text-sm text-[#82776B]">No custom questions. Customers will see the standard shared request fields.</p>
+                  <p className="rounded-xl border border-dashed border-[#DCE8ED] px-4 py-5 text-sm text-[#667982]">No custom questions. Customers will see the standard shared request fields.</p>
                 ) : (
                   <ol className="space-y-3">
                     {(editing.orderFields ?? []).map((field, index, fields) => (
-                      <li key={field.key} className="min-w-0 rounded-xl border border-[#EAE3DA] bg-[#FFFCF8] p-3.5 sm:p-4">
+                      <li key={field.key} className="min-w-0 rounded-xl border border-[#DCE8ED] bg-[#FFFFFF] p-3.5 sm:p-4">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#E8F0E5] text-xs font-bold text-[#286047]">{index + 1}</span>
-                            <p className="truncate text-sm font-semibold text-[#332D26]">{field.label || 'Untitled field'}</p>
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#E4F8FC] text-xs font-bold text-[#087fa1]">{index + 1}</span>
+                            <p className="truncate text-sm font-semibold text-[#151515]">{field.label || 'Untitled field'}</p>
                           </div>
                           <div className="flex items-center gap-1">
-                            <button type="button" aria-label={`Move ${field.label} up`} disabled={index === 0} onClick={() => moveOrderField(index, -1)} className="min-h-10 rounded-lg border border-[#E5D9CA] px-3 text-xs font-medium text-[#514A42] hover:bg-white disabled:opacity-40">↑</button>
-                            <button type="button" aria-label={`Move ${field.label} down`} disabled={index === fields.length - 1} onClick={() => moveOrderField(index, 1)} className="min-h-10 rounded-lg border border-[#E5D9CA] px-3 text-xs font-medium text-[#514A42] hover:bg-white disabled:opacity-40">↓</button>
+                            <button type="button" aria-label={`Move ${field.label} up`} disabled={index === 0} onClick={() => moveOrderField(index, -1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↑</button>
+                            <button type="button" aria-label={`Move ${field.label} down`} disabled={index === fields.length - 1} onClick={() => moveOrderField(index, 1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↓</button>
                             <button type="button" aria-label={`Remove ${field.label}`} onClick={() => removeOrderField(index)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#F1D0C7] px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
                           </div>
                         </div>
@@ -338,8 +338,8 @@ export function ServicesSetupPage() {
                             const options = event.target.value.split('\n').map((option) => option.trim()).filter(Boolean).slice(0, 20);
                             updateOrderField(index, { options, defaultValue: options.includes(field.defaultValue ?? '') ? field.defaultValue : undefined });
                           }} className={`${inputClass} h-auto min-h-20 py-2.5`} /></Field>}
-                          <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#E8E0D4] bg-white px-3.5 text-sm font-medium text-[#514A42]">
-                            <input type="checkbox" checked={Boolean(field.required)} onChange={(event) => updateOrderField(index, { required: event.target.checked })} className="h-4 w-4 accent-[#28785D]" /> Required
+                          <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]">
+                            <input type="checkbox" checked={Boolean(field.required)} onChange={(event) => updateOrderField(index, { required: event.target.checked })} className="h-4 w-4 accent-[#0799bf]" /> Required
                           </label>
                         </div>
                       </li>
@@ -349,11 +349,11 @@ export function ServicesSetupPage() {
               </section>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEE2D5] px-5 py-4 sm:px-7">
-              <p className="text-xs text-[#82776B]">The base price is used for automatic inquiry estimates.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
+              <p className="text-xs text-[#667982]">The base price is used for automatic inquiry estimates.</p>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#E5D9CA] bg-white px-4 py-2.5 text-sm font-medium text-[#514A42] hover:bg-[#F8F1E8]">Cancel</button>
-                <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-full bg-[#28785D] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1F684F] disabled:opacity-60">
+                <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
+                <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
                   <Check className="h-4 w-4" aria-hidden="true" />{saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
@@ -367,8 +367,8 @@ export function ServicesSetupPage() {
   );
 }
 
-const inputClass = 'mt-1.5 h-11 w-full rounded-xl border border-[#E2D8CB] bg-white px-3.5 text-sm text-[#27231F] focus:border-[#CFA77E]';
+const inputClass = 'mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm text-[#151515] focus:border-[#0799bf]';
 
 function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
-  return <label className={className}><span className="block text-xs font-semibold text-[#514A42]">{label}</span>{children}</label>;
+  return <label className={className}><span className="block text-xs font-semibold text-[#536F79]">{label}</span>{children}</label>;
 }

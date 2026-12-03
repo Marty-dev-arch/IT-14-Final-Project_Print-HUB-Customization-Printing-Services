@@ -2,29 +2,26 @@
 
 :root {
   --paper: #ffffff;
-  --canvas: #faf8f5;
-  --line: #eae6df;
-  --line-soft: #f1f5f9;
-  --ink: #0f172a;
-  --ink-muted: #64748b;
-  --ink-subtle: #94a3b8;
-  --brand-blue: #0284c7;
-  --brand-blue-mid: #0ea5e9;
+  --canvas: #f5fafc;
+  --line: #dce8ed;
+  --line-soft: #edf4f6;
+  --ink: #151515;
+  --ink-muted: #667982;
+  --ink-subtle: #858585;
+  --brand-blue: #076d89;
+  --brand-blue-mid: #087fa1;
   --brand-blue-light: #38bdf8;
-  --brand-blue-deep: #0369a1;
-  --brand-blue-soft: #f0f9ff;
-  --brand-blue-tint: #e0f2fe;
-  --brand-blue-line: #bae6fd;
+  --brand-blue-deep: #05556c;
+  --brand-blue-soft: #f0fbfd;
+  --brand-blue-tint: #e4f8fc;
+  --brand-blue-line: #bfeaf4;
   --danger: #dc2626;
-  --font-sans: 'Poppins', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Poppins', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 .admin-main-canvas {
-  background-color: #fbf5ed;
-  background-image:
-    radial-gradient(ellipse at 82% 0%, rgba(255, 255, 255, 0.86), transparent 38%),
-    radial-gradient(ellipse at 0% 72%, rgba(250, 222, 213, 0.38), transparent 38%);
+  background-color: var(--canvas);
 }
 
 @keyframes adminPageEnter {
@@ -39,7 +36,7 @@
 }
 
 .admin-page-enter {
-  animation: adminPageEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: adminPageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sidebar-toggle-button {
@@ -55,6 +52,16 @@
   transform: rotate(180deg);
 }
 
+@keyframes adminSurfaceEnter {
+  from { opacity: 0; transform: translateY(5px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+[role='menu'],
+[role='dialog'] {
+  animation: adminSurfaceEnter 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 [dir='rtl'] .sidebar-toggle-chevron {
   transform: scaleX(-1);
 }
@@ -64,10 +71,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-toggle-chevron,
-  .admin-page-enter {
-    transition: none;
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -77,7 +86,7 @@
     margin: 0;
     min-height: 100vh;
     min-height: 100svh;
-    background-color: var(--canvas);
+    background-color: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
     caret-color: var(--ink);
@@ -86,14 +95,14 @@
 
   ::selection {
     background-color: var(--brand-blue-tint);
-    color: #0c4a6e;
+    color: var(--ink);
   }
 
   input,
   textarea,
   select {
     font: inherit;
-    transition: border-color 160ms ease, background-color 160ms ease;
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
   }
 
   input:focus,
@@ -107,6 +116,14 @@
     outline: 2px solid var(--brand-blue-mid);
     outline-offset: 2px;
     box-shadow: none;
+  }
+
+  button,
+  a,
+  [role='button'],
+  summary {
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
@@ -131,8 +148,10 @@
 /* Clean minimal flat container */
 .admin-panel-section {
   border-radius: 1rem;
-  border: 1px solid #eaeaea;
+  border: 1px solid var(--line);
   background-color: var(--paper);
+  box-shadow: 0 8px 24px rgb(21 33 39 / 4%);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 /* Neutral hairline action button: border turns light blue on click/focus */
@@ -143,7 +162,7 @@
   justify-content: center;
   gap: 0.5rem;
   border-radius: 0.75rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line);
   background-color: var(--paper);
   color: var(--ink);
   font-size: 0.875rem;
@@ -154,7 +173,7 @@
 }
 
 .btn-admin-green:hover {
-  border-color: #cbd5e1;
+  border-color: #bfeaf4;
   background-color: var(--paper);
   color: var(--ink);
 }
@@ -180,7 +199,7 @@
   justify-content: center;
   gap: 0.5rem;
   border-radius: 0.75rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line);
   background-color: var(--paper);
   color: var(--ink);
   font-size: 0.875rem;

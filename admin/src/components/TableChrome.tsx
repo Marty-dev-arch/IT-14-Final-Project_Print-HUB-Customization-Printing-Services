@@ -18,7 +18,7 @@ export function UnderlineTabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex flex-wrap items-center gap-6 border-b border-[#EAE6DF]"
+      className="flex flex-wrap items-center gap-6 border-b border-[#DCE8ED]"
     >
       {tabs.map((tab) => {
         const isActive = tab.id === active;
@@ -31,8 +31,8 @@ export function UnderlineTabs<T extends string>({
             onClick={() => onChange(tab.id)}
             className={`-mb-px border-b-2 pb-2.5 text-sm transition-colors cursor-pointer ${
               isActive
-                ? 'border-[#0EA5E9] font-semibold text-[#0F172A]'
-                : 'border-transparent font-medium text-[#64748B] hover:border-[#BAE6FD] hover:text-[#0F172A]'
+                ? 'border-[#0799bf] font-semibold text-[#151515]'
+                : 'border-transparent font-medium text-[#667982] hover:border-[#BFEAF4] hover:text-[#151515]'
             }`}
           >
             {tab.label}
@@ -55,7 +55,7 @@ export function TablePaginationFooter({
   onNext: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between border-t border-[#F1F5F9] px-5 py-3.5 text-xs text-[#64748B]">
+    <div className="flex items-center justify-between border-t border-[#DCE8ED] px-5 py-3.5 text-xs text-[#667982]">
       <span className="font-medium tabular-nums">
         Page {page} of {totalPages}
       </span>
@@ -64,7 +64,7 @@ export function TablePaginationFooter({
           type="button"
           disabled={page <= 1}
           onClick={onPrev}
-          className="rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#334155] transition-colors hover:border-[#38BDF8] hover:bg-[#F8FAFC] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+          className="rounded-lg border border-[#DCE8ED] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#152127] transition-colors hover:border-[#0799bf] hover:bg-[#F5FAFC] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
         >
           Previous
         </button>
@@ -72,7 +72,7 @@ export function TablePaginationFooter({
           type="button"
           disabled={page >= totalPages}
           onClick={onNext}
-          className="rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#334155] transition-colors hover:border-[#38BDF8] hover:bg-[#F8FAFC] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+          className="rounded-lg border border-[#DCE8ED] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#152127] transition-colors hover:border-[#0799bf] hover:bg-[#F5FAFC] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
         >
           Next
         </button>

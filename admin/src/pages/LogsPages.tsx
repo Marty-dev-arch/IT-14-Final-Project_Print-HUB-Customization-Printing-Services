@@ -173,8 +173,8 @@ export function LogsPage() {
     <div className="w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">Logs</h1>
-          <p className="mt-1 text-sm text-[#64748B]">Here are your logs today</p>
+          <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Logs</h1>
+          <p className="mt-1 text-sm text-[#667982]">Here are your logs today</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -210,7 +210,7 @@ export function LogsPage() {
       {/* Borderless Search & Sort-by Bar (No Outer Card Background) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#858585]" />
           <input
             type="search"
             value={timeQuery}
@@ -220,12 +220,12 @@ export function LogsPage() {
             }}
             placeholder="Search time and date..."
             aria-label="Search time and date"
-            className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-4 text-sm text-[#0F172A]"
+            className="h-10 w-full rounded-xl border border-[#DCE8ED] bg-white pl-10 pr-4 text-sm text-[#151515]"
           />
         </div>
 
         <div className="flex items-center gap-2.5">
-          <label htmlFor="logs-sort-select" className="text-sm font-medium text-[#64748B]">
+          <label htmlFor="logs-sort-select" className="text-sm font-medium text-[#667982]">
             Sort by:
           </label>
           <select
@@ -235,7 +235,7 @@ export function LogsPage() {
               setSortBy(e.target.value as LogsSort);
               setPage(1);
             }}
-            className="h-10 rounded-full border border-[#E2E8F0] bg-white px-4 text-sm font-medium text-[#0F172A] cursor-pointer"
+            className="h-10 rounded-full border border-[#DCE8ED] bg-white px-4 text-sm font-medium text-[#151515] cursor-pointer"
           >
             <option value="date_desc">Date &amp; Time (Newest)</option>
             <option value="date_asc">Date &amp; Time (Oldest)</option>
@@ -246,9 +246,9 @@ export function LogsPage() {
       </div>
 
       {/* Done & Cancelled Order Logs Table */}
-      <div className="w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-[#EAE6DF] bg-white" role="region" aria-label="Logs table; scroll horizontally on small screens" tabIndex={0}>
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-[#DCE8ED] bg-white" role="region" aria-label="Logs table; scroll horizontally on small screens" tabIndex={0}>
         <table className="w-full min-w-[1050px] text-left text-sm">
-          <thead className="border-b border-[#F1F5F9] text-xs font-semibold text-[#64748B]">
+          <thead className="border-b border-[#F5FAFC] text-xs font-semibold text-[#667982]">
             <tr>
               <th className="px-4 py-3.5">Date &amp; Time</th>
               <th className="px-4 py-3.5">Name</th>
@@ -260,14 +260,14 @@ export function LogsPage() {
               <th className="px-4 py-3.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
+          <tbody className="divide-y divide-[#F5FAFC]">
             {loading ? (
-              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">Loading order logs…</td></tr>
+              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">Loading order logs…</td></tr>
             ) : error && items.length === 0 ? (
-              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">Order logs could not be loaded.</td></tr>
+              <tr><td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">Order logs could not be loaded.</td></tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-5 py-16 text-center text-base text-[#64748B]">
+                <td colSpan={8} className="px-5 py-16 text-center text-base text-[#667982]">
                   No completed or cancelled customer logs yet.
                 </td>
               </tr>
@@ -275,30 +275,30 @@ export function LogsPage() {
               items.map((client) => {
                 const isDone = client.orderStatus === 'Done';
                 return (
-                  <tr key={client.id} className="hover:bg-[#F8FAFC]">
-                    <td className="px-4 py-3.5 text-xs text-[#64748B] tabular-nums">
+                  <tr key={client.id} className="hover:bg-[#F5FAFC]">
+                    <td className="px-4 py-3.5 text-xs text-[#667982] tabular-nums">
                       {formatDateTime(client.statusUpdatedAt ?? client.updatedAt)}
                     </td>
                     <td className="px-4 py-3.5">
-                      <p className="font-semibold text-[#0F172A]">{client.fullName}</p>
+                      <p className="font-semibold text-[#151515]">{client.fullName}</p>
                       {client.contactInfo && (
-                        <p className="text-xs text-[#64748B] tabular-nums">
+                        <p className="text-xs text-[#667982] tabular-nums">
                           {client.contactInfo.replace(/\s*·\s*/g, '  ')}
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A]">
+                    <td className="px-4 py-3.5 text-sm text-[#151515]">
                       {client.orderItem || '—'}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 text-sm text-[#151515] tabular-nums">
                       {client.quantity ?? 1}
                     </td>
-                    <td className="px-4 py-3.5 font-semibold text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 font-semibold text-[#151515] tabular-nums">
                       {typeof client.totalPrice === 'number' && client.totalPrice > 0
                         ? `₱${client.totalPrice.toLocaleString()}`
                         : '—'}
                     </td>
-                    <td className="px-4 py-3.5 text-sm text-[#0F172A] tabular-nums">
+                    <td className="px-4 py-3.5 text-sm text-[#151515] tabular-nums">
                       {typeof client.reservationFee === 'number' && client.reservationFee > 0
                         ? `₱${client.reservationFee.toLocaleString()}`
                         : 'No'}
@@ -324,7 +324,7 @@ export function LogsPage() {
                           setDeleteError(null);
                         }}
                         aria-label={`Delete log for ${client.fullName}`}
-                        className="rounded-lg p-2 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#DC2626] cursor-pointer"
+                        className="rounded-lg p-2 text-[#667982] hover:bg-[#F5FAFC] hover:text-[#DC2626] cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -337,7 +337,7 @@ export function LogsPage() {
         </table>
 
         {total > 20 && (
-          <div className="flex items-center justify-between border-t border-[#F1F5F9] px-5 py-3 text-xs text-[#64748B]">
+          <div className="flex items-center justify-between border-t border-[#F5FAFC] px-5 py-3 text-xs text-[#667982]">
             <span>
               Page {page} of {totalPages}
             </span>
@@ -374,12 +374,12 @@ export function LogsPage() {
           <form
             onSubmit={handleConfirmDelete}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#EAE6DF] bg-white p-4 space-y-4 shadow-xl sm:p-6"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
           >
-            <h2 className="text-lg font-bold text-[#0F172A]">
+            <h2 className="text-lg font-bold text-[#151515]">
               {deleteTarget === 'all' ? 'Delete All Logs?' : 'Delete Log Record?'}
             </h2>
-            <p className="text-sm leading-relaxed text-[#64748B]">
+            <p className="text-sm leading-relaxed text-[#667982]">
               {deleteTarget === 'all'
                 ? 'This deletes all Done and Cancelled records in Logs. Pending Customer Records and Message threads stay untouched.'
                 : `This removes the log entry for ${deleteTarget.fullName} while preserving message history.`}
@@ -394,14 +394,14 @@ export function LogsPage() {
                 value={reauthPin}
                 onChange={(e) => setReauthPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="6-digit Security PIN"
-                className="h-10 w-full rounded-xl border border-[#E2E8F0] px-3 text-sm tabular-nums"
+                className="h-10 w-full rounded-xl border border-[#DCE8ED] px-3 text-sm tabular-nums"
               />
             )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-sm text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+                className="rounded-xl border border-[#DCE8ED] px-4 py-2 text-sm text-[#667982] hover:bg-[#F5FAFC] cursor-pointer"
               >
                 Cancel
               </button>
