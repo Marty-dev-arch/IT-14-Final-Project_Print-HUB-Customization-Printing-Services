@@ -706,7 +706,7 @@ export function PublicLayout() {
         </div>
       </header>
 
-      <nav aria-label={t('Primary navigation')} className="mobile-bottom-nav lg:hidden">
+      <nav aria-label={t('Primary navigation')} className={`mobile-bottom-nav lg:hidden${headerHidden ? ' is-hidden' : ''}`}>
         {NAV_LINKS.map((item) => {
           const Icon = item.Icon;
           return (

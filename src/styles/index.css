@@ -605,6 +605,19 @@
   box-shadow: 0 8px 28px rgb(21 21 21 / 16%);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
+  transition: transform 280ms ease, opacity 180ms ease;
+}
+
+.mobile-bottom-nav.is-hidden {
+  transform: translate(-50%, calc(100% + 1rem));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mobile-bottom-nav:has(:focus-visible) {
+  transform: translateX(-50%);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .mobile-bottom-nav-link {
@@ -629,6 +642,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mobile-bottom-nav {
+    transition: none;
+  }
+
   .mobile-bottom-nav-link {
     transition: none;
   }
