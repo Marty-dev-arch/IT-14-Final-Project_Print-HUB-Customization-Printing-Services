@@ -350,6 +350,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
   // Dashboard Summary + Real-Data Charts
   router.get('/dashboard', async (_req, res) => {
     const inquiries = await store.listInquiries();
+    const orderInquiries = inquiries.filter((inquiry) => inquiry.serviceId !== 'General Inquiry');
     const clients = await store.listClients();
     const services = await store.getServices();
     const activities = await store.listActivityLogs({ page: 1, pageSize: 8 });
@@ -362,7 +363,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const linkedClientIds = new Set(
       inquiries.map((i) => i.customerId).filter((id): id is string => Boolean(id)),
     );
-    for (const inq of inquiries) {
+    for (const inq of orderInquiries) {
       if (inq.status === 'Pending') pending += 1;
       else if (inq.status === 'Answered') answered += 1;
       else if (inq.status === 'Completed') completed += 1;
@@ -376,7 +377,9 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       else if (orderStatus === 'Cancelled') cancelled += 1;
     }
 
-    const chartSeries = buildChartSeries(inquiries, clients);
+    const orderLinkedClientIds = new Set(orderInquiries.map((inquiry) => inquiry.customerId).filter((id): id is string => Boolean(id)));
+    const chartClients = clients.filter((client) => !linkedClientIds.has(client.id) || orderLinkedClientIds.has(client.id));
+    const chartSeries = buildChartSeries(orderInquiries, chartClients);
     const dailyVolume = chartSeries.daily.map((d) => ({
       date: d.label,
       label: d.label,
@@ -386,10 +389,10 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const serviceCounts = services.map((s) => ({
       serviceId: s.id,
       serviceName: s.serviceName,
-      count: inquiries.filter((i) => i.serviceId === s.id).length,
+      count: orderInquiries.filter((i) => i.serviceId === s.id).length,
     }));
 
-    const total = inquiries.length + clients.filter((client) => !linkedClientIds.has(client.id)).length;
+    const total = orderInquiries.length + clients.filter((client) => !linkedClientIds.has(client.id)).length;
     const unreadInquiries = inquiries.filter(
       (inquiry) => inquiry.serviceId === 'General Inquiry' && isInquiryUnreadByAdmin(inquiry),
     );
@@ -525,7 +528,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       actorIdentity: req.admin!.email,
       category: 'inquiries',
       action: 'INQUIRY_ACCEPTED',
-      description: `Accepted inquiry ${outcome.inquiry.referenceCode} into Customer Records.`,
+      description: `Accepted request ${outcome.inquiry.referenceCode}.`,
       targetType: 'inquiry',
       targetId: outcome.inquiry.id,
       metadata: { referenceCode: outcome.inquiry.referenceCode },
@@ -748,6 +751,40 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     res.status(201).json(saved);
   });
 
+  router.get('/users', async (req, res) => {
+    const search = cleanText(req.query.search);
+    const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 25) || 25));
+    const [accounts, inquiries] = await Promise.all([
+      store.listCustomerAccounts(search),
+      store.listInquiries({ status: 'All' }),
+    ]);
+    const registeredUsers = accounts.map((account) => {
+      const normalizedEmail = account.email.trim().toLowerCase();
+      const completedOrderCount = inquiries.filter((inquiry) =>
+        inquiry.status === 'Completed' &&
+        inquiry.serviceId !== 'General Inquiry' &&
+        ((account.customerId && inquiry.customerId === account.customerId) ||
+          inquiry.customerEmail?.trim().toLowerCase() === normalizedEmail ||
+          inquiry.customerContactSnapshot.toLowerCase().includes(normalizedEmail)),
+      ).length;
+      return {
+        id: account.id,
+        fullName: account.fullName,
+        email: account.email,
+        phoneNumber: account.phoneNumber ?? '',
+        emailVerified: Boolean(account.emailVerified),
+        signInMethod: account.googleSub ? 'Google' : 'Email and password',
+        createdAt: account.createdAt,
+        lastLoginAt: account.lastLoginAt,
+        completedOrderCount,
+      };
+    });
+    const total = registeredUsers.length;
+    const users = registeredUsers.slice((page - 1) * pageSize, page * pageSize);
+    res.json({ users, total, page, pageSize });
+  });
+
   // Customer Records Management (sorted, paginated, role + reauth guarded delete)
   router.get('/clients', async (req, res) => {
     const search = cleanText(req.query.search);
@@ -761,6 +798,16 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 12) || 12));
 
     let items = await store.listClients();
+    const historyByClient = new Map<string, Awaited<ReturnType<typeof store.getClientInquiries>>>();
+    if (scope === 'customer-records') {
+      await Promise.all(items.map(async (client) => {
+        historyByClient.set(client.id, await store.getClientInquiries(client.id));
+      }));
+      items = items.filter((client) =>
+        historyByClient.get(client.id)?.some((inquiry) => inquiry.status === 'Completed' && inquiry.serviceId !== 'General Inquiry') ||
+        client.orderStatus === 'Done',
+      );
+    }
     if (scope === 'pending') {
       items = items.filter((c) => (c.orderStatus ?? 'Pending') === 'Pending');
     } else if (scope === 'completed' || scope === 'done') {
@@ -838,10 +885,18 @@ export function createAdminOpsRouter(store: BackendStore): Router {
 
     let enriched = await Promise.all(
       items.map(async (c) => {
-        const linked = await store.getClientInquiries(c.id);
+        const linked = historyByClient.get(c.id) ?? await store.getClientInquiries(c.id);
+        const completed = linked.filter((inquiry) => inquiry.status === 'Completed' && inquiry.serviceId !== 'General Inquiry');
+        const legacyCompletedOnly = completed.length === 0 && c.orderStatus === 'Done';
+        const latestCompletedAt = completed
+          .map((inquiry) => inquiry.completedAt ?? inquiry.updatedAt)
+          .sort((first, second) => new Date(second).getTime() - new Date(first).getTime())[0]
+          ?? (legacyCompletedOnly ? c.statusUpdatedAt ?? c.updatedAt : undefined);
         return {
           ...c,
           inquiryCount: linked.length,
+          completedOrderCount: completed.length || (legacyCompletedOnly ? 1 : 0),
+          latestCompletedAt,
           referenceCode: linked[0]?.referenceCode ?? `CL-${c.id.slice(0, 6).toUpperCase()}`,
         };
       }),

@@ -88,10 +88,10 @@ function CustomerAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string 
 
 export function MessagesPage() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const initialId = searchParams.get('id') || '';
 
-  const [tab, setTab] = useState<InboxTab>(() => searchParams.get('folder') === 'history' ? 'history' : 'all');
+  const tab: InboxTab = searchParams.get('folder') === 'history' ? 'history' : 'all';
   const [search, setSearch] = useState('');
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialId);
@@ -350,61 +350,24 @@ export function MessagesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col w-full space-y-4 overflow-hidden">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Message</h1>
-          <p className="mt-1 text-sm text-[#667982]">Here are your customer messages</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Message views">
+      {tab === 'history' && (
+        <div className="flex shrink-0 justify-end">
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === 'all'}
+            disabled={inquiries.length === 0}
             onClick={() => {
-              setTab('all');
-              searchParams.delete('status');
-              setSearchParams(searchParams, { replace: true });
+              setClearHistoryOpen(true);
+              setNeedsPin(false);
+              setReauthPin('');
+              setClearError(null);
             }}
-            className={`rounded-xl border px-4 py-2 text-xs transition-colors cursor-pointer ${
-              tab === 'all'
-                ? 'border-[#0799bf] bg-[#0799bf] font-semibold text-white'
-                : 'border-[#DCE8ED] bg-white font-medium text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf]'
-            }`}
+            className={`btn-admin-danger py-2 px-3.5 text-xs ${clearHistoryOpen ? 'is-active' : ''}`}
           >
-            All Messages
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Delete All
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'history'}
-            onClick={() => setTab('history')}
-            className={`rounded-xl border px-4 py-2 text-xs transition-colors cursor-pointer ${
-              tab === 'history'
-                ? 'border-[#0799bf] bg-[#0799bf] font-semibold text-white'
-                : 'border-[#DCE8ED] bg-white font-medium text-[#536F79] hover:bg-[#F5FAFC] hover:text-[#151515] active:border-[#38BDF8] active:bg-[#E4F8FC] active:text-[#0799bf]'
-            }`}
-          >
-            Message History
-          </button>
-          {tab === 'history' && (
-            <button
-              type="button"
-              disabled={inquiries.length === 0}
-              onClick={() => {
-                setClearHistoryOpen(true);
-                setNeedsPin(false);
-                setReauthPin('');
-                setClearError(null);
-              }}
-              className={`btn-admin-danger py-2 px-3.5 text-xs ${clearHistoryOpen ? 'is-active' : ''}`}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Delete All
-            </button>
-          )}
         </div>
-      </div>
+      )}
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">

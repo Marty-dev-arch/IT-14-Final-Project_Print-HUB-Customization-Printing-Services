@@ -21,7 +21,6 @@ import {
   DuotoneClientsIcon,
   DuotoneHomeIcon,
   DuotoneMessageIcon,
-  DuotoneReceiptIcon,
 } from './DuotoneIcons';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
@@ -31,11 +30,11 @@ import type { InquiryItem } from '../types';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: DuotoneHomeIcon },
-  { to: '/order-request', label: 'Order Request', icon: ClipboardCheck },
-  { to: '/messages', label: 'Message', icon: DuotoneMessageIcon },
-  { to: '/clients', label: 'Customer Record', icon: DuotoneClientsIcon },
+  { to: '/order-request', label: 'Order Requests', icon: ClipboardCheck },
+  { to: '/messages', label: 'Messages / Chat', icon: DuotoneMessageIcon },
+  { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
-  { to: '/logs', label: 'Logs', icon: DuotoneReceiptIcon },
+  { to: '/users', label: 'User Management', icon: UserRound },
 ] as const;
 
 const GUIDE_SECTIONS = [
@@ -46,23 +45,23 @@ const GUIDE_SECTIONS = [
   },
   {
     id: 'messages',
-    title: 'Message',
-    body: 'View customer conversations, reply with text or emojis, and attach photos. Order requests are handled separately in Order Request.',
+    title: 'Messages / Chat',
+    body: 'View customer conversations, reply with text or emojis, and attach photos. Order requests are handled separately in Order Requests.',
   },
   {
     id: 'requests',
-    title: 'Order Request',
+    title: 'Order Requests',
     body: 'Search and filter all customer requests, including archived requests, then open any request to review its conversation.',
   },
   {
     id: 'clients',
     title: 'Customer Records',
-    body: 'Track pending customer orders, quantity, total PHP price, and reservation fees. Marking an order Done or Cancelled moves it into Logs automatically.',
+    body: 'Review customers with at least one completed order and open their completed-order history. New customers appear here after their first order is marked Completed.',
   },
   {
-    id: 'logs',
-    title: 'Logs & CSV Export',
-    body: 'Review Done and Cancelled orders, filter by exact Date and Time, and export records cleanly as a CSV spreadsheet.',
+    id: 'users',
+    title: 'User Management',
+    body: 'See every customer account created on the website, including accounts that have not placed an order yet.',
   },
   {
     id: 'services',

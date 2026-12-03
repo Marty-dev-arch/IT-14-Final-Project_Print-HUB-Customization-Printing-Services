@@ -46,7 +46,12 @@ export function OrderRequestPage() {
   const detailId = searchParams.get('id') ?? '';
   const [requests, setRequests] = useState<InquiryItem[]>([]);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<RequestFilter>('All');
+  const [filter, setFilter] = useState<RequestFilter>(() => {
+    const initialStatus = searchParams.get('status');
+    return ['Pending', 'Answered', 'Completed', 'Cancelled'].includes(initialStatus ?? '')
+      ? initialStatus as InquiryStatus
+      : 'All';
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
@@ -61,6 +66,13 @@ export function OrderRequestPage() {
   const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
   const replyInFlight = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const requestedStatus = searchParams.get('status');
+    setFilter(['Pending', 'Answered', 'Completed', 'Cancelled'].includes(requestedStatus ?? '')
+      ? requestedStatus as InquiryStatus
+      : 'All');
+  }, [searchParams]);
 
   const loadRequests = useCallback(async (silent = false) => {
     setError(null);
@@ -199,7 +211,7 @@ export function OrderRequestPage() {
       setSelectedRequest(data.inquiry);
       await loadRequests(true);
       notifyAdminNotificationCountsChanged();
-      setDetailSuccess('Request accepted and linked to the customer record.');
+      setDetailSuccess('Request accepted. Customer Records will include it after it is marked Completed.');
     } catch (err) {
       setDetailError(err instanceof Error ? err.message : 'Unable to accept this request.');
     } finally {
@@ -294,7 +306,7 @@ export function OrderRequestPage() {
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Customer orders</p>
-          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Order Request</h1>
+          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Order Requests</h1>
           <p className="mt-1 max-w-2xl text-sm text-[#667982]">Review order requests, update their status, and reply to customers here. Customer messages stay in Messages.</p>
         </div>
         <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
@@ -484,7 +496,7 @@ export function OrderRequestPage() {
                   </section>
 
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <h3 className="text-sm font-bold text-[#151515]">Customer record</h3><p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.acceptedAt ? 'This request is linked to the customer record.' : 'Accepting links this request to an existing customer or creates a record.'}</p>
+                    <h3 className="text-sm font-bold text-[#151515]">Customer history</h3><p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order will be added to Customer Records after its status is marked Completed.'}</p>
                     <div className="mt-3 space-y-2">
                       {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-4 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
                       {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}

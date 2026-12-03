@@ -99,10 +99,10 @@ export function DashboardPage() {
   });
 
   const kpiItems = [
-    { label: 'Total Inquiries', value: counts.total, note: 'All customer requests', icon: Layers, to: '/messages', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Pending', value: counts.pending, note: 'Awaiting a reply', icon: Clock3, to: '/messages?status=Pending', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Answered', value: counts.answered, note: 'Replied to customers', icon: MessageSquare, to: '/messages?status=Answered', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Completed', value: counts.completed, note: 'Finished inquiries', icon: CheckCircle2, to: '/logs', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
+    { label: 'Total Order Requests', value: counts.total, note: 'All customer orders', icon: Layers, to: '/order-request', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
+    { label: 'Pending', value: counts.pending, note: 'Awaiting a reply', icon: Clock3, to: '/order-request?status=Pending', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
+    { label: 'Answered', value: counts.answered, note: 'Replied to customers', icon: MessageSquare, to: '/order-request?status=Answered', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
+    { label: 'Completed', value: counts.completed, note: 'Finished orders', icon: CheckCircle2, to: '/order-request?status=Completed', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
   ] as const;
 
   return (
@@ -146,10 +146,10 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-[20px] font-bold tracking-tight text-[#151515]">Inquiry Activity</h2>
+                <h2 className="text-[20px] font-bold tracking-tight text-[#151515]">Order Request Activity</h2>
                 <span className="rounded-full bg-[#E4F8FC] px-3 py-1 text-xs font-semibold text-[#087fa1] tabular-nums">{totalForPeriod} inquiries</span>
               </div>
-              <p className="mt-1 text-sm text-[#667982]">Customer inquiries over time</p>
+              <p className="mt-1 text-sm text-[#667982]">Customer order requests over time</p>
             </div>
             <div className="flex items-center gap-1 rounded-full border border-[#DCE8ED] bg-[#F5FAFC] p-1" role="group" aria-label="Chart period">
               {(['daily', 'weekly', 'monthly'] as const).map((key) => (

@@ -243,6 +243,8 @@ export interface BackendStore {
   getServiceOverrides(): Promise<ServiceRecord[]>;
   saveServiceOverride(service: ServiceRecord): Promise<void>;
   listAdmins(): Promise<AdminRecord[]>;
+  listCustomerAccounts(search?: string): Promise<CustomerAccountRecord[]>;
+  linkCustomerAccountToCustomer(email: string, customerId: string): Promise<void>;
   findAdminByEmail(email: string): Promise<AdminRecord | null>;
   findAdminById(id: string): Promise<AdminRecord | null>;
   upsertProvisionedAdmin(admin: Omit<AdminRecord, 'id' | 'createdAt'> & { id?: string }): Promise<AdminRecord>;

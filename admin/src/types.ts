@@ -74,6 +74,20 @@ export interface ClientItem {
   updatedAt: string;
   inquiryCount?: number;
   referenceCode?: string | null;
+  completedOrderCount?: number;
+  latestCompletedAt?: string;
+}
+
+export interface RegisteredUserItem {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+  emailVerified: boolean;
+  signInMethod: 'Google' | 'Email and password';
+  createdAt: string;
+  lastLoginAt: string;
+  completedOrderCount: number;
 }
 
 export interface ActivityLogItem {
