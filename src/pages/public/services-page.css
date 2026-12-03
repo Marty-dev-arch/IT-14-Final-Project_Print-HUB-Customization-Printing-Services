@@ -399,7 +399,7 @@
   border: 1px solid rgb(220 232 236 / 88%);
   border-radius: 50%;
   background: transparent;
-  color: #647881;
+  color: #dc2626;
   cursor: pointer;
   box-shadow: 0 3px 10px rgb(9 29 39 / 9%);
   transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
@@ -407,13 +407,13 @@
 
 .service-catalog-card__favorite:hover {
   transform: scale(1.06);
-  color: #e45c87;
+  color: #b91c1c;
 }
 
 .service-catalog-card__favorite.is-favorite {
   border-color: #ffd1de;
   background: transparent;
-  color: #e94e7e;
+  color: #dc2626;
 }
 
 .service-catalog-card__favorite.is-favorite svg {
