@@ -765,6 +765,7 @@
 
   .what-we-print-search {
     width: 100%;
+    flex: 0 0 auto;
     min-height: 52px;
     border-radius: 13px;
   }
