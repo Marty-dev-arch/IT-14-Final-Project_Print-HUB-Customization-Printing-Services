@@ -775,7 +775,7 @@
   }
 
   .what-we-print-filters {
-    align-self: flex-start;
+    align-self: flex-end;
   }
 
   .what-we-print-category-list {
@@ -800,7 +800,7 @@
   }
 
   .what-we-print-filters {
-    align-self: flex-start;
+    align-self: flex-end;
     max-width: 100%;
     flex-wrap: wrap;
     border-radius: 18px;
