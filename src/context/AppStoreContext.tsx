@@ -259,9 +259,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           return localRepository.upsertRemoteInquiry(inquiry);
         });
         if (hasChanged) setSnapshot(localRepository.getSnapshot());
-        if (synced.length && !activeChatInquiryId) {
-          setActiveChatInquiryIdState(synced[0]!.id);
-          try { window.localStorage.setItem(ACTIVE_CHAT_INQUIRY_KEY, synced[0]!.id); } catch { /* ignore */ }
+        const chatThreads = synced.filter((inquiry) => inquiry.serviceId === 'General Inquiry');
+        const selectedChatThread = chatThreads.find((inquiry) => inquiry.id === activeChatInquiryId);
+        if (!selectedChatThread) {
+          // Requests are synced in the same collection as chat threads. Never
+          // use an order request as the active customer chat conversation.
+          const nextChatThreadId = chatThreads[0]?.id ?? null;
+          setActiveChatInquiryIdState(nextChatThreadId);
+          try {
+            if (nextChatThreadId) window.localStorage.setItem(ACTIVE_CHAT_INQUIRY_KEY, nextChatThreadId);
+            else window.localStorage.removeItem(ACTIVE_CHAT_INQUIRY_KEY);
+          } catch { /* ignore */ }
         }
         setCustomerRequestSyncStatus('connected');
       } catch {
@@ -475,7 +483,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!res.ok || !data.inquiry) throw new Error(data.error || 'Unable to save your request. Please try again.');
       const synced = localRepository.upsertRemoteInquiry(data.inquiry);
       refreshSnapshot();
-      setActiveChatInquiryId(synced.id);
+      if (synced.serviceId === 'General Inquiry') {
+        setActiveChatInquiryId(synced.id);
+      }
       setPublicInquiryCount((prev) => {
         const next = prev + 1;
         try { window.localStorage.setItem(PUBLIC_INQUIRY_COUNT_KEY, String(next)); } catch { /* ignore */ }

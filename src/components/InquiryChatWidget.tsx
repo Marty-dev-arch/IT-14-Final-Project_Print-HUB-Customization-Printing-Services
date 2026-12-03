@@ -375,7 +375,10 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     };
   }, [isChatOpen]);
 
-  const activeInquiry = activeChatInquiryId ? getInquiryById(activeChatInquiryId) : undefined;
+  const selectedChatInquiry = activeChatInquiryId ? getInquiryById(activeChatInquiryId) : undefined;
+  const activeInquiry = selectedChatInquiry?.serviceId === 'General Inquiry'
+    ? selectedChatInquiry
+    : undefined;
 
   useEffect(() => {
     if (
