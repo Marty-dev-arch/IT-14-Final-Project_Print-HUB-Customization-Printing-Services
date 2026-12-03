@@ -525,7 +525,7 @@ export function MessagesPage() {
 
               </div>
 
-              <div role="log" aria-label="Conversation messages" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#F5FAFC]/60 p-4 sm:p-6">
+              <div role="log" aria-label="Conversation messages" aria-live="polite" className="scrollbar-hidden min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#F5FAFC]/60 p-4 sm:p-6">
                 <div className="flex flex-col items-start gap-1">
                   <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[#DCE8ED] bg-white px-4 py-3 text-sm text-[#151515]">
                     <p className="whitespace-pre-wrap">{detail.inquiry.message}</p>
