@@ -660,7 +660,7 @@ export function MessagesPage() {
                     <ImagePlus className="h-4 w-4" aria-hidden="true" />
                   </button>
 
-                  <div className="relative min-w-0 flex-1">
+                  <div className="relative min-w-0 flex-1 translate-y-2">
                     {emojiOpen && (
                       <div className="absolute bottom-[calc(100%+0.5rem)] right-0 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap justify-end gap-1 rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] px-2.5 py-1.5 shadow-lg">
                         {ADMIN_EMOJIS.map((em) => (
