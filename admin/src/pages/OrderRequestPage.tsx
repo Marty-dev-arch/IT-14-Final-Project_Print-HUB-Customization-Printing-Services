@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
 import { Archive, Check, ClipboardCheck, Clock3, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
@@ -387,7 +388,7 @@ export function OrderRequestPage() {
         )}
       </section>
 
-      {detailId && (
+      {detailId && createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-transparent p-3 backdrop-blur-lg sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
@@ -431,7 +432,8 @@ export function OrderRequestPage() {
               </div>
             ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {pendingDecision && (
