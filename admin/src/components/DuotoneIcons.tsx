@@ -47,19 +47,3 @@ export function DuotoneClientsIcon(props: IconProps) {
     </svg>
   );
 }
-
-/** Logs scalloped receipt duotone icon */
-export function DuotoneReceiptIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <path
-        d="M5 4.8A1.8 1.8 0 0 1 6.8 3h10.4A1.8 1.8 0 0 1 19 4.8V20.2c0 .6-.7.9-1.2.5l-1.5-1.2a1 1 0 0 0-1.3 0l-1.5 1.2a1 1 0 0 1-1.3 0l-1.5-1.2a1 1 0 0 0-1.3 0l-1.5 1.2a1 1 0 0 1-1.3 0l-1.5-1.2c-.5-.4-1.1-.1-1.1.5V4.8Z"
-        fill="currentColor"
-        fillOpacity={0.16}
-      />
-      <path d="M8.5 8.5h7" />
-      <path d="M8.5 12h7" />
-      <path d="M8.5 15.5h4.2" />
-    </svg>
-  );
-}

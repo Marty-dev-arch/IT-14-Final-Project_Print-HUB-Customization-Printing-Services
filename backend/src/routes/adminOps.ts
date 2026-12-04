@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router } from 'express';
 import type { BackendStore, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
 import {
   getClientIp,
@@ -353,8 +353,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const orderInquiries = inquiries.filter((inquiry) => inquiry.serviceId !== 'General Inquiry');
     const clients = await store.listClients();
     const services = await store.getServices();
-    const activities = await store.listActivityLogs({ page: 1, pageSize: 8 });
-    const secLogs = await store.listSecurityLogs({ page: 1, pageSize: 5 });
 
     let pending = 0;
     let answered = 0;
@@ -410,8 +408,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       chartSeries,
       serviceDemand: serviceCounts,
       recentInquiries: unreadInquiries.slice(0, 8),
-      recentActivities: activities.items,
-      recentSecurityAlerts: secLogs.items,
     });
   });
 
@@ -777,6 +773,10 @@ export function createAdminOpsRouter(store: BackendStore): Router {
   router.get('/clients', async (req, res) => {
     const search = cleanText(req.query.search);
     const scope = cleanText(req.query.scope);
+    if (scope === 'logs') {
+      res.status(404).json({ error: 'Logs have been removed.' });
+      return;
+    }
     const dateFilter = cleanText(req.query.date);
     const fromTime = cleanText(req.query.fromTime);
     const toTime = cleanText(req.query.toTime);
@@ -804,10 +804,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       items = items.filter((c) => c.orderStatus === 'Done');
     } else if (scope === 'cancelled') {
       items = items.filter((c) => c.orderStatus === 'Cancelled');
-    } else if (scope === 'logs') {
-      items = items.filter((c) =>
-        (c.orderStatus === 'Done' || c.orderStatus === 'Cancelled') && !c.isLogArchived,
-      );
     }
 
     if (dateFilter || fromTime || toTime || timeQuery) {
@@ -1013,65 +1009,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     res.json({ client: updated });
   });
 
-  const archiveAllLogs = async (req: AuthenticatedAdminRequest, res: Response) => {
-    const archivedCount = await store.archiveAllLogClients();
-    await store.appendActivityLog({
-      actorType: 'admin',
-      actorId: req.admin!.id,
-      actorIdentity: req.admin!.email,
-      category: 'clients',
-      action: 'CLIENT_LOGS_ARCHIVED',
-      description: `Archived ${archivedCount} completed/cancelled customer log(s); order history remains linked to Customer Records.`,
-      targetType: 'client',
-      targetId: null,
-      metadata: { archivedCount },
-    });
-    res.json({ archivedCount });
-  };
-
-  const logArchiveAccess = requireAdminSession(store, {
-    minStage: 'mfa_verified',
-    allowedRoles: ['owner', 'admin'],
-    requireReauthMinutes: 5,
-  });
-
-  router.post('/clients/logs/archive-all', logArchiveAccess, archiveAllLogs);
-  // Keep the old route safe for deployed clients while the admin UI updates.
-  router.delete('/clients/logs/all', logArchiveAccess, archiveAllLogs);
-
-  router.post(
-    '/clients/:id/log/archive',
-    requireAdminSession(store, {
-      minStage: 'mfa_verified',
-      allowedRoles: ['owner', 'admin'],
-      requireReauthMinutes: 5,
-    }),
-    async (req: AuthenticatedAdminRequest, res) => {
-      const id = cleanText(req.params.id);
-      if (!isValidId(id)) {
-        res.status(400).json({ error: 'Invalid client ID.' });
-        return;
-      }
-      const archived = await store.archiveClientLog(id);
-      if (!archived) {
-        res.status(404).json({ error: 'Order log not found or already archived.' });
-        return;
-      }
-      await store.appendActivityLog({
-        actorType: 'admin',
-        actorId: req.admin!.id,
-        actorIdentity: req.admin!.email,
-        category: 'clients',
-        action: 'CLIENT_LOG_ARCHIVED',
-        description: `Archived order log for customer ${id}; completed-order history remains linked.`,
-        targetType: 'client',
-        targetId: id,
-        metadata: {},
-      });
-      res.json({ archived: true });
-    },
-  );
-
   router.delete(
     '/clients/:id',
     requireAdminSession(store, {
@@ -1114,31 +1051,6 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       res.json(outcome);
     },
   );
-
-  // Immutable Activity & Security Logs (Read-only endpoints)
-  router.get('/logs/activity', async (req, res) => {
-    const result = await store.listActivityLogs({
-      search: cleanText(req.query.search),
-      category: cleanText(req.query.category),
-      from: cleanText(req.query.from),
-      to: cleanText(req.query.to),
-      page: Number(req.query.page ?? 1) || 1,
-      pageSize: Number(req.query.pageSize ?? 20) || 20,
-    });
-    res.json(result);
-  });
-
-  router.get('/logs/security', async (req, res) => {
-    const result = await store.listSecurityLogs({
-      search: cleanText(req.query.search),
-      severity: cleanText(req.query.severity),
-      from: cleanText(req.query.from),
-      to: cleanText(req.query.to),
-      page: Number(req.query.page ?? 1) || 1,
-      pageSize: Number(req.query.pageSize ?? 20) || 20,
-    });
-    res.json(result);
-  });
 
   // Active Sessions Monitoring & Revocation
   router.get('/sessions', async (req: AuthenticatedAdminRequest, res) => {

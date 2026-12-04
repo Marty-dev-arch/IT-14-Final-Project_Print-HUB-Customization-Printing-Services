@@ -10,7 +10,6 @@ import {
   ChevronRight,
   HelpCircle,
   LogOut,
-  ScrollText,
   Settings,
   Shield,
   Menu,
@@ -38,9 +37,7 @@ const NAV_ITEMS = [
   { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
   { to: '/users', label: 'User Management', icon: UserRound },
-  { to: '/logs', label: 'Logs', icon: ScrollText },
   { to: '/sessions', label: 'Sessions', icon: Shield },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
 const GUIDE_SECTIONS = [
@@ -68,11 +65,6 @@ const GUIDE_SECTIONS = [
     id: 'users',
     title: 'User Management',
     body: 'See every customer account created on the website, including accounts that have not placed an order yet.',
-  },
-  {
-    id: 'logs',
-    title: 'Logs',
-    body: 'Review order log summaries, account activity, and security events. Archiving an order log hides the summary from Logs while preserving the customer record and completed-order history.',
   },
   {
     id: 'sessions',
@@ -264,7 +256,7 @@ export function AdminShell() {
 
     const rect = button.getBoundingClientRect();
     const width = Math.min(248, window.innerWidth - 24);
-    const cardHeight = 196;
+    const cardHeight = 240;
     const gutter = 12;
     const isRtl = window.getComputedStyle(document.documentElement).direction === 'rtl';
     const preferredLeft = isRtl ? rect.left - width - 6 : rect.right + 6;
@@ -453,7 +445,7 @@ export function AdminShell() {
       <main id="admin-main-content" tabIndex={-1} className={`admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9 ${location.pathname === '/messages' ? 'min-h-0 overflow-hidden' : ''}`}>
         <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
           <div className="flex items-center text-sm text-[#667982]">
-            <span className="font-semibold text-[#151515]">{currentPage?.label ?? 'Dashboard'}</span>
+            <span className="font-semibold text-[#151515]">{currentPage?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Dashboard')}</span>
           </div>
           <div className="flex items-center gap-3 sm:gap-5">
             <button
@@ -646,6 +638,19 @@ export function AdminShell() {
               </span>
             </div>
             <div className="my-2 h-px bg-[#DCE8ED]" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setMobileOpen(false);
+                navigate('/settings');
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+              <span>Settings</span>
+            </button>
             <button
               type="button"
               role="menuitem"

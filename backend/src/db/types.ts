@@ -158,7 +158,6 @@ export interface CustomerRecord {
   orderDate?: string;
   orderStatus?: ClientOrderStatus;
   statusUpdatedAt?: string;
-  isLogArchived?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -361,8 +360,6 @@ export interface BackendStore {
     },
   ): Promise<CustomerRecord | null>;
   deleteClient(id: string): Promise<{ deletedClientId: string; archivedInquiryCount: number } | null>;
-  archiveClientLog(id: string): Promise<boolean>;
-  archiveAllLogClients(): Promise<number>;
   appendActivityLog(log: Omit<ActivityLogRecord, 'id' | 'createdAt'>): Promise<ActivityLogRecord>;
   listActivityLogs(filters?: {
     search?: string;

@@ -4,7 +4,6 @@ import { AdminAuthProvider } from './context/AdminAuthContext';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
-import { LogsPage } from './pages/LogsPages';
 import { MessagesPage } from './pages/MessagesPage';
 import { OrderRequestPage } from './pages/OrderRequestPage';
 import { ServicesSetupPage } from './pages/ServicesSetupPage';
@@ -26,7 +25,6 @@ export function App() {
           <Route path="/users" element={<UserManagementPage />} />
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/logs" element={<LogsPage />} />
           <Route path="/services-setup" element={<ServicesSetupPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

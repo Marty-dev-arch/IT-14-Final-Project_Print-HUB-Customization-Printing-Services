@@ -89,29 +89,6 @@ export interface RegisteredUserItem {
   lastLoginAt: string;
 }
 
-export interface ActivityLogItem {
-  id: string;
-  actorType: string;
-  actorIdentity: string;
-  category: string;
-  action: string;
-  description: string;
-  targetType: string | null;
-  targetId: string | null;
-  createdAt: string;
-}
-
-export interface SecurityLogItem {
-  id: string;
-  eventType: string;
-  severity: 'info' | 'warn' | 'critical';
-  actorIdentity: string;
-  ipAddress: string;
-  description: string;
-  targetId: string | null;
-  createdAt: string;
-}
-
 export interface ActiveSessionItem {
   id: string;
   adminId: string;
@@ -141,6 +118,4 @@ export interface DashboardPayload {
   };
   serviceDemand: Array<{ serviceId: string; serviceName: string; count: number }>;
   recentInquiries: InquiryItem[];
-  recentActivities: ActivityLogItem[];
-  recentSecurityAlerts: SecurityLogItem[];
 }

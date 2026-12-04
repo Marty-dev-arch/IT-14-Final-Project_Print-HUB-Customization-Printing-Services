@@ -383,7 +383,6 @@ export class LocalFileStore implements BackendStore {
         this.data.customers = this.data.customers.map((c) => ({
           ...c,
           contactInfo: stripLegacyDotEmail(c.contactInfo),
-          isLogArchived: Boolean(c.isLogArchived),
           orderStatus:
             (c.orderStatus as string | undefined) === 'In Progress'
               ? 'Pending'
@@ -1255,7 +1254,6 @@ export class LocalFileStore implements BackendStore {
         linkedCustomer.totalPrice = prev.totalPrice ?? pricing.totalPrice;
         linkedCustomer.reservationFee = prev.reservationFee ?? pricing.reservationFee;
         linkedCustomer.orderDate = prev.submittedAt.slice(0, 10);
-        linkedCustomer.isLogArchived = false;
       }
       const linkedOrders = this.data.inquiries.filter((inquiry) =>
         inquiry.customerId === linkedCustomer!.id && inquiry.serviceId !== 'General Inquiry',
@@ -1566,7 +1564,6 @@ export class LocalFileStore implements BackendStore {
       orderDate: input.orderDate?.trim() || now.slice(0, 10),
       orderStatus: input.orderStatus ?? 'Pending',
       statusUpdatedAt: now,
-      isLogArchived: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -1607,7 +1604,6 @@ export class LocalFileStore implements BackendStore {
         input.reservationFee !== undefined ? input.reservationFee : prev.reservationFee,
       orderDate: input.orderDate !== undefined ? input.orderDate.trim() : prev.orderDate,
       orderStatus: nextStatus,
-      isLogArchived: nextStatus === 'Done' || statusChanged ? false : prev.isLogArchived,
       statusUpdatedAt: statusChanged ? now : (prev.statusUpdatedAt ?? prev.updatedAt),
       updatedAt: now,
     };
@@ -1639,28 +1635,6 @@ export class LocalFileStore implements BackendStore {
     });
     this.persist();
     return { deletedClientId: id, archivedInquiryCount };
-  }
-
-  async archiveClientLog(id: string): Promise<boolean> {
-    const customer = this.data.customers.find((item) => item.id === id);
-    if (!customer || (customer.orderStatus !== 'Done' && customer.orderStatus !== 'Cancelled')) return false;
-    customer.isLogArchived = true;
-    customer.updatedAt = new Date().toISOString();
-    this.persist();
-    return true;
-  }
-
-  async archiveAllLogClients(): Promise<number> {
-    const logs = this.data.customers.filter((customer) =>
-      (customer.orderStatus === 'Done' || customer.orderStatus === 'Cancelled') && !customer.isLogArchived,
-    );
-    const now = new Date().toISOString();
-    for (const customer of logs) {
-      customer.isLogArchived = true;
-      customer.updatedAt = now;
-    }
-    if (logs.length) this.persist();
-    return logs.length;
   }
 
   async deleteAllMessageHistory(): Promise<{ deletedCount: number }> {
@@ -3196,7 +3170,6 @@ export class SupabaseStore implements BackendStore {
             ? 'Pending'
             : ((c.order_status as ClientOrderStatus) || 'Pending'),
         statusUpdatedAt: String(c.status_updated_at ?? c.updated_at),
-        isLogArchived: Boolean(c.is_log_archived),
         createdAt: String(c.created_at),
         updatedAt: String(c.updated_at),
       }))
@@ -3225,7 +3198,6 @@ export class SupabaseStore implements BackendStore {
           ? 'Pending'
           : ((data.order_status as ClientOrderStatus) || 'Pending'),
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
-      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
@@ -3265,7 +3237,6 @@ export class SupabaseStore implements BackendStore {
         reservation_fee: input.reservationFee ?? null,
         order_date: input.orderDate?.trim() || now.slice(0, 10),
         order_status: input.orderStatus ?? 'Pending',
-        is_log_archived: false,
         status_updated_at: now,
       })
       .select('*')
@@ -3286,7 +3257,6 @@ export class SupabaseStore implements BackendStore {
       orderDate: String(data.order_date ?? String(data.created_at).slice(0, 10)),
       orderStatus: (data.order_status as ClientOrderStatus) || 'Pending',
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
-      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
@@ -3323,7 +3293,6 @@ export class SupabaseStore implements BackendStore {
     if (input.orderStatus !== undefined) {
       patch.order_status = input.orderStatus;
       if (input.orderStatus !== existing.orderStatus) patch.status_updated_at = now;
-      if (input.orderStatus === 'Done' || input.orderStatus !== existing.orderStatus) patch.is_log_archived = false;
     }
 
     const { data, error } = await this.db
@@ -3349,7 +3318,6 @@ export class SupabaseStore implements BackendStore {
       orderDate: String(data.order_date ?? String(data.created_at).slice(0, 10)),
       orderStatus: (data.order_status as ClientOrderStatus) || 'Pending',
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
-      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
@@ -3373,29 +3341,6 @@ export class SupabaseStore implements BackendStore {
     const { error: deleteError } = await this.db.from('customers').delete().eq('id', id);
     if (deleteError) throw new Error(deleteError.message || 'Unable to delete the customer record.');
     return { deletedClientId: id, archivedInquiryCount: linked?.length ?? 0 };
-  }
-
-  async archiveClientLog(id: string): Promise<boolean> {
-    const { data, error } = await this.db
-      .from('customers')
-      .update({ is_log_archived: true, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .in('order_status', ['Done', 'Cancelled'])
-      .select('id')
-      .maybeSingle();
-    if (error) throw new Error(error.message || 'Unable to archive this order log.');
-    return Boolean(data);
-  }
-
-  async archiveAllLogClients(): Promise<number> {
-    const { data, error } = await this.db
-      .from('customers')
-      .update({ is_log_archived: true, updated_at: new Date().toISOString() })
-      .in('order_status', ['Done', 'Cancelled'])
-      .eq('is_log_archived', false)
-      .select('id');
-    if (error) throw new Error(error.message || 'Unable to archive order logs.');
-    return data?.length ?? 0;
   }
 
   async deleteAllMessageHistory(): Promise<{ deletedCount: number }> {

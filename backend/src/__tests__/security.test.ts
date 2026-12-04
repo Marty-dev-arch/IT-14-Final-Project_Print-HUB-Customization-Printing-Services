@@ -418,7 +418,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(sqli.status).toBe(400);
   });
 
-  it('12. Enforces immutable append-only audit logs with zero stored secrets', async () => {
+  it('12. Removes Logs API access while keeping stored security records free of secrets', async () => {
     const auth = await authenticateOwner(ctx.app, ctx.totpSecret);
 
     const mutAct = await request(ctx.app)
@@ -430,8 +430,9 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const secLogs = await request(ctx.app)
       .get('/api/admin/logs/security')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(secLogs.status).toBe(200);
-    const dumped = JSON.stringify(secLogs.body);
+    expect(secLogs.status).toBe(404);
+    const storedSecLogs = await ctx.store.listSecurityLogs({ page: 1, pageSize: 100 });
+    const dumped = JSON.stringify(storedSecLogs.items);
     expect(dumped).not.toContain('StrongOwner@2026!');
     expect(dumped).not.toContain('246810');
     expect(dumped).not.toContain(ctx.totpSecret);
@@ -546,7 +547,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(adminReply?.responseText).toContain('Ready for pickup');
   });
 
-  it('16. Tracks admin availability, customer privacy, seen/accept/decline, and completed order logs', async () => {
+  it('16. Tracks availability and preserves completed order history after Logs removal', async () => {
     const offlineHealth = await request(ctx.app).get('/api/health');
     expect(offlineHealth.status).toBe(200);
     expect(offlineHealth.body.adminOnline).toBe(false);
@@ -696,10 +697,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(pendingClients.body.clients.some((c: { id: string }) => c.id === clientAId)).toBe(false);
 
-    const logClients = await request(ctx.app)
+    const removedLogsScope = await request(ctx.app)
       .get('/api/admin/clients?scope=logs&sort=date_desc')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(logClients.body.clients.some((c: { id: string }) => c.id === clientAId)).toBe(true);
+    expect(removedLogsScope.status).toBe(404);
 
     // A repeat inquiry from the same customer creates a separate order request.
     const secondAlice = await request(ctx.app)
@@ -794,17 +795,16 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(deleteCompletedCustomer.status).toBe(409);
     expect(deleteCompletedCustomer.body.error).toMatch(/completed order history/i);
 
-    const archiveAllLogs = await request(ctx.app)
+    const removedArchiveAction = await request(ctx.app)
       .post('/api/admin/clients/logs/archive-all')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
-    expect(archiveAllLogs.status).toBe(200);
-    expect(archiveAllLogs.body.archivedCount).toBe(2);
+    expect(removedArchiveAction.status).toBe(404);
 
-    const logsAfterClear = await request(ctx.app)
+    const removedLogsScopeAfterAction = await request(ctx.app)
       .get('/api/admin/clients?scope=logs')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(logsAfterClear.body.clients).toHaveLength(0);
+    expect(removedLogsScopeAfterAction.status).toBe(404);
 
     const pendingRecords = await request(ctx.app)
       .get('/api/admin/clients?scope=pending')
@@ -825,10 +825,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(aliceSecondOrder.body.inquiry.orderItem).toContain('Quaff Mug - Customize');
     expect(aliceSecondOrder.body.inquiry.status).toBe('Pending');
 
-    const customerRecordsAfterArchive = await request(ctx.app)
+    const customerRecordsAfterLogsRemoval = await request(ctx.app)
       .get('/api/admin/clients?scope=customer-records')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(customerRecordsAfterArchive.body.clients.some((client: { id: string }) => client.id === clientAId)).toBe(true);
+    expect(customerRecordsAfterLogsRemoval.body.clients.some((client: { id: string }) => client.id === clientAId)).toBe(true);
     const completedHistoryAfterArchive = await request(ctx.app)
       .get(`/api/admin/clients/${clientAId}`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
@@ -836,7 +836,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       inquiry.id === inqA.body.inquiry.id && inquiry.status === 'Completed',
     )).toBe(true);
 
-    // Archiving log summaries leaves completed customer history and status intact.
+    // Removing the Logs feature leaves completed customer history and status intact.
     const dashAfterWalkIn = await request(ctx.app)
       .get('/api/admin/dashboard')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
