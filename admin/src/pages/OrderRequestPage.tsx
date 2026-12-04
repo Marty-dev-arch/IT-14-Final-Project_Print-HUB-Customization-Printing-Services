@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
-import { Archive, Check, ClipboardCheck, Clock3, ImagePlus, MessageSquare, Search, Send, ShoppingBag, UserRound, X } from 'lucide-react';
+import { Archive, Check, ClipboardCheck, Clock3, ImagePlus, MessageSquare, Search, Send, ShoppingBag, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -89,6 +89,7 @@ export function OrderRequestPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
+  const [detailView, setDetailView] = useState<'details' | 'manage'>('details');
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -167,6 +168,7 @@ export function OrderRequestPage() {
   useEffect(() => {
     const prefetchedRequest = prefetchedRequestRef.current?.id === detailId ? prefetchedRequestRef.current : null;
     prefetchedRequestRef.current = null;
+    setDetailView('details');
     if (!prefetchedRequest) setSelectedRequest(null);
     setReplyText('');
     setReplyImageDataUrl(undefined);
@@ -362,9 +364,7 @@ export function OrderRequestPage() {
   }, [filter, requests, search]);
 
   const submittedDetails = selectedRequest
-    ? Object.entries(selectedRequest.orderFieldAnswers ?? {}).flatMap(([serviceId, answers]) =>
-      answers.filter((answer) => answer.value !== '').map((answer) => ({ serviceId, answer })),
-    )
+    ? (selectedRequest.orderFieldAnswers?.[selectedRequest.serviceId] ?? []).filter((answer) => answer.value !== '')
     : [];
 
   const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
@@ -520,95 +520,90 @@ export function OrderRequestPage() {
           <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[94dvh] w-full max-w-7xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#667982]">Order request</p>
-                  {selectedRequest && <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span>}
-                </div>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#667982]">Service request</p>
                 <h2 id="order-request-detail-title" className="mt-1 truncate text-xl font-bold text-[#151515] sm:text-2xl">{selectedRequest ? serviceLabel(selectedRequest) : detailLoading ? 'Loading request…' : 'Request details'}</h2>
-                {selectedRequest && <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#667982]"><span className="font-semibold text-[#087fa1]">{selectedRequest.referenceCode}</span><span className="inline-flex items-center gap-1"><UserRound className="h-3.5 w-3.5" aria-hidden="true" />{selectedRequest.customerNameSnapshot}</span></div>}
+                {selectedRequest && <p className="mt-1 text-xs font-semibold text-[#087fa1]">{selectedRequest.referenceCode}</p>}
               </div>
               <button type="button" onClick={closeRequestDetail} aria-label="Close request details" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><X className="h-5 w-5" aria-hidden="true" /></button>
             </header>
 
+            {selectedRequest && <div role="group" aria-label="Request view" className="flex gap-2 border-b border-[#DCE8ED] bg-white px-5 py-3 sm:px-7">
+              <button id="service-details-tab" type="button" aria-pressed={detailView === 'details'} onClick={() => setDetailView('details')} className={`min-h-10 rounded-full px-4 text-sm font-semibold transition-colors ${detailView === 'details' ? 'bg-[#E4F8FC] text-[#087fa1]' : 'text-[#667982] hover:bg-[#F5FAFC]'}`}>Service details</button>
+              <button id="manage-request-tab" type="button" aria-pressed={detailView === 'manage'} onClick={() => setDetailView('manage')} className={`min-h-10 rounded-full px-4 text-sm font-semibold transition-colors ${detailView === 'manage' ? 'bg-[#E4F8FC] text-[#087fa1]' : 'text-[#667982] hover:bg-[#F5FAFC]'}`}>Manage request</button>
+            </div>}
+
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
-            {detailSuccess && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
+            {detailSuccess && detailView === 'manage' && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
-              <div className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem]">
-                <div className="min-w-0 space-y-4 p-4 sm:p-6">
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
-                    <dl className="grid gap-3 sm:grid-cols-2">
-                      <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Customer</dt><dd className="mt-1 break-words text-sm font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</dd><dd className="mt-1 break-all text-xs text-[#667982]">{selectedRequest.customerEmail || selectedRequest.customerContactSnapshot}</dd></div>
-                      <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Submitted</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.submittedAt)}</dd></div>
-                    </dl>
-                    <dl className={`mt-3 grid grid-cols-2 gap-3 ${selectedRequest.completedAt ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-                      <div className="rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Quantity</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{selectedRequest.quantity ?? 1}</dd></div>
-                      <div className="rounded-xl bg-[#E4F8FC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#536F79]">Estimated total</dt><dd className="mt-1 text-sm font-bold text-[#087fa1]">{typeof selectedRequest.totalPrice === 'number' ? `₱${selectedRequest.totalPrice.toLocaleString()}` : 'Price to be confirmed'}</dd></div>
-                      {selectedRequest.completedAt && <div className="rounded-xl bg-[#F0F7EF] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#536F79]">Completed</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.completedAt)}</dd></div>}
-                    </dl>
-                  </section>
-
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
-                      {selectedRequest.status === 'Pending' && <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3.5 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
-                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3.5 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
-                      </div>}
-                    </div>
-                    <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-4 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
-                    {submittedDetails.length > 0 && <div className="mt-5 border-t border-[#EDF4F6] pt-4">
-                      <h4 className="text-sm font-bold text-[#151515]">Service details</h4><p className="mt-1 text-xs text-[#667982]">Answers from the customer’s service form</p>
-                      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                        {submittedDetails.map(({ serviceId, answer }) => <div key={`${serviceId}-${answer.key}`} className="min-w-0 rounded-xl border border-[#EDF4F6] bg-white p-3"><dt className="text-xs font-medium text-[#667982]">{answer.label}</dt><dd className="mt-1 break-words whitespace-pre-wrap text-sm text-[#151515]">{answer.value.startsWith('data:') ? <a href={answer.value} download={`${answer.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-attachment`} className="font-semibold text-[#087fa1] underline">Download attachment</a> : answer.value === 'true' ? 'Yes' : answer.value === 'false' ? 'No' : answer.value}</dd></div>)}
-                      </dl>
-                    </div>}
-                  </section>
-
-                  <section aria-label="Request conversation" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Request updates</h3><p className="mt-1 text-xs text-[#667982]">Conversation about this order</p></div><MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" /></div>
-                    {selectedRequest.responses.length === 0 ? <p className="rounded-xl bg-[#F5FAFC] px-4 py-5 text-center text-sm text-[#667982]">No updates yet. Replies will appear here.</p> : <div className="space-y-4">
-                      {selectedRequest.responses.map((response) => {
-                        const fromAdmin = response.senderRole === 'admin';
-                        const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
-                        return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
-                          <span className="px-1 text-[11px] font-medium text-[#667982]">{formatDateTime(response.respondedAt)}</span>
-                          {response.imageDataUrl && (isDownload ? <RequestFileAttachment src={response.imageDataUrl} /> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
-                          {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
-                        </div>;
-                      })}
-                    </div>}
-                  </section>
-                </div>
-
-                <aside className="space-y-3 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-t-0">
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Manage order</h3><p className="mt-1 text-xs text-[#667982]">Update status and history.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
-                    <label className="mt-3 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Status</label>
-                    <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
-                    <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
-                    <div className="mt-4 border-t border-[#EDF4F6] pt-3">
-                      <h4 className="text-xs font-bold uppercase tracking-wide text-[#536F79]">Customer history</h4>
-                      <p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order joins Customer Records when marked Completed.'}</p>
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                        {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
-                        {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}
-                        {selectedRequest.archivedToHistory && <p className="rounded-xl bg-[#F5FAFC] px-3 py-2 text-xs text-[#667982] sm:col-span-2 lg:col-span-1">This request is in request history.</p>}
+              <>
+                {detailView === 'details' ? (
+                  <div id="service-details-panel" aria-labelledby="service-details-tab" className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-4 sm:p-6">
+                    <section className="mx-auto w-full max-w-4xl rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-6">
+                      <div className="mb-4">
+                        <h3 className="text-base font-bold text-[#151515]">Service request details</h3>
+                        <p className="mt-1 text-sm text-[#667982]">{serviceLabel(selectedRequest)}</p>
                       </div>
+                      {submittedDetails.length > 0 ? <dl className="grid gap-3 sm:grid-cols-2">
+                        {submittedDetails.map((answer) => <div key={answer.key} className="min-w-0 rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-4">
+                          <dt className="text-xs font-semibold text-[#667982]">{answer.label}</dt>
+                          <dd className="mt-2 break-words whitespace-pre-wrap text-sm text-[#151515]">
+                            {answer.value.startsWith('data:image/') ? <ChatImageAttachment src={answer.value} alt={`${answer.label} attachment`} />
+                              : answer.value.startsWith('data:') ? <a href={answer.value} download={`${answer.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'request'}-attachment`} className="font-semibold text-[#087fa1] underline">Download attachment</a>
+                                : answer.value === 'true' ? 'Yes' : answer.value === 'false' ? 'No' : answer.value}
+                          </dd>
+                        </div>)}
+                      </dl> : <p className="rounded-xl bg-[#F5FAFC] px-4 py-6 text-center text-sm text-[#667982]">No service-specific details were submitted for this request.</p>}
+                    </section>
+                  </div>
+                ) : (
+                  <div id="manage-request-panel" aria-labelledby="manage-request-tab" className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem]">
+                    <div className="min-w-0 p-4 sm:p-6">
+                      <section aria-label="Request conversation" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                        <div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Request updates</h3><p className="mt-1 text-xs text-[#667982]">Conversation about this order</p></div><MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" /></div>
+                        {selectedRequest.responses.length === 0 ? <p className="rounded-xl bg-[#F5FAFC] px-4 py-5 text-center text-sm text-[#667982]">No updates yet. Replies will appear here.</p> : <div className="space-y-4">
+                          {selectedRequest.responses.map((response) => {
+                            const fromAdmin = response.senderRole === 'admin';
+                            const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
+                            return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
+                              <span className="px-1 text-[11px] font-medium text-[#667982]">{formatDateTime(response.respondedAt)}</span>
+                              {response.imageDataUrl && (isDownload ? <RequestFileAttachment src={response.imageDataUrl} /> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
+                              {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
+                            </div>;
+                          })}
+                        </div>}
+                      </section>
                     </div>
-                  </section>
 
-                  <form onSubmit={handleSendReply} className="space-y-2.5 rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div><h3 className="text-sm font-bold text-[#151515]">Reply to customer</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Your update will appear in this request’s conversation.</p></div>
-                    {replyImageDataUrl && <div className="flex items-center gap-2 rounded-xl bg-[#F5FAFC] p-2">{isDownloadableAttachment(replyImageDataUrl) ? <a href={replyImageDataUrl} download={getAttachmentName(replyImageDataUrl)} className="inline-flex min-h-11 items-center rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-semibold text-[#087fa1]">Attached document</a> : <img src={replyImageDataUrl} alt="Reply attachment preview" className="h-12 w-12 rounded-lg border border-[#DCE8ED] object-cover" />}<button type="button" onClick={() => setReplyImageDataUrl(undefined)} className="min-h-11 px-2 text-xs font-semibold text-[#A63A27]">Remove file</button></div>}
-                    <label className="block text-xs font-semibold text-[#536F79]" htmlFor="order-request-reply">Message</label>
-                    <textarea id="order-request-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={3} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
-                    <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.txt" onChange={handleArtworkChange} aria-label="Attach an image or document to your reply" className="sr-only" />
-                    <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#536F79] hover:bg-[#F5FAFC]"><ImagePlus className="h-4 w-4" aria-hidden="true" />Attach file</button><button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImageDataUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0799bf] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" />{sendingReply ? 'Sending…' : 'Send update'}</button></div>
-                    <p className="text-[11px] text-[#858585]">Images and documents up to 2 MB.</p>
-                  </form>
-                </aside>
-              </div>
+                    <aside className="space-y-3 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-t-0">
+                      <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
+                        <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Manage order</h3><p className="mt-1 text-xs text-[#667982]">Update status and history.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
+                        <label className="mt-3 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Status</label>
+                        <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
+                        <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
+                        <div className="mt-4 border-t border-[#EDF4F6] pt-3">
+                          <h4 className="text-xs font-bold uppercase tracking-wide text-[#536F79]">Customer history</h4>
+                          <p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order joins Customer Records when marked Completed.'}</p>
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                            {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
+                            {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}
+                            {selectedRequest.archivedToHistory && <p className="rounded-xl bg-[#F5FAFC] px-3 py-2 text-xs text-[#667982] sm:col-span-2 lg:col-span-1">This request is in request history.</p>}
+                          </div>
+                        </div>
+                      </section>
+
+                      <form onSubmit={handleSendReply} className="space-y-2.5 rounded-2xl border border-[#DCE8ED] bg-white p-4">
+                        <div><h3 className="text-sm font-bold text-[#151515]">Reply to customer</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Your update will appear in this request’s conversation.</p></div>
+                        {replyImageDataUrl && <div className="flex items-center gap-2 rounded-xl bg-[#F5FAFC] p-2">{isDownloadableAttachment(replyImageDataUrl) ? <a href={replyImageDataUrl} download={getAttachmentName(replyImageDataUrl)} className="inline-flex min-h-11 items-center rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-semibold text-[#087fa1]">Attached document</a> : <img src={replyImageDataUrl} alt="Reply attachment preview" className="h-12 w-12 rounded-lg border border-[#DCE8ED] object-cover" />}<button type="button" onClick={() => setReplyImageDataUrl(undefined)} className="min-h-11 px-2 text-xs font-semibold text-[#A63A27]">Remove file</button></div>}
+                        <label className="block text-xs font-semibold text-[#536F79]" htmlFor="order-request-reply">Message</label>
+                        <textarea id="order-request-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={3} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
+                        <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.txt" onChange={handleArtworkChange} aria-label="Attach an image or document to your reply" className="sr-only" />
+                        <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#536F79] hover:bg-[#F5FAFC]"><ImagePlus className="h-4 w-4" aria-hidden="true" />Attach file</button><button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImageDataUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0799bf] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" />{sendingReply ? 'Sending…' : 'Send update'}</button></div>
+                        <p className="text-[11px] text-[#858585]">Images and documents up to 2 MB.</p>
+                      </form>
+                    </aside>
+                  </div>
+                )}
+              </>
             ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
           </section>
         </div>
