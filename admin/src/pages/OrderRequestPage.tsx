@@ -390,7 +390,7 @@ export function OrderRequestPage() {
 
       {detailId && createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-transparent p-3 backdrop-blur-lg sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
+          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[78dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -405,9 +405,9 @@ export function OrderRequestPage() {
 
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
-              <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-4 sm:p-6">
-                <div className="mx-auto w-full max-w-5xl space-y-4">
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-3 sm:p-4">
+                <div className="mx-auto w-full max-w-4xl space-y-3">
+                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-3 sm:p-4">
                     <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
                     <dl className="grid gap-3 sm:grid-cols-2">
                       <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Customer</dt><dd className="mt-1 break-words text-sm font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</dd><dd className="mt-1 break-all text-xs text-[#667982]">{selectedRequest.customerEmail || selectedRequest.customerContactSnapshot}</dd></div>
@@ -420,9 +420,9 @@ export function OrderRequestPage() {
                     </dl>
                   </section>
 
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-3 sm:p-4">
                     <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
-                    <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-4 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
+                    <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-3 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
                     {customerAttachments.length > 0 && <div className="mt-4 space-y-3 border-t border-[#EDF4F6] pt-4">
                       <h4 className="text-xs font-semibold text-[#667982]">Uploaded files</h4>
                       {customerAttachments.map((attachment, index) => <div key={`${selectedRequest.id}-attachment-${index}`} className="rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-3">{isDownloadableAttachment(attachment) ? <RequestFileAttachment src={attachment} /> : <ChatImageAttachment src={attachment} alt="Customer's uploaded request image" />}</div>)}
