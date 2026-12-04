@@ -309,7 +309,7 @@ export function OrderRequestPage() {
               type="button"
               onClick={() => setFilter(status)}
               aria-pressed={filter === status}
-              className={`rounded-full border px-3.5 py-1.5 text-xs transition-colors ${filter === status ? 'border-[#292929] bg-[#292929] font-semibold text-white' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC]'}`}
+              className={`rounded-full border px-3.5 py-1.5 text-xs transition-colors ${filter === status ? 'border-[#0799bf] bg-[#E4F8FC] font-semibold text-[#087fa1]' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC]'}`}
             >
               {statusLabel(status)}
               <span className="ml-1.5 opacity-75">{counts[status]}</span>
