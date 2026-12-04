@@ -8,7 +8,7 @@ function getImageFileName(src: string): string {
   return `rj-print-hub-chat-image.${extension || 'jpg'}`;
 }
 
-export function ChatImageAttachment({ src, alt }: { src: string; alt: string }) {
+export function ChatImageAttachment({ src, alt, downloadName }: { src: string; alt: string; downloadName?: string }) {
   const [viewerOpen, setViewerOpen] = useState(false);
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export function ChatImageAttachment({ src, alt }: { src: string; alt: string }) 
             <div className="flex w-full justify-end gap-2">
               <a
                 href={src}
-                download={getImageFileName(src)}
+                download={downloadName || getImageFileName(src)}
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#151515] shadow-lg hover:bg-[#F0FAFC]"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />

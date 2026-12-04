@@ -98,7 +98,7 @@ function RequestAttachment({ src, fileName }: { src: string; fileName: string })
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-3 sm:flex-row sm:items-center">
       {image ? (
-        <ChatImageAttachment src={src} alt={`Customer upload: ${fileName}`} />
+        <ChatImageAttachment src={src} alt={`Customer upload: ${fileName}`} downloadName={fileName} />
       ) : (
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#E4F8FC] text-[#087fa1]">
           <FileText className="h-6 w-6" aria-hidden="true" />
