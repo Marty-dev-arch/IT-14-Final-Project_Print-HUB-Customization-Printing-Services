@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ChatImageAttachment } from '../components/ChatImageAttachment';
 import {
   ArrowLeft,
   FileText,
@@ -579,11 +580,7 @@ export function MessagesPage() {
                             Download attached file
                           </a>
                         ) : (
-                          <img
-                            src={resp.imageDataUrl}
-                            alt="Message attachment"
-                            className="max-h-56 rounded-xl border border-[#DCE8ED] bg-white object-contain"
-                          />
+                          <ChatImageAttachment src={resp.imageDataUrl} alt="Message attachment" />
                         )
                       )}
                       {resp.responseText && (

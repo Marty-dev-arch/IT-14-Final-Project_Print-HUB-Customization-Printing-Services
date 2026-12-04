@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ChatImageAttachment } from '../components/ChatImageAttachment';
 import { Archive, Check, ClipboardCheck, Clock3, ImagePlus, MessageSquare, Search, Send, ShoppingBag, UserRound, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
@@ -543,7 +544,7 @@ export function OrderRequestPage() {
                         const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
                         return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
                           <span className="px-1 text-[11px] font-medium text-[#667982]">{formatDateTime(response.respondedAt)}</span>
-                          {response.imageDataUrl && (isDownload ? <a href={response.imageDataUrl} download={getAttachmentName(response.imageDataUrl)} className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1]">Download attached file</a> : <img src={response.imageDataUrl} alt="Request attachment" className="max-h-64 max-w-full rounded-xl border border-[#DCE8ED] bg-white object-contain" />)}
+                          {response.imageDataUrl && (isDownload ? <a href={response.imageDataUrl} download={getAttachmentName(response.imageDataUrl)} className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1]">Download attached file</a> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
                           {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
                         </div>;
                       })}

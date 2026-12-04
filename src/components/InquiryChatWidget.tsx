@@ -20,6 +20,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
   Info,
   Loader2,
@@ -226,7 +227,21 @@ function DeliveryReceipt({ seen, sending }: { seen: boolean; sending?: boolean }
 
 function AttachmentImageFrame({ src, alt }: { src: string; alt: string }) {
   const { t } = useLanguage();
+  const [viewerOpen, setViewerOpen] = useState(false);
   const mimeType = src.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setViewerOpen(false);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [viewerOpen]);
   const fileName = mimeType === 'application/pdf'
     ? 'print-document.pdf'
     : mimeType === 'application/msword'
@@ -248,10 +263,61 @@ function AttachmentImageFrame({ src, alt }: { src: string; alt: string }) {
       </a>
     );
   }
+  const imageExtension = mimeType?.startsWith('image/')
+    ? mimeType.slice('image/'.length).replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '')
+    : 'jpg';
+  const imageFileName = `rj-print-hub-chat-image.${imageExtension || 'jpg'}`;
   return (
-    <div className="max-w-[82%] overflow-hidden rounded-[16px] border border-[#EAEAEA] bg-white shadow-[0_2px_10px_rgba(21,21,21,0.08)]">
-      <img src={src} alt={alt} className="max-h-52 w-full object-cover" />
-    </div>
+    <>
+      <button
+        type="button"
+        onClick={() => setViewerOpen(true)}
+        aria-label={t('View image full size')}
+        title={t('View image full size')}
+        className="block max-w-[82%] cursor-zoom-in overflow-hidden rounded-[16px] border border-[#EAEAEA] bg-white text-left shadow-[0_2px_10px_rgba(21,21,21,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf]"
+      >
+        <img src={src} alt={alt} className="max-h-52 w-full object-cover" />
+      </button>
+      {viewerOpen && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('Image preview')}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setViewerOpen(false)}
+        >
+          <div
+            className="flex max-h-full w-full max-w-5xl flex-col items-center gap-3"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex w-full justify-end gap-2">
+              <a
+                href={src}
+                download={imageFileName}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[#151515] shadow-lg hover:bg-[#F0FAFC]"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {t('Save image')}
+              </a>
+              <button
+                type="button"
+                onClick={() => setViewerOpen(false)}
+                aria-label={t('Close image preview')}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#151515] shadow-lg hover:bg-[#F0FAFC]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={src}
+              alt={alt}
+              className="max-h-[calc(100dvh-6rem)] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
