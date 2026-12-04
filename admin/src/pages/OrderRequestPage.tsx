@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
-import { Archive, Check, ClipboardCheck, Clock3, ImagePlus, MessageSquare, Search, Send, ShoppingBag, UserRound, X } from 'lucide-react';
+import { Archive, Check, ClipboardCheck, Clock3, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -91,19 +91,10 @@ export function OrderRequestPage() {
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState('');
-  const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>();
-  const [sendingReply, setSendingReply] = useState(false);
-  const [statusDraft, setStatusDraft] = useState<InquiryStatus>('Pending');
-  const [statusSaving, setStatusSaving] = useState(false);
-  const [requestActionBusy, setRequestActionBusy] = useState(false);
-  const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
   const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' } | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const prefetchedRequestRef = useRef<InquiryItem | null>(null);
-  const replyInFlight = useRef(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const requestedStatus = searchParams.get('status');
@@ -161,17 +152,10 @@ export function OrderRequestPage() {
   }, []);
 
   useEffect(() => {
-    if (selectedRequest?.id === detailId) setStatusDraft(selectedRequest.status);
-  }, [detailId, selectedRequest?.id, selectedRequest?.status]);
-
-  useEffect(() => {
     const prefetchedRequest = prefetchedRequestRef.current?.id === detailId ? prefetchedRequestRef.current : null;
     prefetchedRequestRef.current = null;
     if (!prefetchedRequest) setSelectedRequest(null);
-    setReplyText('');
-    setReplyImageDataUrl(undefined);
     setDetailError(null);
-    setDetailSuccess(null);
     if (!detailId) {
       setSelectedRequest(null);
       setDetailLoading(false);
@@ -202,64 +186,6 @@ export function OrderRequestPage() {
     setSearchParams(next);
   }
 
-  function handleArtworkChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setDetailError('Choose a file smaller than 2 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setReplyImageDataUrl(reader.result);
-        setDetailError(null);
-      }
-    };
-    reader.onerror = () => setDetailError('Unable to read this file. Please choose it again.');
-    reader.readAsDataURL(file);
-  }
-
-  async function handleRequestStatusSave() {
-    if (!selectedRequest || statusSaving || statusDraft === selectedRequest.status) return;
-    setStatusSaving(true);
-    setDetailError(null);
-    setDetailSuccess(null);
-    try {
-      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/status`, {
-        method: 'PATCH',
-        body: { status: statusDraft },
-      });
-      setSelectedRequest(data.inquiry);
-      await loadRequests(true);
-      notifyAdminNotificationCountsChanged();
-      setDetailSuccess('Request status saved.');
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Unable to update this request status.');
-    } finally {
-      setStatusSaving(false);
-    }
-  }
-
-  async function handleAcceptRequest() {
-    if (!selectedRequest || requestActionBusy) return;
-    setRequestActionBusy(true);
-    setDetailError(null);
-    setDetailSuccess(null);
-    try {
-      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/accept`, { method: 'POST' });
-      setSelectedRequest(data.inquiry);
-      await loadRequests(true);
-      notifyAdminNotificationCountsChanged();
-      setDetailSuccess('Request accepted. Customer Records will include it after it is marked Completed.');
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Unable to accept this request.');
-    } finally {
-      setRequestActionBusy(false);
-    }
-  }
-
   async function confirmListDecision() {
     if (!pendingDecision || decisionBusy) return;
     const { request, action } = pendingDecision;
@@ -268,13 +194,11 @@ export function OrderRequestPage() {
     try {
       if (action === 'approve') {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/accept`, { method: 'POST' });
-        setDetailSuccess(`${request.referenceCode} approved and moved to To Create.`);
       } else {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/status`, {
           method: 'PATCH',
           body: { status: 'Cancelled' },
         });
-        setDetailSuccess(`${request.referenceCode} declined and marked Canceled.`);
       }
       setPendingDecision(null);
       await loadRequests(true);
@@ -284,55 +208,6 @@ export function OrderRequestPage() {
       setDecisionError(err instanceof Error ? err.message : `Unable to ${action} this request.`);
     } finally {
       setDecisionBusy(false);
-    }
-  }
-
-  async function handleArchiveRequest() {
-    if (!selectedRequest || requestActionBusy) return;
-    setRequestActionBusy(true);
-    setDetailError(null);
-    setDetailSuccess(null);
-    try {
-      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/decline`, { method: 'POST' });
-      setSelectedRequest(data.inquiry);
-      await loadRequests(true);
-      notifyAdminNotificationCountsChanged();
-      setDetailSuccess('Request moved to request history.');
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Unable to archive this request.');
-    } finally {
-      setRequestActionBusy(false);
-    }
-  }
-
-  async function handleSendReply(event: FormEvent) {
-    event.preventDefault();
-    if (!selectedRequest || replyInFlight.current || (!replyText.trim() && !replyImageDataUrl)) return;
-    replyInFlight.current = true;
-    setSendingReply(true);
-    setDetailError(null);
-    setDetailSuccess(null);
-    try {
-      const result = await apiRequest<{ inquiry?: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(selectedRequest.id)}/responses`, {
-        method: 'POST',
-        body: {
-          responseText: replyText.trim(),
-          imageDataUrl: replyImageDataUrl,
-          nextStatus: selectedRequest.status === 'Pending' ? 'Answered' : selectedRequest.status,
-        },
-      });
-      setReplyText('');
-      setReplyImageDataUrl(undefined);
-      if (result.inquiry) setSelectedRequest(result.inquiry);
-      else await loadRequestDetail(selectedRequest.id, true);
-      await loadRequests(true);
-      notifyAdminNotificationCountsChanged();
-      setDetailSuccess('Your update was sent.');
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Unable to send this update.');
-    } finally {
-      replyInFlight.current = false;
-      setSendingReply(false);
     }
   }
 
@@ -361,11 +236,9 @@ export function OrderRequestPage() {
     });
   }, [filter, requests, search]);
 
-  const submittedDetails = selectedRequest
-    ? Object.entries(selectedRequest.orderFieldAnswers ?? {}).flatMap(([serviceId, answers]) =>
-      answers.filter((answer) => answer.value !== '').map((answer) => ({ serviceId, answer })),
-    )
-    : [];
+  const customerAttachments = selectedRequest?.responses
+    .filter((response) => response.senderRole === 'customer' && Boolean(response.imageDataUrl))
+    .flatMap((response) => response.imageDataUrl ? [response.imageDataUrl] : []) ?? [];
 
   const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
   const statusCards = [
@@ -498,7 +371,6 @@ export function OrderRequestPage() {
                         <button type="button" onClick={() => {
                           prefetchedRequestRef.current = request;
                           setSelectedRequest(request);
-                          setStatusDraft(request.status);
                           setDetailLoading(false);
                           setDetailError(null);
                           setSearchParams({ id: request.id });
@@ -531,10 +403,9 @@ export function OrderRequestPage() {
             </header>
 
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
-            {detailSuccess && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
-              <div className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem]">
-                <div className="min-w-0 space-y-4 p-4 sm:p-6">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-4 sm:p-6">
+                <div className="mx-auto w-full max-w-5xl space-y-4">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
                     <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
                     <dl className="grid gap-3 sm:grid-cols-2">
@@ -549,65 +420,14 @@ export function OrderRequestPage() {
                   </section>
 
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
-                      {selectedRequest.status === 'Pending' && <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3.5 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
-                        <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request: selectedRequest, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3.5 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
-                      </div>}
-                    </div>
+                    <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
                     <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-4 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
-                    {submittedDetails.length > 0 && <div className="mt-5 border-t border-[#EDF4F6] pt-4">
-                      <h4 className="text-sm font-bold text-[#151515]">Service details</h4><p className="mt-1 text-xs text-[#667982]">Answers from the customer’s service form</p>
-                      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                        {submittedDetails.map(({ serviceId, answer }) => <div key={`${serviceId}-${answer.key}`} className="min-w-0 rounded-xl border border-[#EDF4F6] bg-white p-3"><dt className="text-xs font-medium text-[#667982]">{answer.label}</dt><dd className="mt-1 break-words whitespace-pre-wrap text-sm text-[#151515]">{answer.value.startsWith('data:') ? <a href={answer.value} download={`${answer.label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-attachment`} className="font-semibold text-[#087fa1] underline">Download attachment</a> : answer.value === 'true' ? 'Yes' : answer.value === 'false' ? 'No' : answer.value}</dd></div>)}
-                      </dl>
-                    </div>}
-                  </section>
-
-                  <section aria-label="Request conversation" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Request updates</h3><p className="mt-1 text-xs text-[#667982]">Conversation about this order</p></div><MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" /></div>
-                    {selectedRequest.responses.length === 0 ? <p className="rounded-xl bg-[#F5FAFC] px-4 py-5 text-center text-sm text-[#667982]">No updates yet. Replies will appear here.</p> : <div className="space-y-4">
-                      {selectedRequest.responses.map((response) => {
-                        const fromAdmin = response.senderRole === 'admin';
-                        const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
-                        return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
-                          <span className="px-1 text-[11px] font-medium text-[#667982]">{formatDateTime(response.respondedAt)}</span>
-                          {response.imageDataUrl && (isDownload ? <RequestFileAttachment src={response.imageDataUrl} /> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
-                          {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
-                        </div>;
-                      })}
+                    {customerAttachments.length > 0 && <div className="mt-4 space-y-3 border-t border-[#EDF4F6] pt-4">
+                      <h4 className="text-xs font-semibold text-[#667982]">Uploaded files</h4>
+                      {customerAttachments.map((attachment, index) => <div key={`${selectedRequest.id}-attachment-${index}`} className="rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-3">{isDownloadableAttachment(attachment) ? <RequestFileAttachment src={attachment} /> : <ChatImageAttachment src={attachment} alt="Customer's uploaded request image" />}</div>)}
                     </div>}
                   </section>
                 </div>
-
-                <aside className="space-y-3 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-t-0">
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Manage order</h3><p className="mt-1 text-xs text-[#667982]">Update status and history.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
-                    <label className="mt-3 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Status</label>
-                    <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
-                    <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
-                    <div className="mt-4 border-t border-[#EDF4F6] pt-3">
-                      <h4 className="text-xs font-bold uppercase tracking-wide text-[#536F79]">Customer history</h4>
-                      <p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order joins Customer Records when marked Completed.'}</p>
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                        {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
-                        {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}
-                        {selectedRequest.archivedToHistory && <p className="rounded-xl bg-[#F5FAFC] px-3 py-2 text-xs text-[#667982] sm:col-span-2 lg:col-span-1">This request is in request history.</p>}
-                      </div>
-                    </div>
-                  </section>
-
-                  <form onSubmit={handleSendReply} className="space-y-2.5 rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div><h3 className="text-sm font-bold text-[#151515]">Reply to customer</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Your update will appear in this request’s conversation.</p></div>
-                    {replyImageDataUrl && <div className="flex items-center gap-2 rounded-xl bg-[#F5FAFC] p-2">{isDownloadableAttachment(replyImageDataUrl) ? <a href={replyImageDataUrl} download={getAttachmentName(replyImageDataUrl)} className="inline-flex min-h-11 items-center rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-semibold text-[#087fa1]">Attached document</a> : <img src={replyImageDataUrl} alt="Reply attachment preview" className="h-12 w-12 rounded-lg border border-[#DCE8ED] object-cover" />}<button type="button" onClick={() => setReplyImageDataUrl(undefined)} className="min-h-11 px-2 text-xs font-semibold text-[#A63A27]">Remove file</button></div>}
-                    <label className="block text-xs font-semibold text-[#536F79]" htmlFor="order-request-reply">Message</label>
-                    <textarea id="order-request-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={3} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
-                    <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.txt" onChange={handleArtworkChange} aria-label="Attach an image or document to your reply" className="sr-only" />
-                    <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#536F79] hover:bg-[#F5FAFC]"><ImagePlus className="h-4 w-4" aria-hidden="true" />Attach file</button><button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImageDataUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0799bf] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" />{sendingReply ? 'Sending…' : 'Send update'}</button></div>
-                    <p className="text-[11px] text-[#858585]">Images and documents up to 2 MB.</p>
-                  </form>
-                </aside>
               </div>
             ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
           </section>
