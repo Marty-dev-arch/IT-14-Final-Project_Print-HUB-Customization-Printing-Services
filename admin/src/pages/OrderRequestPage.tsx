@@ -517,7 +517,7 @@ export function OrderRequestPage() {
 
       {detailId && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#152127]/45 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
+          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[94dvh] w-full max-w-7xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -533,13 +533,15 @@ export function OrderRequestPage() {
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
             {detailSuccess && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#C8DDCB] bg-[#F0F7EF] px-4 py-3 text-sm text-[#356348] sm:mx-7">{detailSuccess}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
-              <div className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem] lg:overflow-hidden">
-                <div className="min-w-0 space-y-4 p-4 sm:p-6 lg:overflow-y-auto">
+              <div className="grid min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] lg:grid-cols-[minmax(0,1fr)_21rem]">
+                <div className="min-w-0 space-y-4 p-4 sm:p-6">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
                     <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
-                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      <div className="col-span-2 min-w-0 rounded-xl bg-[#F5FAFC] p-3 sm:col-span-1"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Customer</dt><dd className="mt-1 break-words text-sm font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</dd><dd className="mt-1 break-all text-xs text-[#667982]">{selectedRequest.customerEmail || selectedRequest.customerContactSnapshot}</dd></div>
+                    <dl className="grid gap-3 sm:grid-cols-2">
+                      <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Customer</dt><dd className="mt-1 break-words text-sm font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</dd><dd className="mt-1 break-all text-xs text-[#667982]">{selectedRequest.customerEmail || selectedRequest.customerContactSnapshot}</dd></div>
                       <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Submitted</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.submittedAt)}</dd></div>
+                    </dl>
+                    <dl className={`mt-3 grid grid-cols-2 gap-3 ${selectedRequest.completedAt ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                       <div className="rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#667982]">Quantity</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{selectedRequest.quantity ?? 1}</dd></div>
                       <div className="rounded-xl bg-[#E4F8FC] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#536F79]">Estimated total</dt><dd className="mt-1 text-sm font-bold text-[#087fa1]">{typeof selectedRequest.totalPrice === 'number' ? `₱${selectedRequest.totalPrice.toLocaleString()}` : 'Price to be confirmed'}</dd></div>
                       {selectedRequest.completedAt && <div className="rounded-xl bg-[#F0F7EF] p-3"><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#536F79]">Completed</dt><dd className="mt-1 text-sm font-medium text-[#151515]">{formatDateTime(selectedRequest.completedAt)}</dd></div>}
@@ -579,28 +581,28 @@ export function OrderRequestPage() {
                   </section>
                 </div>
 
-                <aside className="space-y-4 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:overflow-y-auto lg:border-l lg:border-t-0">
+                <aside className="space-y-3 border-t border-[#DCE8ED] bg-[#F5FAFC] p-4 sm:p-6 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-t-0">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Order status</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Choose the current stage of this request.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
-                    <label className="mt-4 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Change status</label>
+                    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-[#151515]">Manage order</h3><p className="mt-1 text-xs text-[#667982]">Update status and history.</p></div><span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span></div>
+                    <label className="mt-3 block text-xs font-semibold text-[#536F79]" htmlFor="order-request-status">Status</label>
                     <select id="order-request-status" value={statusDraft} onChange={(event) => { setStatusDraft(event.target.value as InquiryStatus); setDetailSuccess(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf]">{(['Pending', 'Answered', 'Completed', 'Cancelled'] as InquiryStatus[]).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
-                    <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
-                  </section>
-
-                  <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4">
-                    <h3 className="text-sm font-bold text-[#151515]">Customer history</h3><p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order will be added to Customer Records after its status is marked Completed.'}</p>
-                    <div className="mt-3 space-y-2">
-                      {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-4 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
-                      {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}
-                      {selectedRequest.archivedToHistory && <p className="rounded-xl bg-[#F5FAFC] px-3 py-2 text-xs text-[#667982]">This request is in request history.</p>}
+                    <button type="button" onClick={() => void handleRequestStatusSave()} disabled={statusSaving || statusDraft === selectedRequest.status} className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#151515] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#303030] disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{statusSaving ? 'Saving…' : 'Save status'}</button>
+                    <div className="mt-4 border-t border-[#EDF4F6] pt-3">
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-[#536F79]">Customer history</h4>
+                      <p className="mt-1 text-xs leading-5 text-[#667982]">{selectedRequest.status === 'Completed' ? 'This completed order is included in Customer Records.' : 'This order joins Customer Records when marked Completed.'}</p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                        {!selectedRequest.acceptedAt && <button type="button" disabled={requestActionBusy} onClick={() => void handleAcceptRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-sm font-semibold text-[#356348] hover:bg-[#E5F1E3] disabled:opacity-50"><Check className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Accept request'}</button>}
+                        {!selectedRequest.archivedToHistory && <button type="button" disabled={requestActionBusy} onClick={() => void handleArchiveRequest()} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50"><Archive className="h-4 w-4" aria-hidden="true" />{requestActionBusy ? 'Working…' : 'Move to request history'}</button>}
+                        {selectedRequest.archivedToHistory && <p className="rounded-xl bg-[#F5FAFC] px-3 py-2 text-xs text-[#667982] sm:col-span-2 lg:col-span-1">This request is in request history.</p>}
+                      </div>
                     </div>
                   </section>
 
-                  <form onSubmit={handleSendReply} className="space-y-3 rounded-2xl border border-[#DCE8ED] bg-white p-4">
+                  <form onSubmit={handleSendReply} className="space-y-2.5 rounded-2xl border border-[#DCE8ED] bg-white p-4">
                     <div><h3 className="text-sm font-bold text-[#151515]">Reply to customer</h3><p className="mt-1 text-xs leading-5 text-[#667982]">Your update will appear in this request’s conversation.</p></div>
                     {replyImageDataUrl && <div className="flex items-center gap-2 rounded-xl bg-[#F5FAFC] p-2">{isDownloadableAttachment(replyImageDataUrl) ? <a href={replyImageDataUrl} download={getAttachmentName(replyImageDataUrl)} className="inline-flex min-h-11 items-center rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-semibold text-[#087fa1]">Attached document</a> : <img src={replyImageDataUrl} alt="Reply attachment preview" className="h-12 w-12 rounded-lg border border-[#DCE8ED] object-cover" />}<button type="button" onClick={() => setReplyImageDataUrl(undefined)} className="min-h-11 px-2 text-xs font-semibold text-[#A63A27]">Remove file</button></div>}
                     <label className="block text-xs font-semibold text-[#536F79]" htmlFor="order-request-reply">Message</label>
-                    <textarea id="order-request-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={4} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
+                    <textarea id="order-request-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} rows={3} maxLength={4000} placeholder="Write an update about this order…" aria-label="Reply to customer about this request" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
                     <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.txt" onChange={handleArtworkChange} aria-label="Attach an image or document to your reply" className="sr-only" />
                     <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs font-semibold text-[#536F79] hover:bg-[#F5FAFC]"><ImagePlus className="h-4 w-4" aria-hidden="true" />Attach file</button><button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImageDataUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0799bf] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" />{sendingReply ? 'Sending…' : 'Send update'}</button></div>
                     <p className="text-[11px] text-[#858585]">Images and documents up to 2 MB.</p>
