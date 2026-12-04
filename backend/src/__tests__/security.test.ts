@@ -510,6 +510,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         email: 'bianca@gmail.com',
         serviceId: 'mug-customization',
         message: 'Checking delivery schedule for custom mugs.',
+        imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
         orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(inqRes.status).toBe(201);
@@ -541,8 +542,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const customerPoll = await request(ctx.app).get(`/api/inquiries/by-ref/${refCode}`).set('Cookie', [bianca.cookie]);
     expect(customerPoll.status).toBe(200);
     expect(customerPoll.body.inquiry.status).toBe('Answered');
-    expect(customerPoll.body.inquiry.responses[0].senderRole).toBe('admin');
-    expect(customerPoll.body.inquiry.responses[0].responseText).toContain('Ready for pickup');
+    const adminReply = customerPoll.body.inquiry.responses.find((response: { senderRole: string }) => response.senderRole === 'admin');
+    expect(adminReply?.responseText).toContain('Ready for pickup');
   });
 
   it('16. Tracks admin availability, customer privacy, seen/accept/decline, and completed order logs', async () => {
@@ -576,6 +577,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 3,
         wantsReservation: true,
         message: '3 pcs A4 Sintra Board with reservation.',
+        imageDataUrl: avatarA,
         orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     const inqB = await request(ctx.app)
@@ -588,6 +590,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization',
         quantity: 2,
         message: '2 pcs white ceramic mugs.',
+        imageDataUrl: avatarB,
         orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(inqA.status).toBe(201);
@@ -709,6 +712,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization',
         quantity: 1,
         message: 'Adding a follow-up mug inquiry on the same Gmail.',
+        imageDataUrl: avatarA,
         orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(secondAlice.status).toBe(201);
@@ -908,6 +912,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         email: 'marco@gmail.com',
         serviceId: 'sintra-board',
         message: 'Please print an A4 Sintra board for pickup.',
+        imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
         orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(custRes.status).toBe(201);
@@ -1078,6 +1083,21 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const aliceId = aliceRequest.body.inquiry.id as string;
     const aliceRef = aliceRequest.body.inquiry.referenceCode as string;
 
+    const missingUpload = await request(ctx.app)
+      .post('/api/inquiries')
+      .set('Cookie', [bob.cookie])
+      .send({
+        customerName: 'Flow Bob', contactInfo: '09173335555', email: 'wrong@example.com',
+        serviceId: 'mug-customization', quantity: 1,
+        message: 'Please print one mug without an attachment.',
+        orderFieldAnswers: [
+          { key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' },
+          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+        ],
+      });
+    expect(missingUpload.status).toBe(400);
+    expect(missingUpload.body.error).toContain('Upload an image or file');
+
     const bobRequest = await request(ctx.app)
       .post('/api/inquiries')
       .set('Cookie', [bob.cookie])
@@ -1085,6 +1105,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         customerName: 'Flow Bob', contactInfo: '09173335555', email: 'wrong@example.com',
         serviceId: 'mug-customization', quantity: 2, totalPrice: 999,
         message: 'Please print two mugs without a box.',
+        imageDataUrl: image,
         orderFieldAnswers: [
           { key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' },
           { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },

@@ -78,7 +78,7 @@ function validateCustomerAddressList(raw: unknown): { value?: CustomerAddressInp
   return { value: addresses };
 }
 
-function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxSizeMb = 5): string | undefined {
+function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxImageSizeMb = 5, maxDocumentSizeMb = 3): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 7_500_000) return undefined;
@@ -86,7 +86,7 @@ function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxSize
     if (trimmed.startsWith('data:')) {
       const comma = trimmed.indexOf(',');
       const encodedBytes = comma >= 0 ? trimmed.length - comma - 1 : 0;
-      if (encodedBytes * 0.75 > maxSizeMb * 1024 * 1024) return undefined;
+      if (encodedBytes * 0.75 > maxImageSizeMb * 1024 * 1024) return undefined;
     }
     return trimmed;
   }
@@ -94,7 +94,7 @@ function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxSize
   if (allowDocuments && documentDataUrl.test(trimmed)) {
     const comma = trimmed.indexOf(',');
     const encodedBytes = comma >= 0 ? trimmed.length - comma - 1 : 0;
-    if (encodedBytes * 0.75 <= maxSizeMb * 1024 * 1024) return trimmed;
+    if (encodedBytes * 0.75 <= maxDocumentSizeMb * 1024 * 1024) return trimmed;
   }
   return undefined;
 }
@@ -1151,16 +1151,13 @@ export function createPublicRouter(store: BackendStore): Router {
       const parentValue = submittedOrderValues.get(field.condition.fieldKey) ?? (parentField?.kind === 'checkbox' ? 'false' : '');
       return parentValue === field.condition.value;
     });
-    const hasConfiguredServiceForm = Boolean(selectedService?.orderFormConfigured);
-    const allowServiceAttachment = !hasConfiguredServiceForm || Boolean(visibleArtworkField);
-    const allowDocumentAttachment = visibleArtworkField?.artworkAccept === 'documents-and-images'
-      || (!hasConfiguredServiceForm && selectedServiceId === 'document-printing');
-    const maxAttachmentSizeMb = allowDocumentAttachment
-      ? Math.min(visibleArtworkField?.maxFileSizeMb ?? 5, 3)
-      : visibleArtworkField?.maxFileSizeMb ?? 5;
+    const allowServiceAttachment = true;
+    const allowDocumentAttachment = Boolean(selectedService);
+    const maxImageSizeMb = visibleArtworkField?.maxFileSizeMb ?? 5;
+    const maxDocumentSizeMb = Math.min(maxImageSizeMb, 3);
     const hasSubmittedAttachment = typeof body.imageDataUrl === 'string' && Boolean(body.imageDataUrl.trim());
     const sanitizedAttachment = allowServiceAttachment
-      ? sanitizeInquiryAttachment(body.imageDataUrl, allowDocumentAttachment, maxAttachmentSizeMb)
+      ? sanitizeInquiryAttachment(body.imageDataUrl, allowDocumentAttachment, maxImageSizeMb, maxDocumentSizeMb)
       : undefined;
     if (hasSubmittedAttachment && !sanitizedAttachment) {
       res.status(400).json({
@@ -1168,6 +1165,12 @@ export function createPublicRouter(store: BackendStore): Router {
           ? 'The attachment is too large or is not a supported file. Use an image up to 5 MB or a document up to 3 MB.'
           : 'The image is too large or is not a supported file. Choose a supported image up to 5 MB.',
       });
+      return;
+    }
+    const isUploadedImageOrDocument = typeof body.imageDataUrl === 'string'
+      && /^data:(?:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp)|application\/(?:pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)|text\/plain);base64,/i.test(body.imageDataUrl);
+    if (selectedService && (!sanitizedAttachment || !isUploadedImageOrDocument)) {
+      res.status(400).json({ error: 'Upload an image or file before submitting this request.' });
       return;
     }
     const configuredAnswers = validateServiceOrderFieldAnswers(

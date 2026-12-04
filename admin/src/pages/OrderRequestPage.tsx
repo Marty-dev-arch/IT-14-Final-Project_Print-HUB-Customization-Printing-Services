@@ -39,6 +39,33 @@ function isDownloadableAttachment(dataUrl: string): boolean {
   return dataUrl.startsWith('data:application/') || dataUrl.startsWith('data:text/');
 }
 
+function RequestFileAttachment({ src }: { src: string }) {
+  const mimeType = src.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
+  const canPreviewInBrowser = mimeType === 'application/pdf' || mimeType === 'text/plain';
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {canPreviewInBrowser && (
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#F0FAFC]"
+        >
+          View file
+        </a>
+      )}
+      <a
+        href={src}
+        download={getAttachmentName(src)}
+        className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#F0FAFC]"
+      >
+        Save file
+      </a>
+      {!canPreviewInBrowser && <span className="text-xs text-[#667982]">Save the file to open it.</span>}
+    </div>
+  );
+}
+
 function isUnreadForAdmin(inquiry: InquiryItem): boolean {
   const lastAdminReply = [...inquiry.responses].reverse().find((response) => response.senderRole === 'admin');
   const lastCustomerMessage = [...inquiry.responses].reverse().find((response) => response.senderRole === 'customer');
@@ -544,7 +571,7 @@ export function OrderRequestPage() {
                         const isDownload = Boolean(response.imageDataUrl && (response.imageDataUrl.startsWith('data:application/') || response.imageDataUrl.startsWith('data:text/')));
                         return <div key={response.id} className={`flex flex-col gap-1 ${fromAdmin ? 'items-end' : 'items-start'}`}>
                           <span className="px-1 text-[11px] font-medium text-[#667982]">{formatDateTime(response.respondedAt)}</span>
-                          {response.imageDataUrl && (isDownload ? <a href={response.imageDataUrl} download={getAttachmentName(response.imageDataUrl)} className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1]">Download attached file</a> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
+                          {response.imageDataUrl && (isDownload ? <RequestFileAttachment src={response.imageDataUrl} /> : <ChatImageAttachment src={response.imageDataUrl} alt="Request attachment" />)}
                           {response.responseText && <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${fromAdmin ? 'rounded-tr-sm bg-[#E4F8FC] text-[#152127]' : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'}`}><p className="whitespace-pre-wrap break-words">{response.responseText}</p></div>}
                         </div>;
                       })}

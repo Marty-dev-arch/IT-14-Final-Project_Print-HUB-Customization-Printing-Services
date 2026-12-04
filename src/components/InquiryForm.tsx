@@ -314,9 +314,7 @@ export function InquiryForm({
     ?? getInitialServiceOrderValues(serviceOrderFields);
   const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
-  const hasVisibleArtworkField = Boolean(artworkField);
-  const canUploadDocuments = artworkField?.artworkAccept === 'documents-and-images'
-    || (!selectedService?.orderFormConfigured && isDocumentPrintingOrder);
+  const canUploadDocuments = Boolean(selectedService && showServiceOrderFields);
   const maxArtworkFileSizeMb = artworkField?.maxFileSizeMb ?? 5;
   const maxDocumentFileSizeMb = Math.min(maxArtworkFileSizeMb, 3);
   const uploadSizeNote = canUploadDocuments
@@ -328,7 +326,6 @@ export function InquiryForm({
   const renderedServiceOrderFields = visibleServiceOrderFields.filter((field) =>
     field.kind !== 'artwork' && field !== documentPrintDetailsField,
   );
-  const hasConfiguredArtworkField = Boolean(artworkField);
   useEffect(() => {
     if (!draft.serviceId || !showServiceOrderFields) return;
     const defaults = getInitialServiceOrderValues(serviceOrderFields);
@@ -514,8 +511,7 @@ export function InquiryForm({
     const supportedImageTypes = new Set(Object.values(imageTypeByExtension));
     const supportedDocumentTypes = new Set(Object.values(documentTypeByExtension));
     const maxUploadMb = visibleServiceOrderFields.find((field) => field.kind === 'artwork')?.maxFileSizeMb ?? 5;
-    const allowDocumentUploads = visibleServiceOrderFields.some((field) => field.kind === 'artwork' && field.artworkAccept === 'documents-and-images')
-      || (!selectedService?.orderFormConfigured && isDocumentPrintingOrder);
+    const allowDocumentUploads = Boolean(selectedService && showServiceOrderFields);
     const isSupportedUpload = uploadKind === 'image'
       ? supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension])
       : allowDocumentUploads && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
@@ -690,9 +686,7 @@ export function InquiryForm({
       ...draft,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
       quantity: Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
-      imageDataUrl: showServiceOrderFields && selectedService?.orderFormConfigured && !hasVisibleArtworkField
-        ? undefined
-        : uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
+      imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
       orderFieldAnswers,
       message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
         .filter(Boolean)
@@ -705,7 +699,12 @@ export function InquiryForm({
     }
 
     if (showServiceOrderFields) {
-      const hasAttachedArtwork = Boolean(hasVisibleArtworkField && [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl].some((imageDataUrl) => imageDataUrl?.startsWith('data:')));
+      const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
+        .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
+      if (!isContact && !hasAttachedArtwork) {
+        setUploadError('Upload an image or file before submitting this request.');
+        return;
+      }
       const nextFieldErrors: Record<string, string> = {};
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
@@ -1054,11 +1053,11 @@ export function InquiryForm({
             </fieldset>}
 
             <div className="space-y-4">
-              {(artworkField || !selectedService?.orderFormConfigured) && <div className={`${mugOrderCardClass} space-y-3`}>
+              <div className={`${mugOrderCardClass} space-y-3`}>
                 <div>
-                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload Photo / Design')}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</p>
+                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}<span className="ml-1 text-[#087fa1]">*</span></p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
-                  {artworkField && <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>}
+                  <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
                 </div>
                 {uploadedDesign ? (
                   <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
@@ -1066,16 +1065,16 @@ export function InquiryForm({
                     <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p><p className="mt-1 text-xs text-[#6b7280]">{t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.')}</p></div>
                     <div className="flex gap-2">
                       <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Replace')}</button>
-                      {artworkField?.artworkAccept === 'documents-and-images' && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Choose a file')}</button>}
+                      {canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Choose a file')}</button>}
                       <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Remove')}</button>
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2"><button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{artworkField?.artworkAccept === 'documents-and-images' && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
+                  <div className="flex flex-wrap gap-2"><button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
                 )}
                 {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
                 {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
-              </div>}
+              </div>
 
               <div className={`${mugOrderCardClass} flex flex-col gap-3`}>
                 <label htmlFor={`inquiry-message-${mode}`} className="block text-sm font-semibold text-[#222222]">
@@ -1253,14 +1252,14 @@ export function InquiryForm({
           </section>
         )}
 
-        {showServiceOrderFields && !isMugOrder && (hasConfiguredArtworkField || !selectedService?.orderFormConfigured) && (
+        {showServiceOrderFields && !isMugOrder && selectedService && (
           <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
             <header>
-              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design'))}{artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}</h3>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}<span className="ml-1 text-[#087fa1]">*</span></h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
               <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
             </header>
-            {artworkField?.artworkAccept === 'documents-and-images' ? (
+            {canUploadDocuments ? (
               <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
                 {uploadedDesign?.dataUrl.startsWith('data:image/') ? (
                   <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
@@ -1303,9 +1302,12 @@ export function InquiryForm({
                 <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
               </div>
             ) : (
-              <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                <Upload size={16} aria-hidden="true" />{t('Choose an image')}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                  <Upload size={16} aria-hidden="true" />{t('Choose an image')}
+                </button>
+                {canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}
+              </div>
             )}
             {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
             {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
