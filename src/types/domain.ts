@@ -100,6 +100,7 @@ export interface InquiryResponse {
 export interface Inquiry {
   id: string;
   referenceCode: string;
+  submissionKey?: string;
   customerId: string | null;
   customerNameSnapshot: string;
   customerContactSnapshot: string;
@@ -175,6 +176,7 @@ export interface InquiryDraft {
   email?: string;
   serviceId: string;
   message: string;
+  submissionKey?: string;
   orderFieldAnswers?: ServiceOrderFieldAnswer[];
   quantity?: number;
   wantsReservation?: boolean;

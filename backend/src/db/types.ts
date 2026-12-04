@@ -177,6 +177,7 @@ export interface InquiryResponseRecord {
 export interface InquiryRecord {
   id: string;
   referenceCode: string;
+  submissionKey?: string;
   customerId: string | null;
   customerNameSnapshot: string;
   customerContactSnapshot: string;
@@ -298,6 +299,7 @@ export interface BackendStore {
     serviceId: string;
     message: string;
     referenceCode?: string;
+    submissionKey?: string;
     avatarUrl?: string;
     quantity?: number;
     totalPrice?: number;

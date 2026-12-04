@@ -933,6 +933,7 @@ export class LocalFileStore implements BackendStore {
     serviceId: string;
     message: string;
     referenceCode?: string;
+    submissionKey?: string;
     avatarUrl?: string;
     quantity?: number;
     totalPrice?: number;
@@ -960,6 +961,11 @@ export class LocalFileStore implements BackendStore {
       contact: contactSnapshot,
     };
 
+    if (input.submissionKey) {
+      const previousSubmission = this.data.inquiries.find((inquiry) => inquiry.submissionKey === input.submissionKey);
+      if (previousSubmission) return previousSubmission;
+    }
+
     let customer = this.data.customers.find((c) =>
       sameCustomerIdentity({ name: c.fullName, contact: c.contactInfo }, incomingIdentity),
     );
@@ -967,7 +973,7 @@ export class LocalFileStore implements BackendStore {
     this.data.totalInquirySubmissions =
       (this.data.totalInquirySubmissions ?? this.data.inquiries.length) + 1;
 
-    const existingIdx = this.data.inquiries.findIndex((i) =>
+    const existingIdx = input.submissionKey ? -1 : this.data.inquiries.findIndex((i) =>
       (i.serviceId === 'General Inquiry') === isGeneralInquiry &&
       i.status !== 'Completed' &&
       i.status !== 'Cancelled' &&
@@ -1073,7 +1079,7 @@ export class LocalFileStore implements BackendStore {
             adminId: customer?.id ?? null,
             adminDisplayName: input.customerName.trim(),
             senderRole: 'customer',
-            responseText: '',
+            responseText: isGeneralInquiry ? input.message.trim() : 'Sent attachment',
             imageDataUrl: input.imageDataUrl,
             ...(input.attachmentFileName ? { attachmentFileName: input.attachmentFileName } : {}),
             respondedAt: now,
@@ -1084,6 +1090,7 @@ export class LocalFileStore implements BackendStore {
     const inquiry: InquiryRecord = {
       id: inquiryId,
       referenceCode: ref,
+      ...(input.submissionKey ? { submissionKey: input.submissionKey } : {}),
       customerId: customer?.id ?? null,
       customerNameSnapshot: input.customerName.trim(),
       customerContactSnapshot: contactSnapshot,
@@ -1876,6 +1883,7 @@ function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseR
   return {
     id: String(row.id),
     referenceCode: String(row.reference_code),
+    ...(typeof row.submission_key === 'string' ? { submissionKey: row.submission_key } : {}),
     customerId: (row.customer_id as string | null) ?? null,
     customerNameSnapshot: String(row.customer_name_snapshot),
     customerContactSnapshot: String(row.customer_contact_snapshot),
@@ -2519,6 +2527,7 @@ export class SupabaseStore implements BackendStore {
     serviceId: string;
     message: string;
     referenceCode?: string;
+    submissionKey?: string;
     avatarUrl?: string;
     quantity?: number;
     totalPrice?: number;
@@ -2540,6 +2549,48 @@ export class SupabaseStore implements BackendStore {
     const serviceOverrides = await this.serviceOverridesById();
     const pricing = computeInquiryPricing(input, serviceOverrides);
     const now = new Date().toISOString();
+
+    const findSavedSubmission = async (): Promise<InquiryRecord | null> => {
+      if (!input.submissionKey) return null;
+      const { data: saved, error: savedError } = await this.db
+        .from('inquiries')
+        .select('*')
+        .eq('submission_key', input.submissionKey)
+        .maybeSingle();
+      if (savedError) throw new Error(savedError.message || 'Unable to check whether this request was already saved.');
+      if (!saved) return null;
+
+      let record = await this.getInquiryById(String(saved.id));
+      if (!record) record = mapInquiryRow(saved, []);
+      const attachmentExists = !input.imageDataUrl || record.responses.some((response) =>
+        response.imageDataUrl === input.imageDataUrl
+        && response.attachmentFileName === input.attachmentFileName,
+      );
+      if (!attachmentExists) {
+        const attachmentResponse = {
+          inquiry_id: saved.id,
+          admin_id: null,
+          sender_role: 'customer',
+          response_text: isGeneralInquiry ? input.message.trim() : 'Sent attachment',
+          image_data_url: input.imageDataUrl,
+          attachment_file_name: input.attachmentFileName ?? null,
+        };
+        let { error: attachmentError } = await this.db.from('responses').insert(attachmentResponse);
+        if (isMissingAttachmentFileNameColumn(attachmentError)) {
+          const { attachment_file_name: _legacyColumn, ...compatibleResponse } = attachmentResponse;
+          ({ error: attachmentError } = await this.db.from('responses').insert(compatibleResponse));
+        }
+        if (attachmentError) throw new Error(attachmentError.message || 'Unable to save the request attachment.');
+        record = (await this.getInquiryById(String(saved.id))) ?? record;
+      }
+      return record;
+    };
+
+    const alreadySaved = await findSavedSubmission();
+    if (alreadySaved) {
+      if (input.avatarUrl) alreadySaved.customerAvatarUrl = input.avatarUrl;
+      return alreadySaved;
+    }
 
     // General Inquiry is the internal chat category, not a customer-facing
     // print service. Ensure its FK target exists in older Supabase projects so
@@ -2571,7 +2622,9 @@ export class SupabaseStore implements BackendStore {
 
     const customerId = !isGeneralInquiry && matchedClient?.id ? String(matchedClient.id) : null;
 
-    const existingInq = await this.findCustomerInquiry({ ...incomingIdentity, serviceId: input.serviceId });
+    const existingInq = input.submissionKey
+      ? null
+      : await this.findCustomerInquiry({ ...incomingIdentity, serviceId: input.serviceId });
     if (existingInq) {
       const attachmentResponse = {
         inquiry_id: existingInq.id,
@@ -2647,6 +2700,7 @@ export class SupabaseStore implements BackendStore {
 
     const inquiryInsert = {
       reference_code: ref,
+      submission_key: input.submissionKey ?? null,
       customer_id: customerId,
       customer_name_snapshot: input.customerName.trim(),
       customer_contact_snapshot: contactSnapshot,
@@ -2672,6 +2726,10 @@ export class SupabaseStore implements BackendStore {
         .select('*')
         .single());
     }
+    if (error?.code === '23505' && input.submissionKey) {
+      const duplicate = await findSavedSubmission();
+      if (duplicate) return duplicate;
+    }
     if (error || !data) throw new Error(error?.message || 'Unable to create inquiry.');
 
     if (input.imageDataUrl) {
@@ -2679,7 +2737,7 @@ export class SupabaseStore implements BackendStore {
         inquiry_id: data.id,
         admin_id: null,
         sender_role: 'customer',
-        response_text: '',
+        response_text: isGeneralInquiry ? input.message.trim() : 'Sent attachment',
         image_data_url: input.imageDataUrl,
         attachment_file_name: input.attachmentFileName ?? null,
       };
@@ -2688,7 +2746,16 @@ export class SupabaseStore implements BackendStore {
         const { attachment_file_name: _legacyColumn, ...compatibleResponse } = attachmentResponse;
         ({ error: attachmentError } = await this.db.from('responses').insert(compatibleResponse));
       }
-      if (attachmentError) throw new Error(attachmentError.message || 'Unable to save the request attachment.');
+      if (attachmentError) {
+        const { error: rollbackError } = await this.db.from('inquiries').delete().eq('id', data.id);
+        if (rollbackError) {
+          console.error('[backend] Failed to roll back an order after attachment storage failed.', {
+            inquiryId: String(data.id),
+            message: rollbackError.message,
+          });
+        }
+        throw new Error(attachmentError.message || 'Unable to save the request attachment.');
+      }
     }
 
     const record = (await this.getInquiryById(String(data.id))) ?? mapInquiryRow(data, []);

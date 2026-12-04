@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../createApp.js';
 import { LocalFileStore } from '../db/store.js';
 import {
@@ -1065,25 +1065,66 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(updatedMug.orderFields.some((field: { key: string }) => field.key === 'mugPackaging')).toBe(true);
 
     const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
-    const sintraRequest = await request(ctx.app)
+    const sintraPayload = {
+      customerName: 'Flow Sintra', contactInfo: '09173336666', email: 'sintra@example.com',
+      serviceId: 'sintra-board', quantity: 1, totalPrice: 180,
+      submissionKey: '00000000-0000-4000-8000-000000000001',
+      message: 'Please print an A4 Sintra board.', imageDataUrl: image, attachmentFileName: 'sintra-artwork.png',
+      orderFieldAnswers: [
+        { key: 'boardSize', label: 'Board size', value: 'A4' },
+        { key: 'orientation', label: 'Orientation', value: 'Portrait' },
+        { key: 'boardThickness', label: 'Board thickness', value: '5' },
+        { key: 'holographicFinish', label: 'Holographic finish', value: 'Yes' },
+        { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
+        { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+      ],
+    };
+    const noPreferredDate = await request(ctx.app)
       .post('/api/inquiries')
       .send({
-        customerName: 'Flow Sintra', contactInfo: '09173336666', email: 'sintra@example.com',
-        serviceId: 'sintra-board', quantity: 1, totalPrice: 180,
-        message: 'Please print an A4 Sintra board.', imageDataUrl: image, attachmentFileName: 'sintra-artwork.png',
-        orderFieldAnswers: [
-          { key: 'boardSize', label: 'Board size', value: 'A4' },
-          { key: 'orientation', label: 'Orientation', value: 'Portrait' },
-          { key: 'boardThickness', label: 'Board thickness', value: '5' },
-          { key: 'holographicFinish', label: 'Holographic finish', value: 'Yes' },
-          { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
-          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
-        ],
+        ...sintraPayload,
+        submissionKey: '00000000-0000-4000-8000-000000000003',
+        orderFieldAnswers: sintraPayload.orderFieldAnswers.filter((answer) => answer.key !== 'preferredDate'),
       });
+    expect(noPreferredDate.status).toBe(400);
+    expect(noPreferredDate.body.error).toContain('Preferred Date is required');
+
+    const storageFailure = vi.spyOn(ctx.store, 'createInquiry')
+      .mockRejectedValueOnce(new Error('Simulated database attachment constraint failure'));
+    const failedSintraRequest = await request(ctx.app).post('/api/inquiries').send(sintraPayload);
+    expect(failedSintraRequest.status).toBe(503);
+    expect(failedSintraRequest.body.error).toContain('Your details are still in the form');
+    expect(failedSintraRequest.body.error).toContain('duplicate protection is active');
+    expect((await ctx.store.listInquiries()).some((inquiry) => inquiry.serviceId === 'sintra-board')).toBe(false);
+    storageFailure.mockRestore();
+
+    const sintraRequest = await request(ctx.app).post('/api/inquiries').send(sintraPayload);
     expect(sintraRequest.status).toBe(201);
+    expect(sintraRequest.body.inquiry.submissionKey).toBe(sintraPayload.submissionKey);
+    expect(sintraRequest.body.inquiry.responses).toHaveLength(1);
+    expect(sintraRequest.body.inquiry.responses[0].responseText).toBe('Sent attachment');
+    expect(sintraRequest.body.inquiry.responses[0].imageDataUrl).toBe(image);
+    expect(sintraRequest.body.inquiry.responses[0].attachmentFileName).toBe('sintra-artwork.png');
     expect(sintraRequest.body.inquiry.orderFieldAnswers['sintra-board'].map((answer: { key: string }) => answer.key)).toEqual([
       'boardSize', 'orientation', 'boardThickness', 'holographicFinish', 'artworkDetails', 'preferredDate',
     ]);
+
+    const sintraRetry = await request(ctx.app).post('/api/inquiries').send(sintraPayload);
+    expect(sintraRetry.status).toBe(201);
+    expect(sintraRetry.body.inquiry.id).toBe(sintraRequest.body.inquiry.id);
+    expect(sintraRetry.body.inquiry.quantity).toBe(sintraRequest.body.inquiry.quantity);
+    expect(sintraRetry.body.inquiry.responses).toHaveLength(1);
+
+    const invalidIdempotencyKey = await request(ctx.app)
+      .post('/api/inquiries')
+      .send({ ...sintraPayload, submissionKey: 'not-a-uuid' });
+    expect(invalidIdempotencyKey.status).toBe(400);
+
+    const adminSintraOrders = await request(ctx.app)
+      .get('/api/admin/inquiries?status=All')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(adminSintraOrders.status).toBe(200);
+    expect(adminSintraOrders.body.inquiries.some((inquiry: { id: string }) => inquiry.id === sintraRequest.body.inquiry.id)).toBe(true);
 
     const aliceRequest = await request(ctx.app)
       .post('/api/inquiries')

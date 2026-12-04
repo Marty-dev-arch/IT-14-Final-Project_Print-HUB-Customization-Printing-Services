@@ -195,6 +195,10 @@ export const localRepository: DataRepository = {
     }
 
     const snapshot = readStoredSnapshot();
+    if (draft.submissionKey) {
+      const previousSubmission = snapshot.inquiries.find((inquiry) => inquiry.submissionKey === draft.submissionKey);
+      if (previousSubmission) return previousSubmission;
+    }
     const now = new Date().toISOString();
     const trimmedName = draft.customerName.trim();
     const trimmedContact = draft.contactInfo.trim();
@@ -212,7 +216,7 @@ export const localRepository: DataRepository = {
 
     const normName = trimmedName.toLowerCase();
     const normEmail = trimmedEmail.toLowerCase();
-    const existingInq = snapshot.inquiries.find((i) => {
+    const existingInq = draft.submissionKey ? undefined : snapshot.inquiries.find((i) => {
       if ((i.serviceId === 'General Inquiry') !== isGeneralInquiry) return false;
       if (normEmail && i.customerContactSnapshot.toLowerCase().includes(normEmail)) return true;
       return Boolean(normName && i.customerNameSnapshot.trim().toLowerCase() === normName);
@@ -267,6 +271,7 @@ export const localRepository: DataRepository = {
     const newInquiry: Inquiry = {
       id: createId('inq'),
       referenceCode: createReferenceCode(snapshot.inquiries.map((item) => item.referenceCode)),
+      ...(draft.submissionKey ? { submissionKey: draft.submissionKey } : {}),
       customerId: customer?.id ?? null,
       customerNameSnapshot: trimmedName,
       customerContactSnapshot: contactSnapshot,
@@ -289,7 +294,7 @@ export const localRepository: DataRepository = {
               inquiryId: '',
               adminId: customer?.id ?? 'customer',
               adminDisplayName: trimmedName,
-              responseText: '',
+              responseText: isGeneralInquiry ? trimmedMessage : 'Sent attachment',
               respondedAt: now,
               senderRole: 'customer',
               imageDataUrl: draft.imageDataUrl,
@@ -545,6 +550,7 @@ export const localRepository: DataRepository = {
   upsertRemoteInquiry(remote: {
     id: string;
     referenceCode: string;
+    submissionKey?: string;
     customerId: string | null;
     customerNameSnapshot: string;
     customerContactSnapshot: string;
@@ -591,6 +597,7 @@ export const localRepository: DataRepository = {
     const merged: Inquiry = {
       id: idx >= 0 ? snapshot.inquiries[idx]!.id : remote.id,
       referenceCode: remote.referenceCode,
+      ...(remote.submissionKey ? { submissionKey: remote.submissionKey } : {}),
       customerId: remote.customerId,
       customerNameSnapshot: remote.customerNameSnapshot,
       customerContactSnapshot: remote.customerContactSnapshot,

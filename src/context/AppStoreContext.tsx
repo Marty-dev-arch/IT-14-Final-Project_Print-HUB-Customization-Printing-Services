@@ -466,6 +466,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           email: draft.email,
           serviceId: draft.serviceId,
           message: draft.message,
+          submissionKey: draft.submissionKey,
           orderFieldAnswers: draft.orderFieldAnswers ?? [],
           quantity: draft.quantity ?? 1,
           wantsReservation: draft.wantsReservation ?? false,

@@ -1057,6 +1057,11 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.trim() : '';
+    if (submissionKey && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionKey)) {
+      res.status(400).json({ error: 'This request could not be safely retried. Refresh the page and try again.' });
+      return;
+    }
     const signedInCustomer = await getCustomerAccount(req, res);
     const validationBody = {
       ...body,
@@ -1238,22 +1243,38 @@ export function createPublicRouter(store: BackendStore): Router {
     const qtyRaw = Number(body.quantity);
     const totalRaw = Number(body.totalPrice);
     const resRaw = body.reservationFee !== undefined && body.reservationFee !== null ? Number(body.reservationFee) : undefined;
-    const inquiry = await store.createInquiry({
-      customerName: signedInCustomer?.fullName ?? cleanText(body.customerName),
-      contactInfo,
-      email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
-      serviceId: cleanText(body.serviceId),
-      message: cleanText(body.message),
-      referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
-      avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),
-      quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
-      totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
-      reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
-      wantsReservation: body.wantsReservation === true,
-      imageDataUrl: sanitizedAttachment,
-      attachmentFileName: sanitizeAttachmentFileName(body.attachmentFileName, sanitizedAttachment),
-      orderFieldAnswers: configuredAnswers.answers,
-    });
+    let inquiry;
+    try {
+      inquiry = await store.createInquiry({
+        customerName: signedInCustomer?.fullName ?? cleanText(body.customerName),
+        contactInfo,
+        email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
+        serviceId: cleanText(body.serviceId),
+        message: cleanText(body.message),
+        referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
+        submissionKey: submissionKey || undefined,
+        avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),
+        quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
+        totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
+        reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
+        wantsReservation: body.wantsReservation === true,
+        imageDataUrl: sanitizedAttachment,
+        attachmentFileName: sanitizeAttachmentFileName(body.attachmentFileName, sanitizedAttachment),
+        orderFieldAnswers: configuredAnswers.answers,
+      });
+    } catch (error) {
+      console.error('[backend] Customer order request could not be saved.', {
+        serviceId: selectedServiceId,
+        submissionKey: submissionKey || undefined,
+        name: error instanceof Error ? error.name : 'UnknownError',
+        message: error instanceof Error ? error.message : 'Unknown request storage error',
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+      res.status(503).json({
+        error: 'We could not confirm if your request was saved. Your details are still in the form. Please retry safely; duplicate protection is active.',
+      });
+      return;
+    }
 
     try {
       await store.appendActivityLog({

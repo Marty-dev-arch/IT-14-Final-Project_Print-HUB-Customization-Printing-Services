@@ -65,6 +65,17 @@ function getLocalDateInputValue(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+function createRequestSubmissionKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') globalThis.crypto.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 const MAX_INLINE_IMAGE_LENGTH = 4_000_000;
 
 function optimizeImageForRequest(dataUrl: string): Promise<string | null> {
@@ -203,6 +214,8 @@ export function InquiryForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const saveInFlightRef = useRef(false);
+  const submissionKeyRef = useRef<string | null>(null);
+  const submissionFingerprintRef = useRef<string | null>(null);
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewPayload, setReviewPayload] = useState<InquiryDraft | null>(null);
@@ -752,6 +765,26 @@ export function InquiryForm({
       return;
     }
 
+    if (!existingInquiry && !isContact) {
+      const fingerprint = JSON.stringify({
+        customerName: payload.customerName,
+        contactInfo: payload.contactInfo,
+        email: payload.email,
+        serviceId: payload.serviceId,
+        message: payload.message,
+        orderFieldAnswers: payload.orderFieldAnswers,
+        quantity: payload.quantity,
+        reservationFee: payload.reservationFee,
+        imageDataUrl: payload.imageDataUrl,
+        attachmentFileName: payload.attachmentFileName,
+      });
+      if (submissionFingerprintRef.current !== fingerprint || !submissionKeyRef.current) {
+        submissionKeyRef.current = createRequestSubmissionKey();
+        submissionFingerprintRef.current = fingerprint;
+      }
+      payload.submissionKey = submissionKeyRef.current;
+    }
+
     if (submitText && !isContact && !existingInquiry) {
       setReviewPayload(payload);
       setSubmitError(null);
@@ -788,6 +821,8 @@ export function InquiryForm({
   }
 
   function handleReset() {
+    submissionKeyRef.current = null;
+    submissionFingerprintRef.current = null;
     const resetServiceId = draft.serviceId || resolvedInitialService;
     const resetToInitialService = resetServiceId === resolvedInitialService;
     setSubmittedInquiry(null);
