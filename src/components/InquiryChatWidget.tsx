@@ -652,7 +652,6 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
         pending.response.responseText,
         pending.response.adminDisplayName,
         pending.response.imageDataUrl,
-        undefined,
         pending.response.id,
       );
       setPendingCustomerMessages((items) => items.map((item) =>

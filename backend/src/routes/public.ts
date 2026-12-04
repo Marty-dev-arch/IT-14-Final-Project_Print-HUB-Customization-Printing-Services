@@ -201,6 +201,7 @@ export function createPublicRouter(store: BackendStore): Router {
       message: inquiry.message,
       orderFieldAnswers: inquiry.orderFieldAnswers ?? {},
       status: inquiry.status,
+      completedAt: inquiry.completedAt ?? (inquiry.status === 'Completed' ? inquiry.updatedAt : null),
       adminSeenAt: inquiry.adminSeenAt ?? null,
       acceptedAt: inquiry.acceptedAt ?? null,
       quantity: inquiry.quantity ?? 1,
@@ -1029,28 +1030,42 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const validationErr = validateInquiryPayload(body);
+    const signedInCustomer = await getCustomerAccount(req, res);
+    const validationBody = {
+      ...body,
+      customerName: signedInCustomer?.fullName || body.customerName,
+      contactInfo: cleanText(body.contactInfo) || signedInCustomer?.phoneNumber || signedInCustomer?.email || '',
+      email: signedInCustomer?.email || body.email,
+    };
+    const validationErr = validateInquiryPayload(validationBody);
     if (validationErr) {
       res.status(400).json({ error: validationErr });
       return;
     }
 
+    const selectedServiceId = cleanText(body.serviceId);
+    const selectedService = selectedServiceId === 'General Inquiry'
+      ? undefined
+      : (await store.getServices()).find((service) => service.id === selectedServiceId);
+    const submittedContact = cleanText(body.contactInfo);
+    const contactInfo = selectedService
+      ? (isValidPhPhone(submittedContact) ? submittedContact : signedInCustomer?.phoneNumber ?? '')
+      : submittedContact || signedInCustomer?.phoneNumber || signedInCustomer?.email || '';
+    if (selectedService && !isValidPhPhone(contactInfo)) {
+      res.status(400).json({ error: 'Enter a valid 11-digit Philippine mobile number before submitting this order.' });
+      return;
+    }
+
     const isBlocked = await store.isCustomerBlocked({
-      name: cleanText(body.customerName),
-      contact: cleanText(body.contactInfo),
-      email: cleanText(body.email) || undefined,
+      name: signedInCustomer?.fullName ?? cleanText(body.customerName),
+      contact: contactInfo,
+      email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
     });
     if (isBlocked) {
       res.status(403).json({ error: 'Unable to submit message at this time.' });
       return;
     }
 
-    const signedInCustomer = await getCustomerAccount(req, res);
-
-    const selectedServiceId = cleanText(body.serviceId);
-    const selectedService = selectedServiceId === 'General Inquiry'
-      ? undefined
-      : (await store.getServices()).find((service) => service.id === selectedServiceId);
     const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
     const selectedServiceOrderFields = selectedService?.orderFormConfigured
       ? [...(selectedService.orderFields ?? [])]
@@ -1063,6 +1078,21 @@ export function createPublicRouter(store: BackendStore): Router {
           ? { ...field, options: [...(field.options ?? []), 'Custom'] }
           : field,
       );
+    if (selectedService) {
+      const dateFieldIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'preferredDate');
+      const preferredDateField = {
+        key: 'preferredDate',
+        label: 'Preferred Date',
+        kind: 'date' as const,
+        required: true,
+        validation: 'today-or-future' as const,
+      };
+      if (dateFieldIndex < 0) selectedServiceOrderFields.push(preferredDateField);
+      else selectedServiceOrderFields[dateFieldIndex] = {
+        ...selectedServiceOrderFields[dateFieldIndex]!,
+        ...preferredDateField,
+      };
+    }
     if (!selectedService?.orderFormConfigured && hasLegacyServiceFields) {
       for (let index = 0; index < selectedServiceOrderFields.length; index += 1) {
         const field = selectedServiceOrderFields[index]!;
@@ -1089,21 +1119,6 @@ export function createPublicRouter(store: BackendStore): Router {
         options: ['No Box', 'With Box'],
         defaultValue: 'No Box',
         required: true,
-      });
-    }
-    if (
-      selectedService
-      && hasLegacyServiceFields
-      && !selectedService.orderFormConfigured
-      && selectedServiceOrderFields.length > 0
-      && !selectedServiceOrderFields.some((field) => field.key === 'preferredDate')
-    ) {
-      selectedServiceOrderFields.push({
-        key: 'preferredDate',
-        label: 'Preferred Date',
-        kind: 'date',
-        required: true,
-        validation: 'today-or-future',
       });
     }
     if (selectedService && hasLegacyServiceFields && !selectedService.orderFormConfigured && !selectedServiceOrderFields.some((field) => field.kind === 'artwork')) {
@@ -1167,7 +1182,7 @@ export function createPublicRouter(store: BackendStore): Router {
     }
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
     const preferredDate = submittedOrderAnswers.get('preferredDate')?.trim() ?? '';
-    if (selectedService && !selectedService.orderFormConfigured && !preferredDate) {
+    if (selectedService && !preferredDate) {
       res.status(400).json({ error: 'Preferred Date is required.' });
       return;
     }
@@ -1177,7 +1192,7 @@ export function createPublicRouter(store: BackendStore): Router {
         res.status(400).json({ error: 'Enter a valid preferred date.' });
         return;
       }
-      if (selectedService && !selectedService.orderFormConfigured && preferredDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
+      if (selectedService && preferredDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
         res.status(400).json({ error: 'Choose today or a future preferred date.' });
         return;
       }
@@ -1195,7 +1210,7 @@ export function createPublicRouter(store: BackendStore): Router {
     const resRaw = body.reservationFee !== undefined && body.reservationFee !== null ? Number(body.reservationFee) : undefined;
     const inquiry = await store.createInquiry({
       customerName: signedInCustomer?.fullName ?? cleanText(body.customerName),
-      contactInfo: cleanText(body.contactInfo) || signedInCustomer?.email || '',
+      contactInfo,
       email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
       serviceId: cleanText(body.serviceId),
       message: cleanText(body.message),
@@ -1331,14 +1346,6 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
 
-    const rawServiceNames = Array.isArray(body.serviceNames)
-      ? body.serviceNames
-          .filter((s): s is string => typeof s === 'string')
-          .map((s) => cleanText(s))
-          .filter(Boolean)
-          .slice(0, 12)
-      : undefined;
-    const rawQty = Number(body.quantity);
     const clientMessageId = cleanText(body.clientMessageId);
     if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
       res.status(400).json({ error: 'Invalid message identifier.' });
@@ -1353,22 +1360,11 @@ export function createPublicRouter(store: BackendStore): Router {
       senderRole: 'customer',
       responseText: cleanText(body.messageText ?? body.responseText),
       imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
-      serviceId: typeof body.serviceId === 'string' ? cleanText(body.serviceId) : undefined,
-      serviceNames: rawServiceNames,
-      quantity: Number.isFinite(rawQty) && rawQty >= 1 ? Math.round(rawQty) : undefined,
     });
 
     if (!saved) {
       res.status(500).json({ error: 'Unable to save customer message.' });
       return;
-    }
-
-    if (body.wantsReservation === true || typeof body.reservationFee === 'number') {
-      const feeNum =
-        typeof body.reservationFee === 'number' && Number.isFinite(body.reservationFee) && body.reservationFee >= 0
-          ? body.reservationFee
-          : null;
-      await store.setInquiryReservation(inquiry.id, feeNum);
     }
 
     res.status(201).json({ inquiry: customerInquiryPayload(saved.inquiry), response: {

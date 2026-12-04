@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import type { BackendStore, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
 import {
   getClientIp,
@@ -792,7 +792,9 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         historyByClient.set(client.id, await store.getClientInquiries(client.id));
       }));
       items = items.filter((client) =>
-        historyByClient.get(client.id)?.some((inquiry) => inquiry.status === 'Completed' && inquiry.serviceId !== 'General Inquiry') ||
+        historyByClient.get(client.id)?.some((inquiry) =>
+          (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
+        ) ||
         client.orderStatus === 'Done',
       );
     }
@@ -803,7 +805,9 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     } else if (scope === 'cancelled') {
       items = items.filter((c) => c.orderStatus === 'Cancelled');
     } else if (scope === 'logs') {
-      items = items.filter((c) => c.orderStatus === 'Done' || c.orderStatus === 'Cancelled');
+      items = items.filter((c) =>
+        (c.orderStatus === 'Done' || c.orderStatus === 'Cancelled') && !c.isLogArchived,
+      );
     }
 
     if (dateFilter || fromTime || toTime || timeQuery) {
@@ -874,7 +878,9 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     let enriched = await Promise.all(
       items.map(async (c) => {
         const linked = historyByClient.get(c.id) ?? await store.getClientInquiries(c.id);
-        const completed = linked.filter((inquiry) => inquiry.status === 'Completed' && inquiry.serviceId !== 'General Inquiry');
+        const completed = linked.filter((inquiry) =>
+          (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
+        );
         const legacyCompletedOnly = completed.length === 0 && c.orderStatus === 'Done';
         const latestCompletedAt = completed
           .map((inquiry) => inquiry.completedAt ?? inquiry.updatedAt)
@@ -922,44 +928,8 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     res.json({ client, inquiries });
   });
 
-  router.post('/clients', async (req: AuthenticatedAdminRequest, res) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const err = validateClientPayload(body);
-    if (err) {
-      res.status(400).json({ error: err });
-      return;
-    }
-    const orderStatusRaw = cleanText(body.orderStatus) as ClientOrderStatus;
-    const qtyRaw = Number(body.quantity ?? 1);
-    const totalRaw = Number(body.totalPrice ?? 0);
-    const resFeeRaw =
-      body.reservationFee === null || body.reservationFee === undefined || body.reservationFee === ''
-        ? null
-        : Number(body.reservationFee);
-    const created = await store.createClient({
-      fullName: cleanText(body.fullName),
-      contactInfo: cleanText(body.contactInfo),
-      notes: cleanText(body.notes),
-      orderItem: cleanText(body.orderItem),
-      quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : 1,
-      totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : 0,
-      reservationFee:
-        resFeeRaw !== null && Number.isFinite(resFeeRaw) && resFeeRaw >= 0 ? resFeeRaw : null,
-      orderDate: cleanText(body.orderDate) || undefined,
-      orderStatus: VALID_ORDER_STATUSES.has(orderStatusRaw) ? orderStatusRaw : 'Pending',
-    });
-    await store.appendActivityLog({
-      actorType: 'admin',
-      actorId: req.admin!.id,
-      actorIdentity: req.admin!.email,
-      category: 'clients',
-      action: 'CLIENT_CREATED',
-      description: `Created customer record for ${created.fullName}.`,
-      targetType: 'client',
-      targetId: created.id,
-      metadata: {},
-    });
-    res.status(201).json({ client: created });
+  router.post('/clients', async (_req: AuthenticatedAdminRequest, res) => {
+    res.status(409).json({ error: 'Customer records are created automatically when an order is marked Completed.' });
   });
 
   router.patch('/clients/:id', async (req: AuthenticatedAdminRequest, res) => {
@@ -974,6 +944,10 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (body.orderStatus !== undefined) {
+      res.status(409).json({ error: 'Change request status in Order Requests so each order keeps its own history.' });
+      return;
+    }
     const normalizedBody = {
       ...body,
       fullName: cleanText(body.fullName) || existing.fullName,
@@ -1039,27 +1013,62 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     res.json({ client: updated });
   });
 
-  router.delete(
-    '/clients/logs/all',
+  const archiveAllLogs = async (req: AuthenticatedAdminRequest, res: Response) => {
+    const archivedCount = await store.archiveAllLogClients();
+    await store.appendActivityLog({
+      actorType: 'admin',
+      actorId: req.admin!.id,
+      actorIdentity: req.admin!.email,
+      category: 'clients',
+      action: 'CLIENT_LOGS_ARCHIVED',
+      description: `Archived ${archivedCount} completed/cancelled customer log(s); order history remains linked to Customer Records.`,
+      targetType: 'client',
+      targetId: null,
+      metadata: { archivedCount },
+    });
+    res.json({ archivedCount });
+  };
+
+  const logArchiveAccess = requireAdminSession(store, {
+    minStage: 'mfa_verified',
+    allowedRoles: ['owner', 'admin'],
+    requireReauthMinutes: 5,
+  });
+
+  router.post('/clients/logs/archive-all', logArchiveAccess, archiveAllLogs);
+  // Keep the old route safe for deployed clients while the admin UI updates.
+  router.delete('/clients/logs/all', logArchiveAccess, archiveAllLogs);
+
+  router.post(
+    '/clients/:id/log/archive',
     requireAdminSession(store, {
       minStage: 'mfa_verified',
       allowedRoles: ['owner', 'admin'],
       requireReauthMinutes: 5,
     }),
     async (req: AuthenticatedAdminRequest, res) => {
-      const outcome = await store.deleteAllLogClients();
+      const id = cleanText(req.params.id);
+      if (!isValidId(id)) {
+        res.status(400).json({ error: 'Invalid client ID.' });
+        return;
+      }
+      const archived = await store.archiveClientLog(id);
+      if (!archived) {
+        res.status(404).json({ error: 'Order log not found or already archived.' });
+        return;
+      }
       await store.appendActivityLog({
         actorType: 'admin',
         actorId: req.admin!.id,
         actorIdentity: req.admin!.email,
         category: 'clients',
-        action: 'CLIENT_LOGS_CLEARED',
-        description: `Deleted ${outcome.deletedCount} completed/cancelled customer log(s); preserved ${outcome.archivedInquiryCount} linked message threads.`,
+        action: 'CLIENT_LOG_ARCHIVED',
+        description: `Archived order log for customer ${id}; completed-order history remains linked.`,
         targetType: 'client',
-        targetId: null,
-        metadata: outcome,
+        targetId: id,
+        metadata: {},
       });
-      res.json(outcome);
+      res.json({ archived: true });
     },
   );
 
@@ -1076,9 +1085,19 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         res.status(400).json({ error: 'Invalid client ID.' });
         return;
       }
+      const existing = await store.getClientById(id);
+      if (!existing) {
+        res.status(404).json({ error: 'Customer record not found.' });
+        return;
+      }
+      const linkedHistory = await store.getClientInquiries(id);
+      if (existing.orderStatus === 'Done' || linkedHistory.some((inquiry) => inquiry.status === 'Completed' || Boolean(inquiry.completedAt))) {
+        res.status(409).json({ error: 'This customer has completed order history. Keep the customer record so the order history remains linked.' });
+        return;
+      }
       const outcome = await store.deleteClient(id);
       if (!outcome) {
-        res.status(404).json({ error: 'Customer record not found.' });
+        res.status(409).json({ error: 'This customer record cannot be deleted while it has completed order history.' });
         return;
       }
       await store.appendActivityLog({
@@ -1166,6 +1185,10 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const target = all.find((s) => s.id === id);
     if (!target) {
       res.status(404).json({ error: 'Session not found.' });
+      return;
+    }
+    if (target.id === req.adminSession!.id) {
+      res.status(409).json({ error: 'The current session cannot be revoked from this page. Use Log out to end it.' });
       return;
     }
     await store.revokeSession(id);

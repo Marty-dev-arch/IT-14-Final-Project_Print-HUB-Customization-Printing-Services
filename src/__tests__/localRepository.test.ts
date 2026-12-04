@@ -12,7 +12,8 @@ describe('localRepository', () => {
 
     expect(created.status).toBe('Pending');
     expect(created.referenceCode).toMatch(/^RJH-\d{4}-\d{3}$/);
-    expect(created.customerId).toBeTruthy();
+    expect(created.customerId).toBeNull();
+    expect(localRepository.listClients('elena.cruz@example.com')).toHaveLength(0);
 
     const { inquiry: replied } = localRepository.addInquiryReply(
       created.id,
@@ -34,10 +35,29 @@ describe('localRepository', () => {
     expect(followUp.responses).toHaveLength(2);
     expect(followUp.responses[1]?.senderRole).toBe('customer');
     expect(followUp.responses[1]?.imageDataUrl).toBe('data:image/png;base64,Y3VzdG9tZXI=');
-    expect(followUp.status).toBe('Pending');
+    expect(followUp.status).toBe('Answered');
 
     const completed = localRepository.updateInquiryStatus(created.id, 'Completed');
     expect(completed.status).toBe('Completed');
+    expect(completed.customerId).toBeTruthy();
+    expect(localRepository.listClients('elena.cruz@example.com')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: completed.customerId })]),
+    );
+    expect(localRepository.getClientInquiries(completed.customerId!)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: created.id, status: 'Completed' })]),
+    );
+    const savedOrder = {
+      orderItem: completed.orderItem,
+      quantity: completed.quantity,
+      reservationFee: completed.reservationFee,
+    };
+    const { inquiry: chattedAfterCompletion } = localRepository.addCustomerMessage(
+      created.id,
+      'Adding another item: Lamination',
+      'Elena Cruz',
+    );
+    expect(chattedAfterCompletion.status).toBe('Completed');
+    expect(chattedAfterCompletion).toMatchObject(savedOrder);
 
     const beforeCount = localRepository.listInquiries().length;
     const edited = localRepository.updateInquiry(created.id, {
@@ -69,7 +89,7 @@ describe('localRepository', () => {
     expect(pendingMatches[0]?.customerNameSnapshot).toContain('Clarisse');
   });
 
-  it('retains inquiry messages and customer identity when a client record is deleted', () => {
+  it('retains inquiry messages and customer identity when a pending client record is deleted', () => {
     const client = localRepository.createClient({
       fullName: 'Temporary Client',
       contactInfo: 'temp.client@example.com',
@@ -94,5 +114,21 @@ describe('localRepository', () => {
     expect(retained?.customerId).toBeNull();
     expect(retained?.customerNameSnapshot).toBe('Temporary Client');
     expect(retained?.customerContactSnapshot).toBe('temp.client@example.com');
+  });
+
+  it('keeps completed order history linked and prevents deleting its customer record', () => {
+    const inquiry = localRepository.createInquiry({
+      customerName: 'Completed Customer',
+      contactInfo: 'completed.customer@example.com',
+      serviceId: 'laser-engraving',
+      message: 'Please engrave 8 wooden plaques for the staff recognition event.',
+    });
+    const completed = localRepository.updateInquiryStatus(inquiry.id, 'Completed');
+
+    expect(() => localRepository.deleteClient(completed.customerId!)).toThrow(/completed order history/i);
+    expect(localRepository.getClientById(completed.customerId!)).toBeDefined();
+    expect(localRepository.getClientInquiries(completed.customerId!)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: inquiry.id, status: 'Completed' })]),
+    );
   });
 });

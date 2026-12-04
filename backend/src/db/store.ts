@@ -383,6 +383,7 @@ export class LocalFileStore implements BackendStore {
         this.data.customers = this.data.customers.map((c) => ({
           ...c,
           contactInfo: stripLegacyDotEmail(c.contactInfo),
+          isLogArchived: Boolean(c.isLogArchived),
           orderStatus:
             (c.orderStatus as string | undefined) === 'In Progress'
               ? 'Pending'
@@ -959,6 +960,12 @@ export class LocalFileStore implements BackendStore {
 
     const existingIdx = this.data.inquiries.findIndex((i) =>
       (i.serviceId === 'General Inquiry') === isGeneralInquiry &&
+      i.status !== 'Completed' &&
+      i.status !== 'Cancelled' &&
+      !i.archivedToHistory &&
+      !i.isArchived &&
+      !i.isBlocked &&
+      (isGeneralInquiry || !i.acceptedAt) &&
       sameCustomerIdentity(
         {
           name: i.customerNameSnapshot,
@@ -1142,8 +1149,15 @@ export class LocalFileStore implements BackendStore {
   }
 
   async findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null> {
+    const isGeneralInquiry = input.serviceId === 'General Inquiry';
     const found = this.data.inquiries.find((i) =>
       (!input.serviceId || i.serviceId === input.serviceId) &&
+      i.status !== 'Completed' &&
+      i.status !== 'Cancelled' &&
+      !i.archivedToHistory &&
+      !i.isArchived &&
+      !i.isBlocked &&
+      (isGeneralInquiry || !i.acceptedAt) &&
       sameCustomerIdentity(
         {
           name: i.customerNameSnapshot,
@@ -1218,8 +1232,8 @@ export class LocalFileStore implements BackendStore {
       customerId: isGeneralInquiry ? prev.customerId : linkedCustomer?.id ?? null,
       status,
       completedAt: status === 'Completed'
-        ? (prev.status === 'Completed' ? prev.completedAt ?? now : now)
-        : null,
+        ? (prev.completedAt ?? now)
+        : prev.completedAt ?? null,
       adminSeenAt: prev.adminSeenAt ?? now,
       updatedAt: now,
     };
@@ -1241,13 +1255,16 @@ export class LocalFileStore implements BackendStore {
         linkedCustomer.totalPrice = prev.totalPrice ?? pricing.totalPrice;
         linkedCustomer.reservationFee = prev.reservationFee ?? pricing.reservationFee;
         linkedCustomer.orderDate = prev.submittedAt.slice(0, 10);
+        linkedCustomer.isLogArchived = false;
       }
-      const hasAnotherCompletedOrder = this.data.inquiries.some((inquiry) =>
-        inquiry.id !== id && inquiry.customerId === linkedCustomer!.id && inquiry.serviceId !== 'General Inquiry' && inquiry.status === 'Completed',
+      const linkedOrders = this.data.inquiries.filter((inquiry) =>
+        inquiry.customerId === linkedCustomer!.id && inquiry.serviceId !== 'General Inquiry',
       );
-      const orderStatus: ClientOrderStatus = status === 'Completed' || hasAnotherCompletedOrder
-        ? 'Done'
-        : status === 'Cancelled' ? 'Cancelled' : 'Pending';
+      const hasOpenOrder = linkedOrders.some((inquiry) => inquiry.status === 'Pending' || inquiry.status === 'Answered');
+      const hasCompletedOrder = linkedOrders.some((inquiry) => inquiry.status === 'Completed' || Boolean(inquiry.completedAt));
+      const orderStatus: ClientOrderStatus = hasOpenOrder
+        ? 'Pending'
+        : hasCompletedOrder ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
       if (linkedCustomer.orderStatus !== orderStatus) linkedCustomer.statusUpdatedAt = now;
       linkedCustomer.orderStatus = orderStatus;
       linkedCustomer.updatedAt = now;
@@ -1425,9 +1442,6 @@ export class LocalFileStore implements BackendStore {
     responseText: string;
     imageDataUrl?: string;
     nextStatus?: InquiryStatus;
-    serviceId?: string;
-    serviceNames?: string[];
-    quantity?: number;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
     const idx = this.data.inquiries.findIndex((i) => i.id === input.inquiryId);
     if (idx < 0) return null;
@@ -1447,74 +1461,35 @@ export class LocalFileStore implements BackendStore {
       respondedAt: now,
       ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
     };
-    const nextStatus: InquiryStatus =
-      input.nextStatus ??
-      (input.senderRole === 'customer'
-        ? current.status === 'Completed'
-          ? 'Pending'
-          : current.status
-        : current.status === 'Pending'
-          ? 'Answered'
-          : current.status);
+    const nextStatus: InquiryStatus = current.status === 'Completed'
+      ? 'Completed'
+      : input.nextStatus ??
+        (input.senderRole === 'customer'
+          ? current.status
+          : current.status === 'Pending'
+            ? 'Answered'
+            : current.status);
 
-    const serviceOverrides = this.data.serviceOverrides;
-    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides);
-    let nextQuantity = current.quantity ?? 1;
-    let nextTotalPrice = current.totalPrice ?? 0;
     let nextContactSnapshot = current.customerContactSnapshot;
 
     if (input.senderRole === 'customer') {
       nextContactSnapshot = mergePhoneIntoContact(nextContactSnapshot, input.responseText);
-      const explicitNames: string[] = [];
-      if (input.serviceNames && input.serviceNames.length > 0) {
-        explicitNames.push(...input.serviceNames);
-      }
-      if (input.serviceId) {
-        explicitNames.push(resolveServiceDisplayName(input.serviceId, serviceOverrides));
-      }
-      if (
-        explicitNames.length > 0 ||
-        /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
-      ) {
-        explicitNames.push(...extractServiceNamesFromText(input.responseText, serviceOverrides));
-      }
-
-      if (explicitNames.length > 0) {
-        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames, serviceOverrides);
-        const addQty =
-          typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
-            ? Math.round(input.quantity)
-            : extractQtyFromMessage(input.responseText);
-        const targetService = input.serviceId
-          ? serviceOverrides[input.serviceId]
-          : Object.values(serviceOverrides).find(
-              (service) => service.serviceName.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-            );
-        const targetMeta = Object.values(SERVICE_META).find(
-          (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-        );
-        const targetUnitPrice = targetService
-          ? (targetService.basePricePhp ?? 0)
-          : (targetMeta?.unit ?? 0);
-        nextQuantity += addQty;
-        nextTotalPrice += targetUnitPrice * addQty;
-      }
     }
 
     const updated: InquiryRecord = {
       ...current,
       customerContactSnapshot: nextContactSnapshot,
       status: nextStatus,
-      orderItem: nextOrderItem,
-      quantity: nextQuantity,
-      totalPrice: nextTotalPrice,
+      orderItem: current.orderItem,
+      quantity: current.quantity,
+      totalPrice: current.totalPrice,
       adminSeenAt: input.senderRole === 'admin' ? now : current.adminSeenAt,
       acceptedAt: input.senderRole === 'admin' ? (current.acceptedAt ?? now) : current.acceptedAt,
       completedAt: nextStatus === 'Completed'
         ? (current.status === 'Completed' ? current.completedAt ?? now : now)
-        : null,
-      archivedToHistory: input.senderRole === 'customer' ? false : current.archivedToHistory,
-      isArchived: input.senderRole === 'customer' ? false : current.isArchived,
+        : current.status === 'Completed' ? current.completedAt : null,
+      archivedToHistory: input.senderRole === 'customer' && current.serviceId === 'General Inquiry' ? false : current.archivedToHistory,
+      isArchived: input.senderRole === 'customer' && current.serviceId === 'General Inquiry' ? false : current.isArchived,
       updatedAt: now,
       responses: [...current.responses, response],
     };
@@ -1539,29 +1514,6 @@ export class LocalFileStore implements BackendStore {
       }
       if (input.senderRole === 'admin') {
         this.syncCustomerFromInquiry(targetClient, updated, now);
-      } else if (nextOrderItem !== (current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides))) {
-        updated.customerId = targetClient.id;
-        targetClient.orderItem = mergeServiceItems(
-          targetClient.orderStatus === 'Pending' ? targetClient.orderItem : undefined,
-          nextOrderItem,
-          serviceOverrides,
-        );
-        targetClient.quantity = nextQuantity;
-        targetClient.totalPrice = nextTotalPrice;
-        targetClient.orderDate = now.slice(0, 10);
-        if (targetClient.orderStatus !== 'Pending') {
-          targetClient.orderStatus = 'Pending';
-          targetClient.statusUpdatedAt = now;
-        }
-        targetClient.updatedAt = now;
-      }
-      if (input.senderRole === 'customer' && nextStatus === 'Pending') {
-        updated.customerId = targetClient.id;
-        if (targetClient.orderStatus !== 'Pending') {
-          targetClient.orderStatus = 'Pending';
-          targetClient.statusUpdatedAt = now;
-          targetClient.updatedAt = now;
-        }
       }
     }
 
@@ -1583,6 +1535,10 @@ export class LocalFileStore implements BackendStore {
   async getClientInquiries(clientId: string): Promise<InquiryRecord[]> {
     return this.data.inquiries
       .filter((i) => i.customerId === clientId && i.serviceId !== 'General Inquiry')
+      .map((inquiry) => ({
+        ...inquiry,
+        completedAt: inquiry.completedAt ?? (inquiry.status === 'Completed' ? inquiry.updatedAt : null),
+      }))
       .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
   }
 
@@ -1610,6 +1566,7 @@ export class LocalFileStore implements BackendStore {
       orderDate: input.orderDate?.trim() || now.slice(0, 10),
       orderStatus: input.orderStatus ?? 'Pending',
       statusUpdatedAt: now,
+      isLogArchived: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -1650,27 +1607,22 @@ export class LocalFileStore implements BackendStore {
         input.reservationFee !== undefined ? input.reservationFee : prev.reservationFee,
       orderDate: input.orderDate !== undefined ? input.orderDate.trim() : prev.orderDate,
       orderStatus: nextStatus,
+      isLogArchived: nextStatus === 'Done' || statusChanged ? false : prev.isLogArchived,
       statusUpdatedAt: statusChanged ? now : (prev.statusUpdatedAt ?? prev.updatedAt),
       updatedAt: now,
     };
     this.data.customers[idx] = next;
-    const inquiryStatus: InquiryStatus =
-      nextStatus === 'Done' ? 'Completed' : nextStatus === 'Cancelled' ? 'Cancelled' : 'Pending';
-    if (statusChanged) {
-      for (const inq of this.data.inquiries) {
-        if (inq.customerId === id && inq.status !== inquiryStatus) {
-          inq.status = inquiryStatus;
-          inq.updatedAt = now;
-        }
-      }
-    }
     this.persist();
     return next;
   }
 
   async deleteClient(id: string): Promise<{ deletedClientId: string; archivedInquiryCount: number } | null> {
-    const exists = this.data.customers.some((c) => c.id === id);
-    if (!exists) return null;
+    const customer = this.data.customers.find((c) => c.id === id);
+    if (!customer) return null;
+    if (customer.orderStatus === 'Done' || this.data.inquiries.some((inquiry) =>
+      inquiry.customerId === id && inquiry.serviceId !== 'General Inquiry' &&
+      (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)),
+    )) return null;
     this.data.customers = this.data.customers.filter((c) => c.id !== id);
     let archivedInquiryCount = 0;
     // Preserve messages and customer identity in Message when deleting from Customer Records
@@ -1689,30 +1641,26 @@ export class LocalFileStore implements BackendStore {
     return { deletedClientId: id, archivedInquiryCount };
   }
 
-  async deleteAllLogClients(): Promise<{ deletedCount: number; archivedInquiryCount: number }> {
-    const logIds = new Set(
-      this.data.customers
-        .filter((c) => c.orderStatus === 'Done' || c.orderStatus === 'Cancelled')
-        .map((c) => c.id),
-    );
-    if (logIds.size === 0) return { deletedCount: 0, archivedInquiryCount: 0 };
-
-    this.data.customers = this.data.customers.filter((c) => !logIds.has(c.id));
-    let archivedInquiryCount = 0;
-    // Keep messages & customer names intact in Message Management
-    this.data.inquiries = this.data.inquiries.map((inq) => {
-      if (inq.customerId && logIds.has(inq.customerId)) {
-        archivedInquiryCount += 1;
-        return {
-          ...inq,
-          customerId: null,
-          status: inq.status === 'Completed' ? 'Answered' : inq.status,
-        };
-      }
-      return inq;
-    });
+  async archiveClientLog(id: string): Promise<boolean> {
+    const customer = this.data.customers.find((item) => item.id === id);
+    if (!customer || (customer.orderStatus !== 'Done' && customer.orderStatus !== 'Cancelled')) return false;
+    customer.isLogArchived = true;
+    customer.updatedAt = new Date().toISOString();
     this.persist();
-    return { deletedCount: logIds.size, archivedInquiryCount };
+    return true;
+  }
+
+  async archiveAllLogClients(): Promise<number> {
+    const logs = this.data.customers.filter((customer) =>
+      (customer.orderStatus === 'Done' || customer.orderStatus === 'Cancelled') && !customer.isLogArchived,
+    );
+    const now = new Date().toISOString();
+    for (const customer of logs) {
+      customer.isLogArchived = true;
+      customer.updatedAt = now;
+    }
+    if (logs.length) this.persist();
+    return logs.length;
   }
 
   async deleteAllMessageHistory(): Promise<{ deletedCount: number }> {
@@ -1966,6 +1914,7 @@ function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseR
     isBlocked: Boolean(row.is_blocked),
     status: row.status as InquiryStatus,
     submittedAt: String(row.submitted_at),
+    completedAt: (row.completed_at as string | null) ?? null,
     updatedAt: String(row.updated_at),
     responses,
   };
@@ -2639,7 +2588,7 @@ export class SupabaseStore implements BackendStore {
     if (existingInq) {
       const { error: responseError } = await this.db.from('responses').insert({
         inquiry_id: existingInq.id,
-        admin_id: customerId,
+        admin_id: null,
         sender_role: 'customer',
         response_text: input.message.trim(),
         image_data_url: input.imageDataUrl ?? null,
@@ -2835,10 +2784,17 @@ export class SupabaseStore implements BackendStore {
   }
 
   async findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null> {
+    const isGeneralInquiry = input.serviceId === 'General Inquiry';
     const all = await this.listInquiries();
     return (
       all.find((i) =>
         (!input.serviceId || i.serviceId === input.serviceId) &&
+        i.status !== 'Completed' &&
+        i.status !== 'Cancelled' &&
+        !i.archivedToHistory &&
+        !i.isArchived &&
+        !i.isBlocked &&
+        (isGeneralInquiry || !i.acceptedAt) &&
         sameCustomerIdentity(
           {
             name: i.customerNameSnapshot,
@@ -2868,6 +2824,7 @@ export class SupabaseStore implements BackendStore {
     const now = new Date().toISOString();
     const current = await this.getInquiryById(id);
     if (!current) return null;
+    const completedAt = current.completedAt ?? (status === 'Completed' ? now : null);
     const isGeneralInquiry = current.serviceId === 'General Inquiry';
     let linkedCustomer = !isGeneralInquiry && current.customerId ? await this.getClientById(current.customerId) : null;
     if (!linkedCustomer && !isGeneralInquiry && current.customerEmail) {
@@ -2913,6 +2870,7 @@ export class SupabaseStore implements BackendStore {
       .from('inquiries')
       .update({
         status,
+        completed_at: completedAt,
         updated_at: now,
         customer_id: isGeneralInquiry ? current.customerId : linkedCustomer?.id ?? current.customerId ?? null,
       })
@@ -2939,18 +2897,16 @@ export class SupabaseStore implements BackendStore {
           totalPrice: current.totalPrice ?? pricing.totalPrice,
           reservationFee: current.reservationFee ?? pricing.reservationFee,
           orderDate: current.submittedAt.slice(0, 10),
-          orderStatus: 'Done',
         });
         if (!updatedCustomer) throw new Error('Unable to add this completed order to Customer Records.');
-        orderStatus = 'Done';
         if (current.customerEmail) await this.linkCustomerAccountToCustomer(current.customerEmail, linkedCustomer.id);
-      } else {
-        const completedInquiries = await this.listInquiries({ status: 'Completed' });
-        const hasOtherCompletedOrder = completedInquiries.some((inquiry) =>
-          inquiry.id !== id && inquiry.customerId === linkedCustomer!.id && inquiry.serviceId !== 'General Inquiry',
-        );
-        orderStatus = hasOtherCompletedOrder ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
       }
+      const linkedOrders = await this.getClientInquiries(linkedCustomer.id);
+      const hasOpenOrder = linkedOrders.some((inquiry) => inquiry.status === 'Pending' || inquiry.status === 'Answered');
+      const hasCompletedOrder = linkedOrders.some((inquiry) => inquiry.status === 'Completed' || Boolean(inquiry.completedAt));
+      orderStatus = hasOpenOrder
+        ? 'Pending'
+        : hasCompletedOrder ? 'Done' : status === 'Cancelled' ? 'Cancelled' : 'Pending';
       if (linkedCustomer.orderStatus !== orderStatus) {
         const updatedCustomer = await this.updateClient(linkedCustomer.id, {
           fullName: linkedCustomer.fullName,
@@ -3102,20 +3058,9 @@ export class SupabaseStore implements BackendStore {
     responseText: string;
     imageDataUrl?: string;
     nextStatus?: InquiryStatus;
-    serviceId?: string;
-    serviceNames?: string[];
-    quantity?: number;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
     const current = input.currentInquiry ?? await this.getInquiryById(input.inquiryId);
     if (!current) return null;
-    const needsServiceOverrides = input.senderRole === 'customer' && (
-      Boolean(input.serviceId) ||
-      Boolean(input.serviceNames?.length) ||
-      /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
-    );
-    const serviceOverrides: Readonly<Record<string, ServiceRecord>> = needsServiceOverrides
-      ? await this.serviceOverridesById()
-      : {};
     const insertResult = await this.db
       .from('responses')
       .insert({
@@ -3152,91 +3097,43 @@ export class SupabaseStore implements BackendStore {
     if (insertError || !inserted) throw new Error(insertError?.message || 'Unable to save the reply.');
 
     const now = new Date().toISOString();
-    const nextStatus: InquiryStatus =
-      input.nextStatus ??
-      (input.senderRole === 'customer'
-        ? current.status === 'Completed' ? 'Pending' : current.status
-        : current.status === 'Pending' ? 'Answered' : current.status);
+    const nextContactSnapshot = input.senderRole === 'customer' && !duplicateResponse
+      ? mergePhoneIntoContact(current.customerContactSnapshot, input.responseText)
+      : current.customerContactSnapshot;
+    const nextStatus: InquiryStatus = current.status === 'Completed'
+      ? 'Completed'
+      : input.nextStatus ??
+        (input.senderRole === 'customer'
+          ? current.status
+          : current.status === 'Pending' ? 'Answered' : current.status);
 
-    let nextOrderItem = current.orderItem || resolveServiceDisplayName(current.serviceId, serviceOverrides);
-    let nextQuantity = current.quantity ?? 1;
-    let nextTotalPrice = current.totalPrice ?? 0;
-
-    if (input.senderRole === 'customer' && !duplicateResponse) {
-      const explicitNames: string[] = [];
-      if (input.serviceNames && input.serviceNames.length > 0) {
-        explicitNames.push(...input.serviceNames);
-      }
-      if (input.serviceId) {
-        explicitNames.push(resolveServiceDisplayName(input.serviceId, serviceOverrides));
-      }
-      if (
-        explicitNames.length > 0 ||
-        /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(input.responseText.trim())
-      ) {
-        explicitNames.push(...extractServiceNamesFromText(input.responseText, serviceOverrides));
-      }
-      if (explicitNames.length > 0) {
-        nextOrderItem = mergeServiceItems(nextOrderItem, explicitNames, serviceOverrides);
-        const addQty =
-          typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
-            ? Math.round(input.quantity)
-            : extractQtyFromMessage(input.responseText);
-        const targetService = input.serviceId
-          ? serviceOverrides[input.serviceId]
-          : Object.values(serviceOverrides).find(
-              (service) => service.serviceName.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-            );
-        const targetMeta = Object.values(SERVICE_META).find(
-          (m) => m.name.toLowerCase() === explicitNames[0]?.trim().toLowerCase(),
-        );
-        const targetUnitPrice = targetService
-          ? (targetService.basePricePhp ?? 0)
-          : (targetMeta?.unit ?? 0);
-        nextQuantity += addQty;
-        nextTotalPrice += targetUnitPrice * addQty;
-        if (current.customerId) {
-          const { error: customerUpdateError } = await this.db
-            .from('customers')
-            .update({
-              order_item: nextOrderItem,
-              quantity: nextQuantity,
-              total_price: nextTotalPrice,
-              order_date: now.slice(0, 10),
-              order_status: 'Pending',
-              status_updated_at: now,
-              updated_at: now,
-            })
-            .eq('id', current.customerId);
-          if (customerUpdateError) throw new Error(customerUpdateError.message || 'Unable to update the customer order.');
-        }
-      }
+    if (!duplicateResponse) {
+      const { error: inquiryUpdateError } = await this.db
+        .from('inquiries')
+        .update({
+          status: nextStatus,
+          ...(input.senderRole === 'customer' && nextContactSnapshot !== current.customerContactSnapshot
+            ? { customer_contact_snapshot: nextContactSnapshot }
+            : {}),
+          ...(input.senderRole === 'admin'
+            ? { admin_seen_at: now, accepted_at: current.acceptedAt ?? now }
+            : current.serviceId === 'General Inquiry' ? { archived_to_history: false } : {}),
+          updated_at: now,
+        })
+        .eq('id', input.inquiryId);
+      if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the request conversation.');
     }
-
-    const { error: inquiryUpdateError } = await this.db
-      .from('inquiries')
-      .update({
-        status: nextStatus,
-        quantity: nextQuantity,
-        total_price: nextTotalPrice,
-        ...(input.senderRole === 'admin'
-          ? { admin_seen_at: now, accepted_at: current.acceptedAt ?? now }
-          : { archived_to_history: false }),
-        updated_at: now,
-      })
-      .eq('id', input.inquiryId);
-    if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the request conversation.');
-    if (input.senderRole === 'customer' && current.status === 'Completed' && nextStatus === 'Pending' && current.customerId) {
-      const customer = await this.getClientById(current.customerId);
-      if (customer && customer.orderStatus !== 'Pending') {
-        const reopened = await this.updateClient(current.customerId, {
-          fullName: customer.fullName,
-          contactInfo: customer.contactInfo,
-          notes: customer.notes,
-          orderStatus: 'Pending',
-        });
-        if (!reopened) throw new Error('Unable to reopen the customer order.');
-      }
+    if (
+      input.senderRole === 'customer' &&
+      current.customerId &&
+      nextContactSnapshot !== current.customerContactSnapshot &&
+      extractPhoneDigits(nextContactSnapshot)
+    ) {
+      const { error: customerUpdateError } = await this.db
+        .from('customers')
+        .update({ contact_info: nextContactSnapshot, updated_at: now })
+        .eq('id', current.customerId);
+      if (customerUpdateError) throw new Error(customerUpdateError.message || 'Unable to update the customer contact details.');
     }
     const response: InquiryResponseRecord = {
       id: String(inserted.id),
@@ -3250,18 +3147,19 @@ export class SupabaseStore implements BackendStore {
     };
     const updated: InquiryRecord = {
       ...current,
-      orderItem: nextOrderItem,
+      customerContactSnapshot: nextContactSnapshot,
+      orderItem: current.orderItem,
       status: nextStatus,
-      quantity: nextQuantity,
-      totalPrice: nextTotalPrice,
-      adminSeenAt: input.senderRole === 'admin' ? now : current.adminSeenAt,
-      acceptedAt: input.senderRole === 'admin' ? current.acceptedAt ?? now : current.acceptedAt,
+      quantity: current.quantity,
+      totalPrice: current.totalPrice,
+      adminSeenAt: input.senderRole === 'admin' && !duplicateResponse ? now : current.adminSeenAt,
+      acceptedAt: input.senderRole === 'admin' && !duplicateResponse ? current.acceptedAt ?? now : current.acceptedAt,
       completedAt: nextStatus === 'Completed'
         ? current.status === 'Completed' ? current.completedAt ?? now : now
         : current.completedAt,
-      archivedToHistory: input.senderRole === 'customer' ? false : current.archivedToHistory,
-      isArchived: input.senderRole === 'customer' ? false : current.isArchived,
-      updatedAt: now,
+      archivedToHistory: input.senderRole === 'customer' && current.serviceId === 'General Inquiry' ? false : current.archivedToHistory,
+      isArchived: input.senderRole === 'customer' && current.serviceId === 'General Inquiry' ? false : current.isArchived,
+      updatedAt: duplicateResponse ? current.updatedAt : now,
       responses: current.responses.some((item) => item.id === response.id)
         ? current.responses
         : [...current.responses, response],
@@ -3298,6 +3196,7 @@ export class SupabaseStore implements BackendStore {
             ? 'Pending'
             : ((c.order_status as ClientOrderStatus) || 'Pending'),
         statusUpdatedAt: String(c.status_updated_at ?? c.updated_at),
+        isLogArchived: Boolean(c.is_log_archived),
         createdAt: String(c.created_at),
         updatedAt: String(c.updated_at),
       }))
@@ -3326,6 +3225,7 @@ export class SupabaseStore implements BackendStore {
           ? 'Pending'
           : ((data.order_status as ClientOrderStatus) || 'Pending'),
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
+      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
@@ -3333,43 +3233,12 @@ export class SupabaseStore implements BackendStore {
 
   async getClientInquiries(clientId: string): Promise<InquiryRecord[]> {
     const all = await this.listInquiries();
-    const inquiries = all.filter((inquiry) => inquiry.customerId === clientId && inquiry.serviceId !== 'General Inquiry');
-    if (inquiries.length === 0) return [];
-
-    const { data: statusEvents, error } = await this.db
-      .from('activity_logs')
-      .select('target_id, metadata, created_at')
-      .eq('target_type', 'inquiry')
-      .eq('action', 'INQUIRY_STATUS_UPDATED')
-      .in('target_id', inquiries.map((inquiry) => inquiry.id))
-      .order('created_at', { ascending: true });
-    if (error) throw new Error(error.message || 'Unable to load completed order dates.');
-
-    const completionDates = new Map<string, string>();
-    for (const event of statusEvents ?? []) {
-      const id = String(event.target_id ?? '');
-      const metadata = (event.metadata as Record<string, unknown> | null) ?? {};
-      const status = String(metadata.status ?? '');
-      const previousStatus = String(metadata.previousStatus ?? '');
-      if (!id) continue;
-
-      if (status === 'Completed') {
-        if (previousStatus && previousStatus !== 'Completed') {
-          completionDates.set(id, String(event.created_at));
-        } else if (!completionDates.has(id)) {
-          completionDates.set(id, String(event.created_at));
-        }
-      } else {
-        completionDates.delete(id);
-      }
-    }
-
-    return inquiries.map((inquiry) => ({
-      ...inquiry,
-      completedAt: inquiry.status === 'Completed'
-        ? completionDates.get(inquiry.id) ?? inquiry.updatedAt
-        : null,
-    }));
+    return all
+      .filter((inquiry) => inquiry.customerId === clientId && inquiry.serviceId !== 'General Inquiry')
+      .map((inquiry) => ({
+        ...inquiry,
+        completedAt: inquiry.completedAt ?? (inquiry.status === 'Completed' ? inquiry.updatedAt : null),
+      }));
   }
 
   async createClient(input: {
@@ -3396,6 +3265,7 @@ export class SupabaseStore implements BackendStore {
         reservation_fee: input.reservationFee ?? null,
         order_date: input.orderDate?.trim() || now.slice(0, 10),
         order_status: input.orderStatus ?? 'Pending',
+        is_log_archived: false,
         status_updated_at: now,
       })
       .select('*')
@@ -3416,6 +3286,7 @@ export class SupabaseStore implements BackendStore {
       orderDate: String(data.order_date ?? String(data.created_at).slice(0, 10)),
       orderStatus: (data.order_status as ClientOrderStatus) || 'Pending',
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
+      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
@@ -3452,6 +3323,7 @@ export class SupabaseStore implements BackendStore {
     if (input.orderStatus !== undefined) {
       patch.order_status = input.orderStatus;
       if (input.orderStatus !== existing.orderStatus) patch.status_updated_at = now;
+      if (input.orderStatus === 'Done' || input.orderStatus !== existing.orderStatus) patch.is_log_archived = false;
     }
 
     const { data, error } = await this.db
@@ -3477,34 +3349,19 @@ export class SupabaseStore implements BackendStore {
       orderDate: String(data.order_date ?? String(data.created_at).slice(0, 10)),
       orderStatus: (data.order_status as ClientOrderStatus) || 'Pending',
       statusUpdatedAt: String(data.status_updated_at ?? data.updated_at),
+      isLogArchived: Boolean(data.is_log_archived),
       createdAt: String(data.created_at),
       updatedAt: String(data.updated_at),
     };
-    if (input.orderStatus !== undefined && input.orderStatus !== existing.orderStatus) {
-      const inquiryStatus: InquiryStatus =
-        input.orderStatus === 'Done'
-          ? 'Completed'
-          : input.orderStatus === 'Cancelled'
-            ? 'Cancelled'
-            : 'Pending';
-      const syncResult = await this.db
-        .from('inquiries')
-        .update({ status: inquiryStatus, updated_at: now })
-        .eq('customer_id', id);
-      if (syncResult.error) throw new Error(syncResult.error.message || 'Unable to sync the customer order status.');
-    }
     return updated;
   }
 
   async deleteClient(id: string): Promise<{ deletedClientId: string; archivedInquiryCount: number } | null> {
     const existing = await this.getClientById(id);
     if (!existing) return null;
-    const { error: reopenError } = await this.db
-      .from('inquiries')
-      .update({ status: 'Answered' })
-      .eq('customer_id', id)
-      .eq('status', 'Completed');
-    if (reopenError) throw new Error(reopenError.message || 'Unable to preserve completed request history.');
+    if (existing.orderStatus === 'Done') return null;
+    const history = await this.getClientInquiries(id);
+    if (history.some((inquiry) => inquiry.status === 'Completed')) return null;
     const { data: linked, error: unlinkError } = await this.db
       .from('inquiries')
       .update({
@@ -3518,30 +3375,27 @@ export class SupabaseStore implements BackendStore {
     return { deletedClientId: id, archivedInquiryCount: linked?.length ?? 0 };
   }
 
-  async deleteAllLogClients(): Promise<{ deletedCount: number; archivedInquiryCount: number }> {
-    const { data: logs, error: logsError } = await this.db
+  async archiveClientLog(id: string): Promise<boolean> {
+    const { data, error } = await this.db
       .from('customers')
+      .update({ is_log_archived: true, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .in('order_status', ['Done', 'Cancelled'])
       .select('id')
-      .in('order_status', ['Done', 'Cancelled']);
-    if (logsError) throw new Error(logsError.message || 'Unable to load completed order logs.');
-    const ids = (logs ?? []).map((r) => String(r.id));
-    if (ids.length === 0) return { deletedCount: 0, archivedInquiryCount: 0 };
+      .maybeSingle();
+    if (error) throw new Error(error.message || 'Unable to archive this order log.');
+    return Boolean(data);
+  }
 
-    const { error: reopenError } = await this.db
-      .from('inquiries')
-      .update({ status: 'Answered' })
-      .in('customer_id', ids)
-      .eq('status', 'Completed');
-    if (reopenError) throw new Error(reopenError.message || 'Unable to preserve completed request history.');
-    const { data: linked, error: unlinkError } = await this.db
-      .from('inquiries')
-      .update({ customer_id: null })
-      .in('customer_id', ids)
+  async archiveAllLogClients(): Promise<number> {
+    const { data, error } = await this.db
+      .from('customers')
+      .update({ is_log_archived: true, updated_at: new Date().toISOString() })
+      .in('order_status', ['Done', 'Cancelled'])
+      .eq('is_log_archived', false)
       .select('id');
-    if (unlinkError) throw new Error(unlinkError.message || 'Unable to unlink the request history.');
-    const { error: deleteError } = await this.db.from('customers').delete().in('id', ids);
-    if (deleteError) throw new Error(deleteError.message || 'Unable to clear completed order logs.');
-    return { deletedCount: ids.length, archivedInquiryCount: linked?.length ?? 0 };
+    if (error) throw new Error(error.message || 'Unable to archive order logs.');
+    return data?.length ?? 0;
   }
 
   async deleteAllMessageHistory(): Promise<{ deletedCount: number }> {

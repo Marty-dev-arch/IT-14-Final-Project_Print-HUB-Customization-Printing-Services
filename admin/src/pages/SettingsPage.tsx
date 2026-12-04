@@ -10,6 +10,7 @@ export function SettingsPage() {
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
   const [pinErr, setPinErr] = useState<string | null>(null);
+  const [pinSaving, setPinSaving] = useState(false);
 
   const [enrollData, setEnrollData] = useState<{
     secret: string;
@@ -18,11 +19,14 @@ export function SettingsPage() {
   } | null>(null);
   const [totpConfirm, setTotpConfirm] = useState('');
   const [mfaMsg, setMfaMsg] = useState<string | null>(null);
+  const [mfaErr, setMfaErr] = useState<string | null>(null);
+  const [mfaSaving, setMfaSaving] = useState(false);
 
   async function handlePinRotate(e: FormEvent) {
     e.preventDefault();
     setPinErr(null);
     setPinMsg(null);
+    setPinSaving(true);
     try {
       await apiRequest('/api/admin/auth/pin', {
         method: 'PATCH',
@@ -33,29 +37,47 @@ export function SettingsPage() {
       setPinMsg('Security PIN updated cleanly with Argon2id.');
     } catch (err) {
       setPinErr(err instanceof Error ? err.message : 'Unable to update PIN.');
+    } finally {
+      setPinSaving(false);
     }
   }
 
   async function startMfaEnroll() {
-    const res = await apiRequest<{
-      secret: string;
-      otpauthUri: string;
-      recoveryCodes: string[];
-    }>('/api/admin/auth/mfa/enroll', { method: 'POST', body: { action: 'begin' } });
-    setEnrollData(res);
+    setMfaErr(null);
     setMfaMsg(null);
+    setMfaSaving(true);
+    try {
+      const res = await apiRequest<{
+        secret: string;
+        otpauthUri: string;
+        recoveryCodes: string[];
+      }>('/api/admin/auth/mfa/enroll', { method: 'POST', body: { action: 'begin' } });
+      setEnrollData(res);
+    } catch (err) {
+      setMfaErr(err instanceof Error ? err.message : 'Unable to start authenticator setup.');
+    } finally {
+      setMfaSaving(false);
+    }
   }
 
   async function confirmMfaEnroll(e: FormEvent) {
     e.preventDefault();
-    await apiRequest('/api/admin/auth/mfa/enroll', {
-      method: 'POST',
-      body: { action: 'confirm', code: totpConfirm },
-    });
-    setEnrollData(null);
-    setTotpConfirm('');
-    setMfaMsg('TOTP Authenticator MFA is active on your administrator account.');
-    await refreshSession();
+    setMfaErr(null);
+    setMfaSaving(true);
+    try {
+      await apiRequest('/api/admin/auth/mfa/enroll', {
+        method: 'POST',
+        body: { action: 'confirm', code: totpConfirm },
+      });
+      setEnrollData(null);
+      setTotpConfirm('');
+      setMfaMsg('TOTP Authenticator MFA is active on your administrator account.');
+      await refreshSession();
+    } catch (err) {
+      setMfaErr(err instanceof Error ? err.message : 'Unable to activate authenticator MFA.');
+    } finally {
+      setMfaSaving(false);
+    }
   }
 
   return (
@@ -95,8 +117,8 @@ export function SettingsPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <button type="submit" className="btn-admin-green">
-              Update PIN
+            <button type="submit" disabled={pinSaving} className="btn-admin-green disabled:cursor-wait disabled:opacity-60">
+              {pinSaving ? 'Updating…' : 'Update PIN'}
             </button>
           </div>
         </form>
@@ -114,10 +136,11 @@ export function SettingsPage() {
         </div>
 
         {mfaMsg && <p className="text-xs font-semibold text-[#4A8008]">{mfaMsg}</p>}
+        {mfaErr && <p role="alert" className="text-xs font-medium text-[#C8004B]">{mfaErr}</p>}
 
         {!enrollData ? (
-          <button type="button" onClick={() => void startMfaEnroll()} className="btn-admin-green">
-            {admin?.mfaEnabled ? 'Rotate Authenticator Secret & Recovery Codes' : 'Setup Authenticator App'}
+          <button type="button" disabled={mfaSaving} onClick={() => void startMfaEnroll()} className="btn-admin-green disabled:cursor-wait disabled:opacity-60">
+            {mfaSaving ? 'Preparing…' : admin?.mfaEnabled ? 'Rotate Authenticator Secret & Recovery Codes' : 'Setup Authenticator App'}
           </button>
         ) : (
           <form onSubmit={confirmMfaEnroll} className="space-y-4 rounded-xl border border-[#DCE8ED] bg-[#FAFAFA] p-4">
@@ -151,8 +174,8 @@ export function SettingsPage() {
                 placeholder="Enter 6-digit TOTP code"
                 className="font-mono-code h-11 flex-1 rounded-lg border border-[#DCDCDC] bg-white px-3 text-sm"
               />
-              <button type="submit" className="btn-admin-green w-full sm:w-auto">
-                Verify &amp; Activate
+              <button type="submit" disabled={mfaSaving} className="btn-admin-green w-full disabled:cursor-wait disabled:opacity-60 sm:w-auto">
+                {mfaSaving ? 'Verifying…' : 'Verify & Activate'}
               </button>
             </div>
           </form>

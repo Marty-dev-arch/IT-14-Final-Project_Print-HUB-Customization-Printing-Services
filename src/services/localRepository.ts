@@ -7,6 +7,7 @@ import { createReferenceCode } from '../lib/format';
 import {
   hasValidationErrors,
   isValidEmail,
+  isValidPhPhone,
   normalizeContactKey,
   validateAdminLogin,
   validateClientDraft,
@@ -205,24 +206,9 @@ export const localRepository: DataRepository = {
         : trimmedContact || trimmedEmail;
     const contactKey = normalizeContactKey(trimmedContact);
 
-    let customer = snapshot.customers.find(
-      (item) => normalizeContactKey(item.contactInfo) === contactKey,
-    );
-
-    if (!customer) {
-      customer = {
-        id: createId('cust'),
-        fullName: trimmedName,
-        contactInfo: trimmedContact,
-        notes: '',
-        isSample: false,
-        createdAt: now,
-        updatedAt: now,
-      };
-      snapshot.customers.unshift(customer);
-    } else {
-      customer.updatedAt = now;
-    }
+    const customer = contactKey
+      ? snapshot.customers.find((item) => normalizeContactKey(item.contactInfo) === contactKey)
+      : undefined;
 
     const normName = trimmedName.toLowerCase();
     const normEmail = trimmedEmail.toLowerCase();
@@ -243,7 +229,7 @@ export const localRepository: DataRepository = {
       const msgResp: InquiryResponse = {
         id: createId('resp'),
         inquiryId: existingInq.id,
-        adminId: customer.id,
+        adminId: customer?.id ?? 'customer',
         adminDisplayName: trimmedName,
         responseText: trimmedMessage,
         respondedAt: now,
@@ -251,14 +237,14 @@ export const localRepository: DataRepository = {
         ...(draft.imageDataUrl ? { imageDataUrl: draft.imageDataUrl } : {}),
       };
       if (isGeneralInquiry) {
-        existingInq.customerId = customer.id;
+        existingInq.customerId = existingInq.customerId ?? customer?.id ?? null;
         existingInq.status = 'Pending';
         existingInq.updatedAt = now;
         existingInq.responses.push(msgResp);
         writeStoredSnapshot(snapshot);
         return existingInq;
       }
-      existingInq.customerId = customer.id;
+      existingInq.customerId = existingInq.customerId ?? customer?.id ?? null;
       existingInq.serviceId = draft.serviceId;
       existingInq.orderFieldAnswers = {
         ...(existingInq.orderFieldAnswers ?? {}),
@@ -280,7 +266,7 @@ export const localRepository: DataRepository = {
     const newInquiry: Inquiry = {
       id: createId('inq'),
       referenceCode: createReferenceCode(snapshot.inquiries.map((item) => item.referenceCode)),
-      customerId: customer.id,
+      customerId: customer?.id ?? null,
       customerNameSnapshot: trimmedName,
       customerContactSnapshot: contactSnapshot,
       isCustomerArchived: false,
@@ -300,7 +286,7 @@ export const localRepository: DataRepository = {
             {
               id: createId('resp'),
               inquiryId: '',
-              adminId: customer.id,
+              adminId: customer?.id ?? 'customer',
               adminDisplayName: trimmedName,
               responseText: '',
               respondedAt: now,
@@ -371,8 +357,29 @@ export const localRepository: DataRepository = {
     if (!inquiry) {
       throw new Error('Inquiry record not found.');
     }
+    const now = new Date().toISOString();
     inquiry.status = status;
-    inquiry.updatedAt = new Date().toISOString();
+    inquiry.updatedAt = now;
+    if (status === 'Completed' && !inquiry.customerId) {
+      const normalizedContact = normalizeContactKey(inquiry.customerContactSnapshot);
+      let customer = snapshot.customers.find((item) => {
+        const existingContact = normalizeContactKey(item.contactInfo);
+        return Boolean(existingContact && normalizedContact.includes(existingContact));
+      });
+      if (!customer) {
+        customer = {
+          id: createId('cust'),
+          fullName: inquiry.customerNameSnapshot,
+          contactInfo: inquiry.customerContactSnapshot,
+          notes: '',
+          isSample: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        snapshot.customers.unshift(customer);
+      }
+      inquiry.customerId = customer.id;
+    }
     writeStoredSnapshot(snapshot);
     return inquiry;
   },
@@ -419,13 +426,6 @@ export const localRepository: DataRepository = {
     messageText: string,
     senderName?: string,
     imageDataUrl?: string,
-    reservationOpts?: {
-      wantsReservation?: boolean;
-      reservationFee?: number | null;
-      serviceId?: string;
-      serviceNames?: string[];
-      quantity?: number;
-    },
     responseId?: string,
   ): { inquiry: Inquiry; response: InquiryResponse } {
     const error = validateReplyText(messageText, Boolean(imageDataUrl));
@@ -455,28 +455,7 @@ export const localRepository: DataRepository = {
       ...(imageDataUrl ? { imageDataUrl } : {}),
     };
 
-    const extraNames: string[] = [];
-    if (reservationOpts?.serviceNames) extraNames.push(...reservationOpts.serviceNames);
-    if (reservationOpts?.serviceId) extraNames.push(reservationOpts.serviceId);
-    if (
-      extraNames.length > 0 ||
-      /^(Adding another item:|Favorites Inquiry|3D Customizer Draft)/i.test(messageText.trim())
-    ) {
-      extraNames.push(...extractServicesFromDraftText(messageText));
-    }
-    if (extraNames.length > 0) {
-      const base = inquiry.orderItem ?? (SERVICE_BY_ID[inquiry.serviceId]?.serviceName || inquiry.serviceId);
-      inquiry.orderItem = mergeServiceNames(base, extraNames);
-      if (reservationOpts?.quantity) {
-        inquiry.quantity = (inquiry.quantity ?? 0) + reservationOpts.quantity;
-      }
-    }
-
     inquiry.responses.push(response);
-    inquiry.status = 'Pending';
-    if (reservationOpts?.reservationFee !== undefined) {
-      inquiry.reservationFee = reservationOpts.reservationFee;
-    }
     inquiry.updatedAt = now;
     writeStoredSnapshot(snapshot);
     return { inquiry, response };
@@ -714,9 +693,12 @@ export const localRepository: DataRepository = {
 
   deleteClient(id: string): { deletedClientId: string; archivedInquiryCount: number } {
     const snapshot = readStoredSnapshot();
-    const exists = snapshot.customers.some((customer) => customer.id === id);
-    if (!exists) {
+    const customer = snapshot.customers.find((item) => item.id === id);
+    if (!customer) {
       throw new Error('Customer record not found.');
+    }
+    if (snapshot.inquiries.some((inquiry) => inquiry.customerId === id && inquiry.status === 'Completed')) {
+      throw new Error('This customer has completed order history and must remain linked to it.');
     }
 
     snapshot.customers = snapshot.customers.filter((customer) => customer.id !== id);
@@ -904,7 +886,7 @@ function saveCustomerProfileEntry(session: CustomerSession) {
       fullName: session.fullName,
       email: session.email,
       avatarDataUrl: session.avatarDataUrl,
-      phoneNumber: session.phoneNumber,
+      phoneNumber: normalizeStoredCustomerPhone(session.phoneNumber),
       roleTitle: session.roleTitle,
       defaultServiceId: session.defaultServiceId,
     };
@@ -912,6 +894,11 @@ function saveCustomerProfileEntry(session: CustomerSession) {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function normalizeStoredCustomerPhone(value?: string): string | undefined {
+  const digits = value?.replace(/\D/g, '') ?? '';
+  return isValidPhPhone(digits) ? digits : undefined;
 }
 
 function saveCustomerSession(
@@ -927,7 +914,7 @@ function saveCustomerSession(
     fullName: fullName.trim() || saved?.fullName || cleanEmail.split('@')[0] || 'Customer',
     email: cleanEmail,
     avatarDataUrl: avatarDataUrl ?? saved?.avatarDataUrl,
-    phoneNumber: saved?.phoneNumber,
+    phoneNumber: normalizeStoredCustomerPhone(saved?.phoneNumber),
     roleTitle: saved?.roleTitle,
     defaultServiceId: saved?.defaultServiceId,
     provider,
@@ -976,7 +963,7 @@ export const localCustomerPrefsService: CustomerPrefsService = {
       const parsed = JSON.parse(raw) as Partial<CustomerSession>;
       if (!parsed.id || !parsed.fullName || !parsed.email) return null;
       const { addresses: _addresses, ...session } = parsed;
-      return session as CustomerSession;
+      return { ...session, phoneNumber: normalizeStoredCustomerPhone(session.phoneNumber) } as CustomerSession;
     } catch {
       return null;
     }
@@ -989,7 +976,7 @@ export const localCustomerPrefsService: CustomerPrefsService = {
       const parsed = JSON.parse(raw) as Partial<CustomerSession>;
       if (!parsed.id || !parsed.fullName || !parsed.email) return null;
       const { addresses: _addresses, ...session } = parsed;
-      return session as CustomerSession;
+      return { ...session, phoneNumber: normalizeStoredCustomerPhone(session.phoneNumber) } as CustomerSession;
     } catch {
       return null;
     }

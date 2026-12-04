@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Eye, Pencil, Search, Trash2, X } from 'lucide-react';
-import { ApiError, apiRequest, SERVICE_NAMES } from '../lib/api';
+import { Eye, LockKeyhole, Pencil, Search, X } from 'lucide-react';
+import { apiRequest, SERVICE_NAMES } from '../lib/api';
 import type { ClientItem, InquiryItem } from '../types';
 
 function formatRecordDate(value?: string | null): string {
@@ -32,13 +32,10 @@ export function ClientsPage() {
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [deleteTarget, setDeleteTarget] = useState<ClientItem | null>(null);
-  const [needsPin, setNeedsPin] = useState(false);
-  const [reauthPin, setReauthPin] = useState('');
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
-  const completedHistory = selectedDetail?.inquiries.filter((inquiry) => inquiry.status === 'Completed' && inquiry.serviceId !== 'General Inquiry') ?? [];
+  const completedHistory = selectedDetail?.inquiries.filter((inquiry) =>
+    (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
+  ) ?? [];
   const hasLegacyCompletedOrder = completedHistory.length === 0 && selectedDetail?.client.orderStatus === 'Done';
   const historyCount = completedHistory.length || (hasLegacyCompletedOrder ? 1 : 0);
 
@@ -210,44 +207,6 @@ export function ClientsPage() {
     }
   }
 
-  async function handleConfirmDeleteClient(e: FormEvent) {
-    e.preventDefault();
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
-    setDeleteError(null);
-    const endpoint = `/api/admin/clients/${encodeURIComponent(deleteTarget.id)}`;
-    try {
-      try {
-        await apiRequest(endpoint, { method: 'DELETE' });
-      } catch (err) {
-        if (err instanceof ApiError && err.data.requireReauth) {
-          if (reauthPin.length !== 6) {
-            setNeedsPin(true);
-            setDeleteError('Enter your 6-digit security PIN to confirm.');
-            setDeleting(false);
-            return;
-          }
-          await apiRequest('/api/admin/auth/reauth', {
-            method: 'POST',
-            body: { pin: reauthPin },
-          });
-          await apiRequest(endpoint, { method: 'DELETE' });
-        } else {
-          throw err;
-        }
-      }
-      setDeleteTarget(null);
-      setNeedsPin(false);
-      setReauthPin('');
-      setNotice('Customer record deleted. Its message history was preserved.');
-      await loadClients();
-    } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Unable to delete customer record.');
-    } finally {
-      setDeleting(false);
-    }
-  }
-
   const totalPages = Math.max(1, Math.ceil(total / 15));
 
   return (
@@ -330,19 +289,14 @@ export function ClientsPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeleteTarget(client);
-                            setNeedsPin(false);
-                            setReauthPin('');
-                            setDeleteError(null);
-                          }}
-                          aria-label={`Delete ${client.fullName}`}
-                          className="rounded-lg p-2 text-[#667982] hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer"
+                        <span
+                          title="Customer records with completed orders are retained so their history stays linked."
+                          aria-label={`Completed order history retained for ${client.fullName}`}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium text-[#667982]"
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                          <LockKeyhole className="h-4 w-4" aria-hidden="true" />
+                          <span>History retained</span>
+                        </span>
                       </div>
                     </td>
                   </tr>
@@ -507,55 +461,6 @@ export function ClientsPage() {
         </div>
       )}
 
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setDeleteTarget(null)}
-        >
-          <form
-            onSubmit={handleConfirmDeleteClient}
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
-          >
-            <h2 className="text-lg font-bold text-[#151515]">Delete Customer Record?</h2>
-            <p className="text-sm leading-relaxed text-[#667982]">
-              This permanently removes {deleteTarget.fullName} from Customer Records while preserving
-              message threads on the Message page.
-            </p>
-            {deleteError && <p className="text-xs font-medium text-[#DC2626]">{deleteError}</p>}
-            {needsPin && (
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                value={reauthPin}
-                onChange={(e) => setReauthPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="6-digit Security PIN"
-                className="h-10 w-full rounded-xl border border-[#DCE8ED] px-3 text-sm tabular-nums"
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-[#DCE8ED] px-4 py-2 text-sm text-[#667982] hover:bg-[#F5FAFC] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={deleting}
-                className="rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
-              >
-                {deleting ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 }

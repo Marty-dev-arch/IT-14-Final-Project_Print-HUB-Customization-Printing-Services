@@ -124,7 +124,7 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
-  if (service.orderFormConfigured) return [...(service.orderFields ?? [])];
+  if (service.orderFormConfigured) return withPreferredDate([...(service.orderFields ?? [])]);
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
   }

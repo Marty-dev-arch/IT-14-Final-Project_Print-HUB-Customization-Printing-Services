@@ -48,13 +48,6 @@ export interface DataRepository {
     messageText: string,
     senderName?: string,
     imageDataUrl?: string,
-    reservationOpts?: {
-      wantsReservation?: boolean;
-      reservationFee?: number | null;
-      serviceId?: string;
-      serviceNames?: string[];
-      quantity?: number;
-    },
     responseId?: string,
   ): { inquiry: Inquiry; response: InquiryResponse };
   syncInquiryFromBackend(

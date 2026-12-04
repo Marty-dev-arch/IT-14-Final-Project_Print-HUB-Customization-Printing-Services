@@ -172,8 +172,11 @@ export function InquiryForm({
   const { t } = useLanguage();
   const location = useLocation();
   const { services, customerSession, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
+  const savedPhoneDigits = customerSession?.phoneNumber?.replace(/\D/g, '') ?? '';
+  const customerPhoneNumber = /^09\d{9}$/.test(savedPhoneDigits) ? savedPhoneDigits : '';
   const isContact = mode === 'contact';
   const hideContactFields = showAddressControl && Boolean(customerSession);
+  const showCustomerPhoneField = !hideContactFields || !customerPhoneNumber;
   const customerAddresses = customerSession?.addresses ?? [];
   const parsedExistingContact = existingInquiry
     ? splitContactSnapshot(existingInquiry.customerContactSnapshot)
@@ -189,7 +192,7 @@ export function InquiryForm({
 
   const [draft, setDraft] = useState<InquiryDraft>({
     customerName: existingInquiry?.customerNameSnapshot ?? customerSession?.fullName ?? '',
-    contactInfo: parsedExistingContact.phone || (showAddressControl ? customerSession?.phoneNumber || customerSession?.email : '') || '',
+    contactInfo: parsedExistingContact.phone || (showAddressControl ? customerPhoneNumber : '') || '',
     email: parsedExistingContact.email || customerSession?.email || '',
     serviceId: resolvedInitialService,
     message: existingInquiry?.message ?? (initialIsMugOrder ? '' : initialMessage ?? ''),
@@ -265,10 +268,10 @@ export function InquiryForm({
     setDraft((current) => ({
       ...current,
       customerName: current.customerName || customerSession.fullName,
-      contactInfo: current.contactInfo || customerSession.phoneNumber || customerSession.email,
+      contactInfo: current.contactInfo || customerPhoneNumber,
       email: current.email || customerSession.email,
     }));
-  }, [showAddressControl, customerSession?.fullName, customerSession?.phoneNumber, customerSession?.email]);
+  }, [showAddressControl, customerSession?.fullName, customerPhoneNumber, customerSession?.email]);
 
   useEffect(() => {
     if (existingInquiry) {
@@ -355,8 +358,8 @@ export function InquiryForm({
   const mugEstimatedTotalWithDelivery = mugEstimatedTotal
     + (effectiveFulfillmentMethod === 'delivery' ? mugDeliveryFee : 0);
   const selectedDeliveryPhone = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
-    ? selectedSavedAddress.phoneNumber || customerSession?.phoneNumber
-    : customerSession?.phoneNumber;
+    ? selectedSavedAddress.phoneNumber?.replace(/\D/g, '').match(/^09\d{9}$/)?.[0] || customerPhoneNumber
+    : customerPhoneNumber;
 
   useEffect(() => {
     if (!isDeliveryAvailable && fulfillmentMethod === 'delivery') {
@@ -524,7 +527,7 @@ export function InquiryForm({
       if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
       return;
     }
-    const allowedFileSizeMb = uploadKind === 'document' ? Math.min(maxUploadMb, 3) : maxUploadMb;
+    const allowedFileSizeMb = uploadKind === 'file' ? Math.min(maxUploadMb, 3) : maxUploadMb;
     if (file.size > allowedFileSizeMb * 1024 * 1024) {
       setUploadError(uploadKind === 'image'
         ? `Image must be ${allowedFileSizeMb} MB or smaller.`
@@ -738,9 +741,9 @@ export function InquiryForm({
     const validation = validateInquiryDraft(payload, {
       requireService: !isContact,
       requireEmail: isContact,
-      requirePhPhone: !hideContactFields,
+      requirePhPhone: !hideContactFields || showCustomerPhoneField,
     });
-    if (hideContactFields && (validation.customerName || validation.contactInfo || validation.email)) {
+    if (hideContactFields && (validation.customerName || validation.email)) {
       setSubmitError('Please complete your customer account details before submitting your request.');
       return;
     }
@@ -790,7 +793,7 @@ export function InquiryForm({
     setSubmittedInquiry(null);
     setDraft({
       customerName: customerSession?.fullName ?? '',
-      contactInfo: showAddressControl ? customerSession?.phoneNumber || customerSession?.email || '' : '',
+      contactInfo: showAddressControl ? customerPhoneNumber : '',
       email: customerSession?.email ?? '',
       serviceId: resetServiceId,
       message: isMugOrder ? '' : resetToInitialService ? initialMessage ?? '' : '',
@@ -943,7 +946,7 @@ export function InquiryForm({
           )}
         </div>}
 
-        {!hideContactFields && <div className="flex flex-col gap-2">
+        {showCustomerPhoneField && <div className="flex flex-col gap-2">
           <label htmlFor={`inquiry-phone-${mode}`} className="text-sm font-medium text-[#222222]">
             {t('Phone number')}
           </label>

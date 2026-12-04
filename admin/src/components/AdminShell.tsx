@@ -10,6 +10,9 @@ import {
   ChevronRight,
   HelpCircle,
   LogOut,
+  ScrollText,
+  Settings,
+  Shield,
   Menu,
   Printer,
   Search,
@@ -35,6 +38,9 @@ const NAV_ITEMS = [
   { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
   { to: '/users', label: 'User Management', icon: UserRound },
+  { to: '/logs', label: 'Logs', icon: ScrollText },
+  { to: '/sessions', label: 'Sessions', icon: Shield },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
 const GUIDE_SECTIONS = [
@@ -62,6 +68,21 @@ const GUIDE_SECTIONS = [
     id: 'users',
     title: 'User Management',
     body: 'See every customer account created on the website, including accounts that have not placed an order yet.',
+  },
+  {
+    id: 'logs',
+    title: 'Logs',
+    body: 'Review order log summaries, account activity, and security events. Archiving an order log hides the summary from Logs while preserving the customer record and completed-order history.',
+  },
+  {
+    id: 'sessions',
+    title: 'Sessions',
+    body: 'Review active administrator sessions and revoke a session or all other sessions on your account.',
+  },
+  {
+    id: 'settings',
+    title: 'Settings',
+    body: 'Update your security PIN and manage multi-factor authentication for your administrator account.',
   },
   {
     id: 'services',

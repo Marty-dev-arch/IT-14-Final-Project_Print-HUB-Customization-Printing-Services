@@ -16,10 +16,16 @@ function renderAt(initialPath: string) {
 
 function signInCustomerOnPage(name = 'Clarisse Customer') {
   fireEvent.click(screen.getByRole('tab', { name: /^sign up$/i }));
-  fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: name } });
-  fireEvent.change(screen.getByLabelText(/email address/i), {
-    target: { value: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@example.com` },
+  const [firstName = 'Clarisse', ...lastNameParts] = name.trim().split(/\s+/);
+  fireEvent.change(screen.getByLabelText(/^first name$/i), { target: { value: firstName } });
+  fireEvent.change(screen.getByLabelText(/^last name$/i), { target: { value: lastNameParts.join(' ') || 'Customer' } });
+  fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '09171234567' } });
+  fireEvent.change(screen.getByLabelText(/gmail address/i), {
+    target: { value: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@gmail.com` },
   });
+  fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'CustomerPass123!' } });
+  fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: 'CustomerPass123!' } });
+  fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 }
 
@@ -42,7 +48,8 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getByRole('link', { name: /^back$/i })).toBeInTheDocument();
     expect(screen.queryByText(/^admin$/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^terms$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /^sign up$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^terms of service$/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /terms of service/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /close modal/i }));
@@ -57,24 +64,25 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     signInCustomerOnPage('Clarisse Buyer');
     fireEvent.click(screen.getAllByRole('link', { name: /^services$/i })[0]!);
 
-    fireEvent.click(screen.getByRole('button', { name: /add refrigerator magnets to favorites/i }));
-    fireEvent.click(screen.getByRole('button', { name: /favorite services \(1\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /add acrylic magnet & ordinary magnet to favorites/i }));
+    fireEvent.click(screen.getByRole('button', { name: /open profile/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /favorite services/i }));
 
     const favoritesRegion = screen.getByRole('dialog', { name: /saved favorite services/i });
     expect(within(favoritesRegion).queryByRole('img')).not.toBeInTheDocument();
-    expect(within(favoritesRegion).getByText('Refrigerator Magnets')).toBeInTheDocument();
+    expect(within(favoritesRegion).getByText('Acrylic Magnet & Ordinary Magnet')).toBeInTheDocument();
 
     fireEvent.click(
       within(favoritesRegion).getByRole('button', {
-        name: /increase quantity for refrigerator magnets/i,
+        name: /increase quantity for acrylic magnet & ordinary magnet/i,
       }),
     );
     expect(within(favoritesRegion).getByText('2 pcs')).toBeInTheDocument();
 
     fireEvent.click(within(favoritesRegion).getByRole('button', { name: /start inquiry chat/i }));
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Enter your message...')).toHaveValue(
-        'Favorites Inquiry (2 pcs):\n• Refrigerator Magnets × 2 (₱35 – ₱95 / pcs)',
+      expect(screen.getByLabelText(/enter your message/i)).toHaveValue(
+        'Favorites Inquiry (2 pcs):\n• Acrylic Magnet & Ordinary Magnet × 2 (₱35 – ₱95 / pcs)',
       );
       expect(screen.getByAltText('Pending upload')).toHaveAttribute(
         'src',
@@ -94,55 +102,33 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getAllByAltText('RJ Print HUB').length).toBeGreaterThan(1);
     expect(screen.getAllByText('RJ Print HUB Bot Auto Reply').length).toBeGreaterThan(0);
 
+    const chatInput = screen.getByLabelText(/enter your message/i);
+    fireEvent.focus(chatInput);
     fireEvent.click(
-      within(screen.getByRole('group', { name: /quick-reply options/i })).getByRole('button', {
-        name: /choose item, price & reservation/i,
+      within(screen.getByRole('group', { name: /questions about the shop/i })).getByRole('button', {
+        name: /what image files can i share/i,
       }),
     );
-    const mugPill = within(screen.getByRole('group', { name: /quick-reply options/i })).getByRole(
-      'button',
-      { name: /mug customization/i },
-    );
-    fireEvent.click(mugPill);
-
-    const chatInput = screen.getByPlaceholderText('Enter your message...');
-    fireEvent.click(
-      within(screen.getByRole('group', { name: /quick-reply options/i })).getByRole('button', {
-        name: /add my ph phone number/i,
-      }),
-    );
-    fireEvent.change(chatInput, { target: { value: '09171234567' } });
-    fireEvent.click(screen.getByRole('button', { name: /^send message$/i }));
-
-    fireEvent.click(
-      within(screen.getByRole('group', { name: /quick-reply options/i })).getByRole('button', {
-        name: /add order details/i,
-      }),
-    );
-    fireEvent.change(chatInput, {
-      target: { value: 'Need 12 personalized white ceramic mugs with names.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^send message$/i }));
-
     await waitFor(() => {
-      expect(screen.getByText(/is now with our rj print hub admin team/i)).toBeInTheDocument();
-      expect(screen.getByText('Delivered')).toBeInTheDocument();
+      expect(screen.getByText(/you can attach a jpg, jpeg, png, or webp image in this chat/i)).toBeInTheDocument();
     });
 
+    fireEvent.focus(chatInput);
     fireEvent.change(chatInput, { target: { value: 'Can we pick up on Friday?' } });
     fireEvent.click(screen.getByRole('button', { name: /^send message$/i }));
-    expect(screen.getByText('Sending...')).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getAllByText('Delivered').length).toBe(2);
+      expect(screen.getByText('Delivered')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /open profile/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }));
+    expect(screen.getByRole('dialog', { name: /confirm sign out/i })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog', { name: /confirm sign out/i })).getByRole('button', { name: /^sign out$/i }));
     expect(screen.queryByRole('dialog', { name: /chat with rj print hub/i })).not.toBeInTheDocument();
   });
 
-  it('validates Contact numbers-only, max 11 digits, and @ email format', () => {
+  it('validates Contact numbers-only, max 11 digits, and @ email format', async () => {
     renderAt('/contact');
     const phoneInput = screen.getByLabelText(/phone number/i);
     const emailInput = screen.getByLabelText(/email address/i);
@@ -166,37 +152,62 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     });
     fireEvent.click(screen.getByRole('button', { name: /send message/i }));
 
-    expect(screen.getByRole('heading', { name: /message sent/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /message sent/i })).toBeInTheDocument();
+    });
   });
 
-  it('gates services, studio customization, and chat behind Sign-In prompt card for signed-out guests', () => {
+  it('lets guests browse service details and routes request submission to sign-up', () => {
     renderAt('/services');
 
     fireEvent.click(screen.getByRole('button', { name: /add lamination to favorites/i }));
     expect(screen.getByRole('dialog', { name: /sign in to rj print hub with google/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /close sign-in prompt/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: /send to inquiry chat/i }));
-    expect(screen.getByRole('dialog', { name: /sign in to rj print hub with google/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: /view service details: document print/i }));
+    expect(screen.getByRole('heading', { name: /^document print$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^sign up$/i }));
+    expect(screen.getByLabelText(/^first name$/i)).toBeInTheDocument();
   });
 
-  it('renders Customization Studio with Horizontal/Vertical X/Y controls when signed in', async () => {
+  it('routes inquiry and confirmation links to useful destinations', () => {
+    renderAt('/inquiry');
+    expect(screen.getByRole('heading', { name: /contact us/i })).toBeInTheDocument();
+  });
+
+  it('does not render the services catalog for a confirmation URL opened directly', () => {
+    renderAt('/inquiry/confirmation');
+    expect(screen.getByRole('heading', { name: /request confirmation/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /view my requests/i })).toHaveAttribute('href', '/requests');
+  });
+
+  it('renders service request details and mug packaging options when signed in', async () => {
     renderAt('/login');
     signInCustomerOnPage('Studio Tester');
     fireEvent.click(screen.getAllByRole('link', { name: /^services$/i })[0]!);
 
-    expect(screen.getByRole('heading', { name: /customization studio/i })).toBeInTheDocument();
-    expect(screen.getByText('Pick an item, choose size and print finish, then send to chat.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^horizontal$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^vertical$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: /view service details: quaff mug - customize/i }));
+    expect(screen.getByRole('heading', { name: /quaff mug - customize/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /view no box mug image/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /view with box mug image/i }));
+    expect(screen.getAllByText('₱150 per mug').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/preferred date/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^request now$/i })).toBeInTheDocument();
+  });
 
-    fireEvent.change(screen.getByLabelText(/add text/i), { target: { value: 'RJ HUB' } });
-    fireEvent.click(screen.getByRole('button', { name: /send to inquiry chat/i }));
+  it('asks signed-in customers for a phone number when their saved profile contains no valid phone', () => {
+    window.localStorage.setItem('rjhub_customer_session_v1', JSON.stringify({
+      id: 'google-customer-without-phone',
+      fullName: 'Google Customer',
+      email: 'google-customer@example.com',
+      phoneNumber: 'google-customer@example.com',
+      provider: 'google',
+      signedInAt: new Date().toISOString(),
+    }));
+    renderAt('/services/mug-customization');
 
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText('Enter your message...')).toHaveValue(
-        '3D Customizer Draft — Lamination (Size: A4 Laminate (210 × 297 mm · 250 mic) · Text: "RJ HUB" · Font: Inter 18pt · Glossy film). Ready for review.',
-      );
-    });
+    expect(screen.getByLabelText(/phone number/i)).toHaveValue('');
+    expect(screen.queryByLabelText(/^full name$/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/email address/i)).not.toBeInTheDocument();
   });
 });

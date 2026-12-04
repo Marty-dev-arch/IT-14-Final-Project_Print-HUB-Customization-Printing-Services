@@ -8,6 +8,8 @@ import { LogsPage } from './pages/LogsPages';
 import { MessagesPage } from './pages/MessagesPage';
 import { OrderRequestPage } from './pages/OrderRequestPage';
 import { ServicesSetupPage } from './pages/ServicesSetupPage';
+import { SessionsPage } from './pages/SessionsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { UserManagementPage } from './pages/UserManagementPage';
 
 export function App() {
@@ -22,6 +24,8 @@ export function App() {
           <Route path="/order-request" element={<OrderRequestPage />} />
           <Route path="/clients" element={<ClientsPage />} />
           <Route path="/users" element={<UserManagementPage />} />
+          <Route path="/sessions" element={<SessionsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/logs" element={<LogsPage />} />
           <Route path="/services-setup" element={<ServicesSetupPage />} />
         </Route>

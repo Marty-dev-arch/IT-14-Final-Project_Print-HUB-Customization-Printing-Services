@@ -67,13 +67,6 @@ interface AppStoreContextValue {
     messageText: string,
     senderName?: string,
     imageDataUrl?: string,
-    reservationOpts?: {
-      wantsReservation?: boolean;
-      reservationFee?: number | null;
-      serviceId?: string;
-      serviceNames?: string[];
-      quantity?: number;
-    },
     responseId?: string,
   ) => Promise<{ inquiry: Inquiry; response: InquiryResponse }>;
   syncActiveInquiryFromBackend: (referenceCode: string) => Promise<void>;
@@ -339,6 +332,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const toggleFavoriteService = useCallback(
     (serviceId: string) => {
+      if (!customerSession && !session) {
+        setSignInPromptOpen(true);
+        return;
+      }
       const nextIds = localCustomerPrefsService.toggleFavorite(serviceId);
       setFavoriteServiceIds(nextIds);
       setFavoriteQuantities((prev) => {
@@ -356,7 +353,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [],
+    [customerSession, session],
   );
 
   const setFavoriteQuantity = useCallback((serviceId: string, quantity: number) => {
@@ -538,19 +535,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       messageText: string,
       senderName?: string,
       imageDataUrl?: string,
-      reservationOpts?: {
-        wantsReservation?: boolean;
-        reservationFee?: number | null;
-        serviceId?: string;
-        serviceNames?: string[];
-        quantity?: number;
-      },
       responseId?: string,
     ) => {
       const local = localRepository.listInquiries().find((item) => item.id === inquiryId);
       if (!local) throw new Error('Request not found. Refresh your requests and try again.');
       if (IS_JSDOM_ENV || typeof fetch !== 'function') {
-        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, reservationOpts, responseId);
+        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, responseId);
         refreshSnapshot();
         return result;
       }
@@ -562,11 +552,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           messageText,
           senderName,
           imageDataUrl,
-          wantsReservation: reservationOpts?.wantsReservation,
-          reservationFee: reservationOpts?.reservationFee,
-          serviceId: reservationOpts?.serviceId,
-          serviceNames: reservationOpts?.serviceNames,
-          quantity: reservationOpts?.quantity,
           clientMessageId: responseId,
         }),
       });

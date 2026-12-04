@@ -4,6 +4,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { BlogPage } from './pages/public/BlogPage';
 import { ContactPage } from './pages/public/ContactPage';
+import { InquiryConfirmationPage } from './pages/public/InquiryConfirmationPage';
 import { CustomerLoginPage } from './pages/public/CustomerLoginPage';
 import { HomePage } from './pages/public/HomePage';
 import { MyRequestsPage } from './pages/public/MyRequestsPage';
@@ -20,8 +21,8 @@ export function AppRoutes() {
         <Route path="/services" element={<ServicesPage />} />
         <Route path="/services/:serviceSlug" element={<ServiceRequestPage />} />
         <Route path="/blog" element={<BlogPage />} />
-        <Route path="/inquiry" element={<ServicesPage />} />
-        <Route path="/inquiry/confirmation" element={<ServicesPage />} />
+        <Route path="/inquiry" element={<ContactPage />} />
+        <Route path="/inquiry/confirmation" element={<InquiryConfirmationPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/request" element={<ServiceRequestPage />} />
         <Route path="/requests" element={<MyRequestsPage />} />

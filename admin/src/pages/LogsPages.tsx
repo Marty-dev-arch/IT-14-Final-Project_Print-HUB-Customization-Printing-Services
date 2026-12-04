@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Download, Search, Trash2 } from 'lucide-react';
+import { Archive, Download, Search } from 'lucide-react';
 import { ApiError, apiRequest, formatDateTime } from '../lib/api';
 import type { ClientItem } from '../types';
 
@@ -133,11 +133,11 @@ export function LogsPage() {
     setDeleteError(null);
     const endpoint =
       deleteTarget === 'all'
-        ? '/api/admin/clients/logs/all'
-        : `/api/admin/clients/${encodeURIComponent(deleteTarget.id)}`;
+        ? '/api/admin/clients/logs/archive-all'
+        : `/api/admin/clients/${encodeURIComponent(deleteTarget.id)}/log/archive`;
     try {
       try {
-        await apiRequest(endpoint, { method: 'DELETE' });
+        await apiRequest(endpoint, { method: 'POST' });
       } catch (err) {
         if (err instanceof ApiError && err.data.requireReauth) {
           if (reauthPin.length !== 6) {
@@ -150,7 +150,7 @@ export function LogsPage() {
             method: 'POST',
             body: { pin: reauthPin },
           });
-          await apiRequest(endpoint, { method: 'DELETE' });
+          await apiRequest(endpoint, { method: 'POST' });
         } else {
           throw err;
         }
@@ -158,10 +158,10 @@ export function LogsPage() {
       setDeleteTarget(null);
       setNeedsPin(false);
       setReauthPin('');
-      setNotice(deleteTarget === 'all' ? 'All order logs were deleted.' : 'Order log deleted.');
+      setNotice(deleteTarget === 'all' ? 'All order logs were archived. Customer records and completed order history remain available.' : 'Order log archived. Customer record and completed order history remain available.');
       await loadLogs();
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Unable to delete log record.');
+      setDeleteError(err instanceof Error ? err.message : 'Unable to archive order log.');
     } finally {
       setDeleting(false);
     }
@@ -189,8 +189,8 @@ export function LogsPage() {
             }}
             className={`btn-admin-danger ${deleteTarget === 'all' ? 'is-active' : ''}`}
           >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Delete All
+            <Archive className="h-4 w-4" aria-hidden="true" />
+            Archive All
           </button>
           <button
             type="button"
@@ -323,10 +323,10 @@ export function LogsPage() {
                           setReauthPin('');
                           setDeleteError(null);
                         }}
-                        aria-label={`Delete log for ${client.fullName}`}
+                        aria-label={`Archive order log for ${client.fullName}`}
                         className="rounded-lg p-2 text-[#667982] hover:bg-[#F5FAFC] hover:text-[#DC2626] cursor-pointer"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Archive className="h-4 w-4" />
                       </button>
                     </td>
                   </tr>
@@ -363,7 +363,7 @@ export function LogsPage() {
         )}
       </div>
 
-      {/* Delete Single Log / Delete All Logs Confirmation Modal */}
+      {/* Archive Single Log / All Logs Confirmation Modal */}
       {deleteTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
@@ -377,12 +377,12 @@ export function LogsPage() {
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
           >
             <h2 className="text-lg font-bold text-[#151515]">
-              {deleteTarget === 'all' ? 'Delete All Logs?' : 'Delete Log Record?'}
+              {deleteTarget === 'all' ? 'Archive All Logs?' : 'Archive Order Log?'}
             </h2>
             <p className="text-sm leading-relaxed text-[#667982]">
               {deleteTarget === 'all'
-                ? 'This deletes all Done and Cancelled records in Logs. Pending Customer Records and Message threads stay untouched.'
-                : `This removes the log entry for ${deleteTarget.fullName} while preserving message history.`}
+                ? 'This hides all Done and Cancelled rows from Logs. Customer Records and completed order history stay linked and available.'
+                : `This hides ${deleteTarget.fullName} from Logs while keeping the customer record and completed order history available.`}
             </p>
             {deleteError && <p className="text-xs font-medium text-[#DC2626]">{deleteError}</p>}
             {needsPin && (
@@ -410,7 +410,7 @@ export function LogsPage() {
                 disabled={deleting}
                 className="rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
               >
-                {deleting ? 'Deleting...' : deleteTarget === 'all' ? 'Delete All' : 'Delete'}
+                {deleting ? 'Archiving...' : deleteTarget === 'all' ? 'Archive All' : 'Archive Log'}
               </button>
             </div>
           </form>

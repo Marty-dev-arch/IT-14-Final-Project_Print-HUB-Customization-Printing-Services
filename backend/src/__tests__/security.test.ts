@@ -117,6 +117,12 @@ async function createTestCustomerSession(store: LocalFileStore, email: string, f
   return { account, cookie: `rjhub_customer_session=${token}` };
 }
 
+function futurePreferredDate(): string {
+  const date = new Date();
+  date.setDate(date.getDate() + 2);
+  return date.toISOString().slice(0, 10);
+}
+
 describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () => {
   let ctx: Awaited<ReturnType<typeof setupEnv>>;
 
@@ -373,6 +379,16 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(staffDel.status).toBe(403);
 
     const ownerAuth = await authenticateOwner(ctx.app, ctx.totpSecret);
+    const ownerSessions = await request(ctx.app)
+      .get('/api/admin/sessions')
+      .set('Cookie', [`rjhub_admin_session=${ownerAuth.session}`]);
+    const currentSession = ownerSessions.body.sessions.find((session: { isCurrent: boolean }) => session.isCurrent);
+    expect(currentSession).toBeTruthy();
+    const revokeCurrent = await request(ctx.app)
+      .delete(`/api/admin/sessions/${currentSession.id}`)
+      .set('Cookie', [`rjhub_admin_session=${ownerAuth.session}`, `rjhub_csrf=${ownerAuth.csrf}`])
+      .set('X-CSRF-Token', ownerAuth.csrf);
+    expect(revokeCurrent.status).toBe(409);
     const badId = await request(ctx.app)
       .get('/api/admin/inquiries/../../etc/passwd')
       .set('Cookie', [`rjhub_admin_session=${ownerAuth.session}`]);
@@ -494,6 +510,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         email: 'bianca@gmail.com',
         serviceId: 'mug-customization',
         message: 'Checking delivery schedule for custom mugs.',
+        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(inqRes.status).toBe(201);
     const inquiryId = inqRes.body.inquiry.id as string;
@@ -559,6 +576,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 3,
         wantsReservation: true,
         message: '3 pcs A4 Sintra Board with reservation.',
+        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     const inqB = await request(ctx.app)
       .post('/api/inquiries')
@@ -570,6 +588,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization',
         quantity: 2,
         message: '2 pcs white ceramic mugs.',
+        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(inqA.status).toBe(201);
     expect(inqB.status).toBe(201);
@@ -583,21 +602,31 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
 
     // Admin signs in -> adminOnline becomes true
     const auth = await authenticateOwner(ctx.app, ctx.totpSecret);
+    const allRegisteredUsers = await request(ctx.app)
+      .get('/api/admin/users')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(allRegisteredUsers.body.users.map((user: { email: string }) => user.email)).toEqual(
+      expect.arrayContaining(['alice@gmail.com', 'bob@gmail.com']),
+    );
     const onlineHealth = await request(ctx.app).get('/api/health');
     expect(onlineHealth.body.adminOnline).toBe(true);
 
-    // Unseen inquiries appear in Dashboard recentInquiries; distinct avatars preserved
+    // Customer orders stay out of dashboard message notifications; orders remain in the order-request folder.
     const dashBefore = await request(ctx.app)
       .get('/api/admin/dashboard')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(dashBefore.body.recentInquiries.length).toBe(2);
+    expect(dashBefore.body.recentInquiries).toHaveLength(0);
     expect(dashBefore.body.chartSeries.weekly.length).toBe(4);
 
-    const listActive = await request(ctx.app)
-      .get('/api/admin/inquiries?folder=active')
+    const separatedOrders = await request(ctx.app)
+      .get('/api/admin/inquiries?folder=order-requests')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    const aliceRow = listActive.body.inquiries.find((i: { id: string }) => i.id === inqA.body.inquiry.id);
-    const bobRow = listActive.body.inquiries.find((i: { id: string }) => i.id === inqB.body.inquiry.id);
+    expect(separatedOrders.body.inquiries.map((inquiry: { id: string }) => inquiry.id)).toEqual(
+      expect.arrayContaining([inqA.body.inquiry.id, inqB.body.inquiry.id]),
+    );
+
+    const aliceRow = separatedOrders.body.inquiries.find((i: { id: string }) => i.id === inqA.body.inquiry.id);
+    const bobRow = separatedOrders.body.inquiries.find((i: { id: string }) => i.id === inqB.body.inquiry.id);
     expect(aliceRow.customerAvatarUrl).toBe(avatarA);
     expect(bobRow.customerAvatarUrl).toBe(avatarB);
 
@@ -612,17 +641,20 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(pollSeen.body.adminOnline).toBe(true);
     expect(pollSeen.body.inquiry.adminSeenAt).toBeTruthy();
 
-    // Accept A into Pending Client Records with Qty 3, Total 540, Reservation 200; Decline B to History
+    // Accept the order request without creating a Customer Record until completion; archive stays in Order Requests.
     const acceptA = await request(ctx.app)
       .post(`/api/admin/inquiries/${inqA.body.inquiry.id}/accept`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
     expect(acceptA.status).toBe(200);
-    expect(acceptA.body.client.orderItem).toBe('A4 Stand Sintra Board');
-    expect(acceptA.body.client.quantity).toBe(3);
-    expect(acceptA.body.client.totalPrice).toBe(540);
-    expect(acceptA.body.client.reservationFee).toBe(200);
-    expect(acceptA.body.inquiry.customerId).toBe(acceptA.body.client.id);
+    expect(acceptA.body.client).toBeNull();
+    expect(acceptA.body.inquiry.customerId).toBeNull();
+    const customerRecordsBeforeCompletion = await request(ctx.app)
+      .get('/api/admin/clients?scope=customer-records')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(customerRecordsBeforeCompletion.body.clients.some((client: { id: string; fullName: string }) =>
+      client.fullName === 'Alice Reyes',
+    )).toBe(false);
 
     await request(ctx.app)
       .post(`/api/admin/inquiries/${inqB.body.inquiry.id}/decline`)
@@ -637,18 +669,24 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const historyAfter = await request(ctx.app)
       .get('/api/admin/inquiries?folder=history')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(historyAfter.body.inquiries.some((i: { id: string }) => i.id === inqB.body.inquiry.id)).toBe(true);
+    expect(historyAfter.body.inquiries.some((i: { id: string }) => i.id === inqB.body.inquiry.id)).toBe(false);
+    const archivedOrder = await request(ctx.app)
+      .get('/api/admin/inquiries?folder=order-requests')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(archivedOrder.body.inquiries.some((i: { id: string; archivedToHistory?: boolean }) =>
+      i.id === inqB.body.inquiry.id && i.archivedToHistory === true,
+    )).toBe(true);
 
-    // Move client A from Pending -> Done without contactInfo -> vanishes from Pending, appears in Logs
-    const clientAId = acceptA.body.client.id as string;
+    // Completing the order creates its customer record and retains the link in the request.
     const updDone = await request(ctx.app)
-      .patch(`/api/admin/clients/${clientAId}`)
+      .patch(`/api/admin/inquiries/${inqA.body.inquiry.id}/status`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf)
-      .send({ fullName: 'Alice Reyes', orderStatus: 'Done' });
+      .send({ status: 'Completed' });
     expect(updDone.status).toBe(200);
-    const aliceCompleted = await ctx.store.getInquiryById(inqA.body.inquiry.id);
-    expect(aliceCompleted?.status).toBe('Completed');
+    const clientAId = updDone.body.inquiry.customerId as string;
+    expect(clientAId).toBeTruthy();
+    expect((await ctx.store.getInquiryById(inqA.body.inquiry.id))?.status).toBe('Completed');
 
     const pendingClients = await request(ctx.app)
       .get('/api/admin/clients?scope=pending')
@@ -660,7 +698,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(logClients.body.clients.some((c: { id: string }) => c.id === clientAId)).toBe(true);
 
-    // A repeat inquiry from the same customer appends to the shared request thread.
+    // A repeat inquiry from the same customer creates a separate order request.
     const secondAlice = await request(ctx.app)
       .post('/api/inquiries')
       .set('Cookie', [alice.cookie])
@@ -671,26 +709,30 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization',
         quantity: 1,
         message: 'Adding a follow-up mug inquiry on the same Gmail.',
+        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(secondAlice.status).toBe(201);
-    expect(secondAlice.body.inquiry.id).toBe(inqA.body.inquiry.id);
+    expect(secondAlice.body.inquiry.id).not.toBe(inqA.body.inquiry.id);
+    expect((await ctx.store.getInquiryById(inqA.body.inquiry.id))?.status).toBe('Completed');
 
     const dashUnified = await request(ctx.app)
       .get('/api/admin/dashboard')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(dashUnified.body.counts.total).toBe(2); // Two request threads.
+    expect(dashUnified.body.counts.total).toBe(3); // Two first orders plus Alice's later order.
 
     const healthAfter = await request(ctx.app).get('/api/health');
     expect(healthAfter.body.totalInquiries).toBe(3); // 3 total submissions (+1 each time)
 
-    // Returning customer recovers full message history by Gmail/name
-    const historyLookup = await request(ctx.app).get('/api/inquiries/by-customer?email=bob@gmail.com').set('Cookie', [alice.cookie]);
+    // Returning customer recovers only their own order history by authenticated account.
+    const historyLookup = await request(ctx.app).get('/api/inquiries/by-customer?email=alice@gmail.com').set('Cookie', [alice.cookie]);
     expect(historyLookup.status).toBe(200);
-    expect(historyLookup.body.inquiry.id).toBe(inqA.body.inquiry.id);
-    expect(historyLookup.body.inquiry.responses.length).toBeGreaterThanOrEqual(1);
+    expect(historyLookup.body.inquiries.map((inquiry: { id: string }) => inquiry.id)).toEqual(
+      expect.arrayContaining([inqA.body.inquiry.id, secondAlice.body.inquiry.id]),
+    );
+    expect(historyLookup.body.inquiries.find((inquiry: { id: string }) => inquiry.id === inqA.body.inquiry.id).status).toBe('Completed');
 
-    // Creating a client without contactInfo succeeds (no Contact Number field required)
-    const addClientNoPhone = await request(ctx.app)
+    // Customer Records cannot be created by hand; users belong in User Management until an order is completed.
+    const manualClient = await request(ctx.app)
       .post('/api/admin/clients')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf)
@@ -702,14 +744,11 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 4,
         totalPrice: 80,
       });
-    expect(addClientNoPhone.status).toBe(201);
+    expect(manualClient.status).toBe(409);
+    expect(manualClient.body.error).toMatch(/created automatically.*Completed/i);
 
-    // Move Cancelled client to Logs and keep Walk-in Client Pending, then Delete All Logs
-    const bobClientRes = await request(ctx.app)
-      .post('/api/admin/clients')
-      .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
-      .set('X-CSRF-Token', auth.csrf)
-      .send({
+    // Seed a legacy cancelled summary for archive coverage without creating it through the public admin workflow.
+    await ctx.store.createClient({
         fullName: 'Cancelled Order Client',
         contactInfo: '',
         notes: '',
@@ -718,9 +757,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         totalPrice: 240,
         orderStatus: 'Cancelled',
       });
-    expect(bobClientRes.status).toBe(201);
 
-    // Email-only inquiry (from Google sign-in without PH phone) succeeds with non-duplicated contact snapshot
+    // Do not accept an email address as a substitute for the required order phone number.
     const emailOnlyInq = await request(ctx.app)
       .post('/api/inquiries')
       .send({
@@ -733,10 +771,11 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
           { key: 'sheetSize', label: 'Sheet size', value: 'A4' },
           { key: 'finish', label: 'Lamination finish', value: 'Matte' },
           { key: 'artworkDetails', label: 'Document or artwork details', value: 'Please laminate my document.' },
+          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
         ],
       });
-    expect(emailOnlyInq.status).toBe(201);
-    expect(emailOnlyInq.body.inquiry.customerContactSnapshot).toBe('emailonly@gmail.com');
+    expect(emailOnlyInq.status).toBe(400);
+    expect(emailOnlyInq.body.error).toMatch(/11-digit Philippine mobile number/i);
 
     await request(ctx.app)
       .post('/api/admin/auth/reauth')
@@ -744,22 +783,29 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('X-CSRF-Token', auth.csrf)
       .send({ pin: '246810' });
 
-    const delAllLogs = await request(ctx.app)
-      .delete('/api/admin/clients/logs/all')
+    const deleteCompletedCustomer = await request(ctx.app)
+      .delete(`/api/admin/clients/${clientAId}`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
-    expect(delAllLogs.status).toBe(200);
-    expect(delAllLogs.body.deletedCount).toBe(1);
+    expect(deleteCompletedCustomer.status).toBe(409);
+    expect(deleteCompletedCustomer.body.error).toMatch(/completed order history/i);
+
+    const archiveAllLogs = await request(ctx.app)
+      .post('/api/admin/clients/logs/archive-all')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
+      .set('X-CSRF-Token', auth.csrf);
+    expect(archiveAllLogs.status).toBe(200);
+    expect(archiveAllLogs.body.archivedCount).toBe(2);
 
     const logsAfterClear = await request(ctx.app)
       .get('/api/admin/clients?scope=logs')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(logsAfterClear.body.clients).toHaveLength(0);
 
-    const pendingStillThere = await request(ctx.app)
+    const pendingRecords = await request(ctx.app)
       .get('/api/admin/clients?scope=pending')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(pendingStillThere.body.clients.some((c: { fullName: string }) => c.fullName === 'Walk-in Client')).toBe(true);
+    expect(pendingRecords.body.clients.some((c: { fullName: string }) => c.fullName === 'Walk-in Client')).toBe(false);
 
     const aliceStillInInbox = await request(ctx.app)
       .get(`/api/admin/inquiries/${inqA.body.inquiry.id}`)
@@ -767,18 +813,36 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(aliceStillInInbox.status).toBe(200);
     expect(aliceStillInInbox.body.inquiry.customerNameSnapshot).toBe('Alice Reyes');
     expect(aliceStillInInbox.body.inquiry.orderItem).toContain('Sintra Board');
-    expect(aliceStillInInbox.body.inquiry.orderItem).toContain('Quaff Mug - Customize');
-    expect(aliceStillInInbox.body.inquiry.orderItem).toContain('&');
+    expect(aliceStillInInbox.body.inquiry.orderItem).not.toContain('Quaff Mug - Customize');
+    const aliceSecondOrder = await request(ctx.app)
+      .get(`/api/admin/inquiries/${secondAlice.body.inquiry.id}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(aliceSecondOrder.status).toBe(200);
+    expect(aliceSecondOrder.body.inquiry.orderItem).toContain('Quaff Mug - Customize');
+    expect(aliceSecondOrder.body.inquiry.status).toBe('Pending');
 
-    // Standalone CRM records and requests contribute to the dashboard, while deleting logs resets Completed to 0.
+    const customerRecordsAfterArchive = await request(ctx.app)
+      .get('/api/admin/clients?scope=customer-records')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(customerRecordsAfterArchive.body.clients.some((client: { id: string }) => client.id === clientAId)).toBe(true);
+    const completedHistoryAfterArchive = await request(ctx.app)
+      .get(`/api/admin/clients/${clientAId}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(completedHistoryAfterArchive.body.inquiries.some((inquiry: { id: string; status: string }) =>
+      inquiry.id === inqA.body.inquiry.id && inquiry.status === 'Completed',
+    )).toBe(true);
+
+    // Archiving log summaries leaves completed customer history and status intact.
     const dashAfterWalkIn = await request(ctx.app)
       .get('/api/admin/dashboard')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(dashAfterWalkIn.body.counts.total).toBe(4);
-    expect(dashAfterWalkIn.body.counts.pending).toBeGreaterThanOrEqual(3);
-    expect(dashAfterWalkIn.body.counts.completed).toBe(0);
+    expect(dashAfterWalkIn.body.counts.completed).toBe(1);
 
-    // Add another service right into Alice's existing thread via messages endpoint
+    const completedOrderBeforeChat = await ctx.store.getInquiryById(inqA.body.inquiry.id);
+    expect(completedOrderBeforeChat?.status).toBe('Completed');
+
+    // Chat metadata cannot add a service to or reopen a submitted/completed order.
     const addAnotherRes = await request(ctx.app)
       .post(`/api/inquiries/by-ref/${inqA.body.inquiry.referenceCode}/messages`)
       .set('Cookie', [alice.cookie])
@@ -790,28 +854,61 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 2,
       });
     expect(addAnotherRes.status).toBe(201);
-    expect(addAnotherRes.body.inquiry.orderItem).toBe(
-      'A4 Stand Sintra Board & Quaff Mug - Customize & Lamination',
-    );
+    expect(addAnotherRes.body.inquiry.orderItem).toBe(completedOrderBeforeChat?.orderItem);
+    expect(addAnotherRes.body.inquiry.quantity).toBe(completedOrderBeforeChat?.quantity);
+    expect(addAnotherRes.body.inquiry.totalPrice).toBe(completedOrderBeforeChat?.totalPrice);
+    expect(addAnotherRes.body.inquiry.status).toBe('Completed');
+    expect(addAnotherRes.body.inquiry.completedAt).toBe(completedOrderBeforeChat?.completedAt);
+    const clientOrderAfterChat = await ctx.store.getClientById(clientAId);
+    expect(clientOrderAfterChat?.orderItem).toBe(completedOrderBeforeChat?.orderItem);
+    expect(clientOrderAfterChat?.orderStatus).toBe('Done');
 
-    // Delete all Message History removes replied/archived threads
+    // Message History contains conversations only; clearing it must not remove submitted orders.
+    const customerChatSession = await createTestCustomerSession(ctx.store, 'history@gmail.com', 'History Customer');
+    const customerChat = await request(ctx.app)
+      .post('/api/inquiries')
+      .set('Cookie', [customerChatSession.cookie])
+      .send({
+        customerName: 'History Customer',
+        contactInfo: 'history@gmail.com',
+        email: 'history@gmail.com',
+        serviceId: 'General Inquiry',
+        message: 'Question about shop hours.',
+      });
+    expect(customerChat.status).toBe(201);
+    const customerChatId = customerChat.body.inquiry.id as string;
+    const chatReply = await request(ctx.app)
+      .post(`/api/admin/inquiries/${customerChatId}/responses`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
+      .set('X-CSRF-Token', auth.csrf)
+      .send({ responseText: 'We are open until 6 PM.' });
+    expect(chatReply.status).toBe(201);
+
     const clearHistRes = await request(ctx.app)
       .delete('/api/admin/inquiries/history/all')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
     expect(clearHistRes.status).toBe(200);
-    expect(clearHistRes.body.deletedCount).toBeGreaterThanOrEqual(2);
+    expect(clearHistRes.body.deletedCount).toBe(1);
+    expect(await ctx.store.getInquiryById(customerChatId)).toBeNull();
+    const retainedOrder = await ctx.store.getInquiryById(inqA.body.inquiry.id);
+    expect(retainedOrder?.status).toBe('Completed');
+    expect(retainedOrder?.orderItem).toBe(completedOrderBeforeChat?.orderItem);
+    expect((await ctx.store.getClientInquiries(clientAId)).some((order) => order.id === inqA.body.inquiry.id)).toBe(true);
   });
 
   it('17. Captures phone numbers from chat, filters client scopes with referenceCode, and enforces Archive/Block/Delete', async () => {
+    const marco = await createTestCustomerSession(ctx.store, 'marco@gmail.com', 'Marco Santos');
     const custRes = await request(ctx.app)
       .post('/api/inquiries')
+      .set('Cookie', [marco.cookie])
       .send({
         customerName: 'Marco Santos',
-        contactInfo: 'marco@gmail.com',
+        contactInfo: '09170000000',
         email: 'marco@gmail.com',
         serviceId: 'sintra-board',
-        message: 'Inquiry without phone first.',
+        message: 'Please print an A4 Sintra board for pickup.',
+        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
       });
     expect(custRes.status).toBe(201);
     const inqId = custRes.body.inquiry.id as string;
@@ -820,6 +917,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     // Customer sends phone number later in chat message
     const phoneMsgRes = await request(ctx.app)
       .post(`/api/inquiries/by-ref/${refCode}/messages`)
+      .set('Cookie', [marco.cookie])
       .send({
         senderName: 'Marco Santos',
         messageText: 'Call me at +63 917 888 1234 please.',
@@ -829,21 +927,50 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
 
     const auth = await authenticateOwner(ctx.app, ctx.totpSecret);
 
-    // Scope=all returns inquiry referenceCode
+    // An uncompleted order is not a Customer Record, while its registered account remains in User Management.
     const allClients = await request(ctx.app)
       .get('/api/admin/clients?scope=all')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(allClients.status).toBe(200);
-    expect(allClients.body.clients.some((c: { referenceCode?: string }) => c.referenceCode === refCode)).toBe(true);
-
-    // Unaccepted request appears under folder=requests and can be archived
-    const reqList = await request(ctx.app)
-      .get('/api/admin/inquiries?folder=requests')
+    expect(allClients.body.clients.some((c: { referenceCode?: string }) => c.referenceCode === refCode)).toBe(false);
+    const registeredUsers = await request(ctx.app)
+      .get('/api/admin/users')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(reqList.body.inquiries.some((i: { id: string }) => i.id === inqId)).toBe(true);
+    expect(registeredUsers.body.users.some((user: { email: string }) => user.email === 'marco@gmail.com')).toBe(true);
+    const orderRequests = await request(ctx.app)
+      .get('/api/admin/inquiries?folder=order-requests')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(orderRequests.body.inquiries.some((inquiry: { referenceCode: string }) => inquiry.referenceCode === refCode)).toBe(true);
+
+    // Submitted orders belong in Order Requests, not the Messages/Chat inbox.
+    const reqList = await request(ctx.app)
+      .get('/api/admin/inquiries?folder=active')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(reqList.body.inquiries.some((i: { id: string }) => i.id === inqId)).toBe(false);
+
+    // A separate general chat thread appears in Messages/Chat and supports archive/block actions.
+    const chatRes = await request(ctx.app)
+      .post('/api/inquiries')
+      .set('Cookie', [marco.cookie])
+      .send({
+        customerName: 'Marco Santos',
+        contactInfo: 'marco@gmail.com',
+        email: 'marco@gmail.com',
+        serviceId: 'General Inquiry',
+        message: 'Question about the shop.',
+      });
+    expect(chatRes.status).toBe(201);
+    const chatId = chatRes.body.inquiry.id as string;
+    const chatRefCode = chatRes.body.inquiry.referenceCode as string;
+    expect(chatRes.body.inquiry.serviceId).toBe('General Inquiry');
+    const chatList = await request(ctx.app)
+      .get('/api/admin/inquiries?folder=active')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(chatList.status).toBe(200);
+    expect(chatList.body.inquiries.map((i: { id: string }) => i.id)).toContain(chatId);
 
     const archRes = await request(ctx.app)
-      .post(`/api/admin/inquiries/${inqId}/archive`)
+      .post(`/api/admin/inquiries/${chatId}/archive`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf)
       .send({ archived: true });
@@ -853,11 +980,11 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const archList = await request(ctx.app)
       .get('/api/admin/inquiries?folder=archive')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
-    expect(archList.body.inquiries.some((i: { id: string }) => i.id === inqId)).toBe(true);
+    expect(archList.body.inquiries.some((i: { id: string }) => i.id === chatId)).toBe(true);
 
     // Block prevents subsequent customer messages with 403
     const blockRes = await request(ctx.app)
-      .post(`/api/admin/inquiries/${inqId}/block`)
+      .post(`/api/admin/inquiries/${chatId}/block`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf)
       .send({ blocked: true });
@@ -865,13 +992,14 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(blockRes.body.inquiry.isBlocked).toBe(true);
 
     const blockedFollowUp = await request(ctx.app)
-      .post(`/api/inquiries/by-ref/${refCode}/messages`)
+      .post(`/api/inquiries/by-ref/${chatRefCode}/messages`)
+      .set('Cookie', [marco.cookie])
       .send({ senderName: 'Marco Santos', messageText: 'Still blocked?' });
     expect(blockedFollowUp.status).toBe(403);
 
     // Single delete removes thread
     const delRes = await request(ctx.app)
-      .delete(`/api/admin/inquiries/${inqId}`)
+      .delete(`/api/admin/inquiries/${chatId}`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
     expect(delRes.status).toBe(200);
@@ -907,10 +1035,16 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       sizeNote: '11 oz · 15 oz',
       description: 'Personalized ceramic mug printing.',
       inquiryGuidance: 'Choose packaging and upload artwork.',
-      orderFields: [{
-        key: 'mugPackaging', label: 'Mug packaging', kind: 'select',
-        options: ['No Box', 'With Box'], required: false,
-      }],
+      orderFields: [
+        {
+          key: 'mugPackaging', label: 'Mug packaging', kind: 'select',
+          options: ['No Box', 'With Box'], required: false,
+        },
+        {
+          key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork',
+          required: false, artworkAccept: 'images', maxFileSizeMb: 5,
+        },
+      ],
       isActive: true,
     };
     const saveService = await request(ctx.app)
@@ -933,7 +1067,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         customerName: 'Flow Alice', contactInfo: '09173334444', email: 'spoof@example.com',
         serviceId: 'mug-customization', quantity: 2, totalPrice: 999,
         message: 'Please print two personalized mugs.', imageDataUrl: image,
-        orderFieldAnswers: [{ key: 'mugPackaging', label: 'Mug packaging', value: 'With Box' }],
+        orderFieldAnswers: [
+          { key: 'mugPackaging', label: 'Mug packaging', value: 'With Box' },
+          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+        ],
       });
     expect(aliceRequest.status).toBe(201);
     expect(aliceRequest.body.inquiry.customerEmail).toBe('flow-alice@gmail.com');
@@ -948,7 +1085,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         customerName: 'Flow Bob', contactInfo: '09173335555', email: 'wrong@example.com',
         serviceId: 'mug-customization', quantity: 2, totalPrice: 999,
         message: 'Please print two mugs without a box.',
-        orderFieldAnswers: [{ key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' }],
+        orderFieldAnswers: [
+          { key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' },
+          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+        ],
       });
     expect(bobRequest.status).toBe(201);
     expect(bobRequest.body.inquiry.totalPrice).toBe(260);
@@ -976,16 +1116,23 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf);
     expect(accepted.status).toBe(200);
-    expect(accepted.body.client.id).toBe(accepted.body.inquiry.customerId);
-    expect(accepted.body.client.totalPrice).toBe(300);
+    expect(accepted.body.client).toBeNull();
+    expect(accepted.body.inquiry.customerId).toBeNull();
+    expect(accepted.body.inquiry.totalPrice).toBe(300);
 
     const completed = await request(ctx.app)
-      .patch(`/api/admin/clients/${accepted.body.client.id}`)
+      .patch(`/api/admin/inquiries/${aliceId}/status`)
       .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
       .set('X-CSRF-Token', auth.csrf)
-      .send({ fullName: 'Flow Alice', orderStatus: 'Done' });
+      .send({ status: 'Completed' });
     expect(completed.status).toBe(200);
-    expect((await ctx.store.getInquiryById(aliceId))?.status).toBe('Completed');
+    expect(completed.body.inquiry.status).toBe('Completed');
+    const completedCustomerId = completed.body.inquiry.customerId as string;
+    expect(completedCustomerId).toBeTruthy();
+    const customerRecords = await request(ctx.app)
+      .get('/api/admin/clients?scope=customer-records')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(customerRecords.body.clients.some((client: { id: string }) => client.id === completedCustomerId)).toBe(true);
     const dashboard = await request(ctx.app)
       .get('/api/admin/dashboard')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
@@ -1001,8 +1148,9 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [alice.cookie])
       .send({ messageText: 'Could you confirm pickup details?' });
     expect(customerFollowUp.status).toBe(201);
-    expect(customerFollowUp.body.inquiry.status).toBe('Pending');
-    expect((await ctx.store.getClientById(accepted.body.client.id))?.orderStatus).toBe('Pending');
+    expect(customerFollowUp.body.inquiry.status).toBe('Completed');
+    expect(customerFollowUp.body.inquiry.completedAt).toBe(completed.body.inquiry.completedAt);
+    expect((await ctx.store.getClientById(completedCustomerId))?.orderStatus).toBe('Done');
 
     const adminReply = await request(ctx.app)
       .post(`/api/admin/inquiries/${aliceId}/responses`)
@@ -1013,7 +1161,25 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     const customerSeesReply = await request(ctx.app)
       .get(`/api/inquiries/by-ref/${aliceRef}`)
       .set('Cookie', [alice.cookie]);
-    expect(customerSeesReply.body.inquiry.status).toBe('Answered');
+    expect(customerSeesReply.body.inquiry.status).toBe('Completed');
+    expect(customerSeesReply.body.inquiry.completedAt).toBe(completed.body.inquiry.completedAt);
     expect(customerSeesReply.body.inquiry.responses.at(-1).responseText).toContain('Pickup is available');
+    const customerRecordsAfterConversation = await request(ctx.app)
+      .get('/api/admin/clients?scope=customer-records')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(customerRecordsAfterConversation.body.clients.some((client: { id: string }) => client.id === completedCustomerId)).toBe(true);
+
+    const reopened = await request(ctx.app)
+      .patch(`/api/admin/inquiries/${aliceId}/status`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`, `rjhub_csrf=${auth.csrf}`])
+      .set('X-CSRF-Token', auth.csrf)
+      .send({ status: 'Pending' });
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.inquiry.status).toBe('Pending');
+    expect(reopened.body.inquiry.completedAt).toBe(completed.body.inquiry.completedAt);
+    const customerRecordsAfterReopen = await request(ctx.app)
+      .get('/api/admin/clients?scope=customer-records')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(customerRecordsAfterReopen.body.clients.some((client: { id: string }) => client.id === completedCustomerId)).toBe(true);
   }, 20_000);
 });

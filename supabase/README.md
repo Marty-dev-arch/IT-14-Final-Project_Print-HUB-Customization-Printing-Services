@@ -1,12 +1,12 @@
 # RJ HUB Printing — Supabase & PostgreSQL Architecture (Phase 2)
 
-> **Status:** Prepared database migration and security blueprint (Phase 1 frontend operates via `localRepository`).
+> **Status:** Apply the migrations in `migrations/` to the Supabase project used by the backend before deploying schema-dependent changes.
 
-## Database Tables (`migrations/0001_initial_schema.sql`)
+## Database Tables (`migrations/0001_initial_schema.sql` plus subsequent migrations)
 1. `admin_profiles` — Maps authenticated Supabase Auth users (`auth.users.id`) to administrator roles.
-2. `customers` — Stores customer contact records and groups inquiry history.
+2. `customers` — Stores customer records created from completed orders, links completed order history, and tracks whether a log summary is archived (`0017_archive_order_logs_without_deleting_history.sql`).
 3. `services` — Active catalog of the six RJ HUB Printing offerings.
-4. `inquiries` — Customer inquiries with `Pending`, `Answered`, or `Completed` status, plus `customer_id ON DELETE SET NULL` and `is_customer_archived` so inquiry audit history survives client deletion.
+4. `inquiries` — Customer order requests and separate General Inquiry conversations, with independent status and a persistent first-completion timestamp (`0017_archive_order_logs_without_deleting_history.sql`). Reopening or messaging about a completed order keeps it in the customer's completed history.
 5. `responses` — Saved administrator replies linked to `inquiries` and `admin_profiles`.
 
 ## Required Environment Variables (Phase 2)

@@ -191,11 +191,15 @@ export function PublicLayout() {
     const primary = favoriteServices.find((s) => Boolean(s.imageSrc)) ?? favoriteServices[0];
     if (!primary) return;
 
-    const lines = favoriteServices.map((item) => `• ${item.serviceName} — ${item.pricePhp}`);
-    const text = `I have questions about these favorite services:\n${lines.join('\n')}`;
+    const lines = favoriteServices.map((item) => {
+      const quantity = favoriteQuantities[item.id] ?? 1;
+      return `• ${item.serviceName} × ${quantity} (${item.pricePhp})`;
+    });
+    const quantityLabel = totalFavoriteQty === 1 ? 'pc' : 'pcs';
+    const text = `Favorites Inquiry (${totalFavoriteQty} ${quantityLabel}):\n${lines.join('\n')}`;
 
     setFavoritesOpen(false);
-    openInquiryChat(primary.id, { text });
+    openInquiryChat(primary.id, { text, imageDataUrl: primary.imageSrc });
   };
   const isSignedIn = Boolean(customerSession || session);
   const activeName = customerSession?.fullName ?? session?.admin.displayName;

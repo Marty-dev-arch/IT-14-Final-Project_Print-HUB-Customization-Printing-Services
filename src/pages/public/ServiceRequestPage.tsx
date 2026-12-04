@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, PackageCheck } from 'lucide-react';
+import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { InquiryForm } from '../../components/InquiryForm';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { ChatDraftPayload } from '../../types/domain';
+import type { Inquiry } from '../../types/domain';
 import './service-request-page.css';
 
 interface RequestPageState {
@@ -18,7 +19,6 @@ export function ServiceRequestPage() {
   const navigate = useNavigate();
   const { serviceSlug } = useParams<{ serviceSlug?: string }>();
   const { services, customerSession } = useAppStore();
-  const [requestSubmitted, setRequestSubmitted] = useState(false);
   const [shareNotice, setShareNotice] = useState('');
   const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
   const state = location.state as RequestPageState | null;
@@ -257,32 +257,14 @@ export function ServiceRequestPage() {
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}
               submitText={t(customerSession ? 'Request Now' : 'Sign Up')}
               submitClassName="w-full rounded-[4px] border border-[#0799bf] bg-[#0799bf] px-5 py-3 text-sm font-semibold text-white transition-colors hover:border-[#087fa1] hover:bg-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
-              onSubmitted={() => setRequestSubmitted(true)}
+              onSubmitted={(inquiry: Inquiry) => navigate('/inquiry/confirmation', { replace: true, state: { inquiry } })}
               successTitle={t('Request submitted')}
-              successLinkTo="/requests"
-              successLinkLabel={t('View my requests')}
               onGuestSubmit={!customerSession ? () => navigate('/login?mode=signup', {
                 state: { returnTo: location.pathname, returnState: location.state },
               }) : undefined}
             />
           </div>
 
-          {requestSubmitted && (
-            <section className="mt-5 rounded-md border border-[#e5e5e5] bg-white p-4 sm:p-5" aria-labelledby="order-summary-title">
-              <div className="flex items-center gap-2">
-                <Check size={18} className="text-[#1683a2]" aria-hidden="true" />
-                <h2 id="order-summary-title" className="text-base font-semibold text-[#222222]">{t('Request summary')}</h2>
-              </div>
-              <div className="mt-4 space-y-3 border-t border-[#eeeeee] pt-4 text-sm">
-                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Service')}</span><span className="text-right font-medium text-[#333333]">{t(service.serviceName)}</span></div>
-                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Price guide')}</span><span className="text-right font-medium text-[#333333]">{priceGuide}</span></div>
-                <div className="flex justify-between gap-4"><span className="text-[#777777]">{t('Payment')}</span><span className="text-right font-medium text-[#333333]">{t('No payment due now')}</span></div>
-              </div>
-              <p className="mt-4 rounded bg-[#f1fafc] p-3 text-xs leading-5 text-[#536d77]">
-                {t('The shop will review your artwork, quantity, and options, then confirm the total with you. Submitting does not place a paid order.')}
-              </p>
-            </section>
-          )}
         </section>
       </div>
     </main>
