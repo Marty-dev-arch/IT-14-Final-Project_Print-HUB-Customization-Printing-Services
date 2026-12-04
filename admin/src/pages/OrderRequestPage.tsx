@@ -390,7 +390,7 @@ export function OrderRequestPage() {
 
       {detailId && createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-transparent p-3 backdrop-blur-lg sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[78dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
+          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[78dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -406,7 +406,7 @@ export function OrderRequestPage() {
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
               <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-3 sm:p-4">
-                <div className="mx-auto w-full max-w-4xl space-y-3">
+                <div className="mx-auto w-full max-w-3xl space-y-3">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-3 sm:p-4">
                     <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
                     <dl className="grid gap-3 sm:grid-cols-2">
