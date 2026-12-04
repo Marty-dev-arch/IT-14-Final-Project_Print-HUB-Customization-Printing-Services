@@ -101,25 +101,32 @@ export function validateServiceOrderFieldAnswers(
   hasArtwork: boolean,
   allowUnconfiguredAnswers = false,
 ): { error: string | null; answers: ServiceOrderFieldAnswerRecord[] } {
+  if (allowUnconfiguredAnswers) {
+    if (rawAnswers === undefined || (Array.isArray(rawAnswers) && rawAnswers.length === 0)) {
+      return { error: null, answers: [] };
+    }
+    if (!Array.isArray(rawAnswers) || rawAnswers.length > 20) {
+      return { error: 'Please review the service form answers and try again.', answers: [] };
+    }
+    const seen = new Set<string>();
+    const answers: ServiceOrderFieldAnswerRecord[] = [];
+    for (const raw of rawAnswers) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Please review the service form answers and try again.', answers: [] };
+      const item = raw as Record<string, unknown>;
+      const key = cleanText(item.key);
+      const label = cleanText(item.label);
+      const value = typeof item.value === 'string' ? item.value : '';
+      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) || !label || label.length > 80 || value.length > 500 || !isSafeText(label) || !isSafeText(value)) {
+        return { error: 'Please review the service form answers and try again.', answers: [] };
+      }
+      seen.add(key);
+      answers.push({ key, label, value });
+    }
+    return { error: null, answers };
+  }
+
   if (fields.length === 0) {
     if (rawAnswers === undefined || (Array.isArray(rawAnswers) && rawAnswers.length === 0)) return { error: null, answers: [] };
-    if (allowUnconfiguredAnswers && Array.isArray(rawAnswers) && rawAnswers.length <= 20) {
-      const seen = new Set<string>();
-      const answers: ServiceOrderFieldAnswerRecord[] = [];
-      for (const raw of rawAnswers) {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Please review the service form answers and try again.', answers: [] };
-        const item = raw as Record<string, unknown>;
-        const key = cleanText(item.key);
-        const label = cleanText(item.label);
-        const value = typeof item.value === 'string' ? item.value : '';
-        if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,59}$/.test(key) || seen.has(key) || !label || label.length > 80 || value.length > 500 || !isSafeText(label) || !isSafeText(value)) {
-          return { error: 'Please review the service form answers and try again.', answers: [] };
-        }
-        seen.add(key);
-        answers.push({ key, label, value });
-      }
-      return { error: null, answers };
-    }
     return { error: 'The service form has changed. Refresh the page and try again.', answers: [] };
   }
   if (rawAnswers !== undefined && !Array.isArray(rawAnswers)) {

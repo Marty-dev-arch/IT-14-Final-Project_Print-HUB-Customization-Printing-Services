@@ -1065,6 +1065,26 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(updatedMug.orderFields.some((field: { key: string }) => field.key === 'mugPackaging')).toBe(true);
 
     const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
+    const sintraRequest = await request(ctx.app)
+      .post('/api/inquiries')
+      .send({
+        customerName: 'Flow Sintra', contactInfo: '09173336666', email: 'sintra@example.com',
+        serviceId: 'sintra-board', quantity: 1, totalPrice: 180,
+        message: 'Please print an A4 Sintra board.', imageDataUrl: image, attachmentFileName: 'sintra-artwork.png',
+        orderFieldAnswers: [
+          { key: 'boardSize', label: 'Board size', value: 'A4' },
+          { key: 'orientation', label: 'Orientation', value: 'Portrait' },
+          { key: 'boardThickness', label: 'Board thickness', value: '5' },
+          { key: 'holographicFinish', label: 'Holographic finish', value: 'Yes' },
+          { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
+          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+        ],
+      });
+    expect(sintraRequest.status).toBe(201);
+    expect(sintraRequest.body.inquiry.orderFieldAnswers['sintra-board'].map((answer: { key: string }) => answer.key)).toEqual([
+      'boardSize', 'orientation', 'boardThickness', 'holographicFinish', 'artworkDetails', 'preferredDate',
+    ]);
+
     const aliceRequest = await request(ctx.app)
       .post('/api/inquiries')
       .set('Cookie', [alice.cookie])
