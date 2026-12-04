@@ -238,7 +238,7 @@ export function OrderRequestPage() {
   }, [filter, requests, search]);
 
   const customerAttachments = selectedRequest?.responses
-    .filter((response) => response.senderRole === 'customer' && Boolean(response.imageDataUrl))
+    .filter((response) => Boolean(response.imageDataUrl) && (response.senderRole === 'customer' || response.adminId === null))
     .flatMap((response) => response.imageDataUrl ? [response.imageDataUrl] : []) ?? [];
 
   const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
@@ -405,7 +405,7 @@ export function OrderRequestPage() {
 
             {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
-              <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-3 sm:p-4">
+              <div className="scrollbar-hidden min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-3 sm:p-4">
                 <div className="mx-auto w-full max-w-3xl space-y-3">
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-3 sm:p-4">
                     <div className="mb-4"><h3 className="text-sm font-bold text-[#151515]">Order overview</h3><p className="mt-1 text-xs text-[#667982]">Customer and order summary</p></div>
