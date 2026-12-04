@@ -65,6 +65,7 @@ export interface DataRepository {
         senderRole: 'admin' | 'customer';
         responseText: string;
         imageDataUrl?: string;
+        attachmentFileName?: string;
         respondedAt: string;
       }>;
     },
@@ -93,6 +94,7 @@ export interface DataRepository {
       senderRole: 'admin' | 'customer';
       responseText: string;
       imageDataUrl?: string;
+      attachmentFileName?: string;
       respondedAt: string;
     }>;
   }): Inquiry;

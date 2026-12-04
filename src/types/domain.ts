@@ -94,6 +94,7 @@ export interface InquiryResponse {
   respondedAt: string;
   senderRole?: 'admin' | 'customer';
   imageDataUrl?: string;
+  attachmentFileName?: string;
 }
 
 export interface Inquiry {
@@ -179,6 +180,7 @@ export interface InquiryDraft {
   wantsReservation?: boolean;
   reservationFee?: number | null;
   imageDataUrl?: string;
+  attachmentFileName?: string;
 }
 
 export interface ClientDraft {

@@ -170,6 +170,7 @@ export interface InquiryResponseRecord {
   senderRole: 'admin' | 'customer';
   responseText: string;
   imageDataUrl?: string;
+  attachmentFileName?: string;
   respondedAt: string;
 }
 
@@ -303,6 +304,7 @@ export interface BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord>;
   listInquiries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;

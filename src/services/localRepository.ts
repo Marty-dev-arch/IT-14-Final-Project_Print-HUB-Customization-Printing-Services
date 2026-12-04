@@ -235,6 +235,7 @@ export const localRepository: DataRepository = {
         respondedAt: now,
         senderRole: 'customer',
         ...(draft.imageDataUrl ? { imageDataUrl: draft.imageDataUrl } : {}),
+        ...(draft.attachmentFileName ? { attachmentFileName: draft.attachmentFileName } : {}),
       };
       if (isGeneralInquiry) {
         existingInq.customerId = existingInq.customerId ?? customer?.id ?? null;
@@ -292,6 +293,7 @@ export const localRepository: DataRepository = {
               respondedAt: now,
               senderRole: 'customer',
               imageDataUrl: draft.imageDataUrl,
+              ...(draft.attachmentFileName ? { attachmentFileName: draft.attachmentFileName } : {}),
             },
           ]
         : [],
@@ -476,6 +478,7 @@ export const localRepository: DataRepository = {
         senderRole: 'admin' | 'customer';
         responseText: string;
         imageDataUrl?: string;
+        attachmentFileName?: string;
         respondedAt: string;
       }>;
     },
@@ -511,6 +514,7 @@ export const localRepository: DataRepository = {
         respondedAt: remote.respondedAt,
         senderRole: remote.senderRole,
         ...(remote.imageDataUrl ? { imageDataUrl: remote.imageDataUrl } : {}),
+        ...(remote.attachmentFileName ? { attachmentFileName: remote.attachmentFileName } : {}),
       });
       changed = true;
     }
@@ -561,6 +565,7 @@ export const localRepository: DataRepository = {
       senderRole: 'admin' | 'customer';
       responseText: string;
       imageDataUrl?: string;
+      attachmentFileName?: string;
       respondedAt: string;
     }>;
   }): Inquiry {
@@ -574,6 +579,7 @@ export const localRepository: DataRepository = {
       respondedAt: r.respondedAt,
       senderRole: r.senderRole,
       ...(r.imageDataUrl ? { imageDataUrl: r.imageDataUrl } : {}),
+      ...(r.attachmentFileName ? { attachmentFileName: r.attachmentFileName } : {}),
     }));
     const idx = snapshot.inquiries.findIndex(
       (i) => i.referenceCode === remote.referenceCode || i.id === remote.id,

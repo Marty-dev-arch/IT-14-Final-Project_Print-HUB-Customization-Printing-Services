@@ -99,6 +99,32 @@ function sanitizeInquiryAttachment(raw: unknown, allowDocuments = false, maxImag
   return undefined;
 }
 
+function sanitizeAttachmentFileName(raw: unknown, dataUrl?: string): string | undefined {
+  const mimeType = dataUrl?.match(/^data:([^;,]+);base64,/i)?.[1]?.toLowerCase();
+  if (!mimeType) return undefined;
+  const extensionByMimeType: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/avif': 'avif',
+    'image/bmp': 'bmp',
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'text/plain': 'txt',
+  };
+  const extension = extensionByMimeType[mimeType];
+  if (!extension) return undefined;
+  const pathlessName = typeof raw === 'string'
+    ? raw.trim().replace(/\\/g, '/').split('/').pop() ?? ''
+    : '';
+  const safeName = pathlessName.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_').trim().slice(0, 120);
+  const stem = safeName.replace(/\.[^.]*$/, '').replace(/[. ]+$/g, '') || 'customer-upload';
+  return `${stem}.${extension}`;
+}
+
 async function isAnyAdminOnline(store: BackendStore): Promise<boolean> {
   const sessions = await store.listAdminSessions();
   const now = Date.now();
@@ -216,6 +242,7 @@ export function createPublicRouter(store: BackendStore): Router {
         senderRole: response.senderRole,
         responseText: response.responseText,
         imageDataUrl: response.imageDataUrl,
+        attachmentFileName: response.attachmentFileName,
         respondedAt: response.respondedAt,
       })),
     };
@@ -1224,6 +1251,7 @@ export function createPublicRouter(store: BackendStore): Router {
       reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
       wantsReservation: body.wantsReservation === true,
       imageDataUrl: sanitizedAttachment,
+      attachmentFileName: sanitizeAttachmentFileName(body.attachmentFileName, sanitizedAttachment),
       orderFieldAnswers: configuredAnswers.answers,
     });
 

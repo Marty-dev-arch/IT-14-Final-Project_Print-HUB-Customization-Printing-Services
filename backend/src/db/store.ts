@@ -66,6 +66,15 @@ function isMissingOrderFieldAnswersColumn(error: { code?: string; message?: stri
   );
 }
 
+function isMissingAttachmentFileNameColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  const message = error?.message?.toLowerCase() ?? '';
+  return Boolean(
+    error
+      && (error.code === '42703' || error.code === 'PGRST204')
+      && message.includes('attachment_file_name'),
+  );
+}
+
 function normalizeServiceRecord(service: ServiceRecord): ServiceRecord {
   const canonicalName = SERVICE_META[service.id]?.name;
   return {
@@ -930,6 +939,7 @@ export class LocalFileStore implements BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord> {
     const now = new Date().toISOString();
@@ -991,6 +1001,7 @@ export class LocalFileStore implements BackendStore {
         responseText: input.message.trim(),
         respondedAt: now,
         ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
+        ...(input.attachmentFileName ? { attachmentFileName: input.attachmentFileName } : {}),
       };
       if (isGeneralInquiry) {
         const updatedInq: InquiryRecord = {
@@ -1064,6 +1075,7 @@ export class LocalFileStore implements BackendStore {
             senderRole: 'customer',
             responseText: '',
             imageDataUrl: input.imageDataUrl,
+            ...(input.attachmentFileName ? { attachmentFileName: input.attachmentFileName } : {}),
             respondedAt: now,
           },
         ]
@@ -2513,6 +2525,7 @@ export class SupabaseStore implements BackendStore {
     reservationFee?: number | null;
     wantsReservation?: boolean;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord> {
     const emailNorm = input.email ? stripLegacyDotEmail(input.email.trim().toLowerCase()) : '';
@@ -2560,13 +2573,19 @@ export class SupabaseStore implements BackendStore {
 
     const existingInq = await this.findCustomerInquiry({ ...incomingIdentity, serviceId: input.serviceId });
     if (existingInq) {
-      const { error: responseError } = await this.db.from('responses').insert({
+      const attachmentResponse = {
         inquiry_id: existingInq.id,
         admin_id: null,
         sender_role: 'customer',
         response_text: input.message.trim(),
         image_data_url: input.imageDataUrl ?? null,
-      });
+        attachment_file_name: input.attachmentFileName ?? null,
+      };
+      let { error: responseError } = await this.db.from('responses').insert(attachmentResponse);
+      if (isMissingAttachmentFileNameColumn(responseError)) {
+        const { attachment_file_name: _legacyColumn, ...compatibleResponse } = attachmentResponse;
+        ({ error: responseError } = await this.db.from('responses').insert(compatibleResponse));
+      }
       if (responseError) throw new Error(responseError.message || 'Unable to save the request attachment.');
       if (isGeneralInquiry) {
         const { error: inquiryUpdateError } = await this.db
@@ -2656,13 +2675,19 @@ export class SupabaseStore implements BackendStore {
     if (error || !data) throw new Error(error?.message || 'Unable to create inquiry.');
 
     if (input.imageDataUrl) {
-      const { error: attachmentError } = await this.db.from('responses').insert({
+      const attachmentResponse = {
         inquiry_id: data.id,
         admin_id: null,
         sender_role: 'customer',
         response_text: '',
         image_data_url: input.imageDataUrl,
-      });
+        attachment_file_name: input.attachmentFileName ?? null,
+      };
+      let { error: attachmentError } = await this.db.from('responses').insert(attachmentResponse);
+      if (isMissingAttachmentFileNameColumn(attachmentError)) {
+        const { attachment_file_name: _legacyColumn, ...compatibleResponse } = attachmentResponse;
+        ({ error: attachmentError } = await this.db.from('responses').insert(compatibleResponse));
+      }
       if (attachmentError) throw new Error(attachmentError.message || 'Unable to save the request attachment.');
     }
 
@@ -2713,6 +2738,7 @@ export class SupabaseStore implements BackendStore {
         senderRole: (r.sender_role as 'admin' | 'customer') ?? 'admin',
         responseText: String(r.response_text),
         imageDataUrl: (r.image_data_url as string | undefined) ?? undefined,
+        attachmentFileName: typeof r.attachment_file_name === 'string' ? r.attachment_file_name : undefined,
         respondedAt: String(r.responded_at),
       });
       byInq.set(key, list);
@@ -3117,6 +3143,7 @@ export class SupabaseStore implements BackendStore {
       senderRole: input.senderRole,
       responseText: String(inserted.response_text),
       imageDataUrl: (inserted.image_data_url as string | undefined) ?? undefined,
+      attachmentFileName: typeof inserted.attachment_file_name === 'string' ? inserted.attachment_file_name : undefined,
       respondedAt: String(inserted.responded_at),
     };
     const updated: InquiryRecord = {

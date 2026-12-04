@@ -21,6 +21,7 @@ export interface InquiryResponseItem {
   senderRole: 'admin' | 'customer';
   responseText: string;
   imageDataUrl?: string;
+  attachmentFileName?: string;
   respondedAt: string;
 }
 

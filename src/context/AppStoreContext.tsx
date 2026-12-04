@@ -471,6 +471,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           wantsReservation: draft.wantsReservation ?? false,
           reservationFee: draft.reservationFee ?? null,
           imageDataUrl: draft.imageDataUrl ?? undefined,
+          attachmentFileName: draft.attachmentFileName ?? undefined,
           avatarUrl: customerSession?.avatarDataUrl ?? undefined,
         }),
       });

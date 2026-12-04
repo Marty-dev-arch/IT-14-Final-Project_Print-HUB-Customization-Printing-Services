@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
-import { Archive, Check, ClipboardCheck, Clock3, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
+import { Archive, Check, ClipboardCheck, Clock3, Download, FileText, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -27,42 +27,94 @@ function statusLabel(status: RequestFilter): string {
   return status;
 }
 
-function getAttachmentName(dataUrl: string): string {
-  const mimeType = dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
-  if (mimeType === 'application/pdf') return 'order-attachment.pdf';
-  if (mimeType === 'application/msword') return 'order-attachment.doc';
-  if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'order-attachment.docx';
-  if (mimeType === 'text/plain') return 'order-attachment.txt';
-  return 'order-attachment';
+function getAttachmentMimeType(dataUrl: string): string | undefined {
+  return dataUrl.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
 }
 
-function isDownloadableAttachment(dataUrl: string): boolean {
-  return dataUrl.startsWith('data:application/') || dataUrl.startsWith('data:text/');
+function getAttachmentExtension(mimeType: string | undefined): string | undefined {
+  if (!mimeType) return undefined;
+  const extensions: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/avif': 'avif',
+    'image/bmp': 'bmp',
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'text/plain': 'txt',
+  };
+  return extensions[mimeType];
 }
 
-function RequestFileAttachment({ src }: { src: string }) {
-  const mimeType = src.match(/^data:([^;,]+)/i)?.[1]?.toLowerCase();
-  const canPreviewInBrowser = mimeType === 'application/pdf' || mimeType === 'text/plain';
+function getAttachmentName(dataUrl: string, suppliedName?: string): string {
+  const extension = getAttachmentExtension(getAttachmentMimeType(dataUrl));
+  const pathlessName = suppliedName?.replace(/\\/g, '/').split('/').pop() ?? '';
+  const safeName = pathlessName.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_').trim().slice(0, 120);
+  const stem = safeName.replace(/\.[^.]*$/, '').replace(/[. ]+$/g, '') || 'customer-upload';
+  return extension ? `${stem}.${extension}` : safeName || 'customer-upload';
+}
+
+function getAttachmentType(dataUrl: string): string {
+  const mimeType = getAttachmentMimeType(dataUrl);
+  const labels: Record<string, string> = {
+    'image/png': 'PNG image',
+    'image/jpeg': 'JPEG image',
+    'image/jpg': 'JPEG image',
+    'image/webp': 'WebP image',
+    'image/gif': 'GIF image',
+    'image/avif': 'AVIF image',
+    'image/bmp': 'BMP image',
+    'application/pdf': 'PDF document',
+    'application/msword': 'Word document (.doc)',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word document (.docx)',
+    'text/plain': 'Text file (.txt)',
+  };
+  return mimeType ? labels[mimeType] ?? 'Unsupported file type' : 'File type unavailable';
+}
+
+function isSupportedAttachment(dataUrl: string): boolean {
+  return Boolean(getAttachmentExtension(getAttachmentMimeType(dataUrl)));
+}
+
+function isImageAttachment(dataUrl: string): boolean {
+  return getAttachmentMimeType(dataUrl)?.startsWith('image/') ?? false;
+}
+
+function getArtworkUploadName(request: InquiryItem): string | undefined {
+  const answers = Object.values(request.orderFieldAnswers ?? {}).flat();
+  const uploadAnswer = answers.find((answer) =>
+    /upload|attachment|file/i.test(`${answer.key} ${answer.label}`) && Boolean(answer.value.trim()),
+  );
+  if (uploadAnswer) return uploadAnswer.value.trim();
+  return /(?:Attached print file|Uploaded file):\s*([^\n]+)/i.exec(request.message)?.[1]?.trim();
+}
+
+function RequestAttachment({ src, fileName }: { src: string; fileName: string }) {
+  const image = isImageAttachment(src);
+  const supported = isSupportedAttachment(src);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {canPreviewInBrowser && (
-        <a
-          href={src}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#F0FAFC]"
-        >
-          View file
-        </a>
+    <div className="flex flex-col gap-3 rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-3 sm:flex-row sm:items-center">
+      {image ? (
+        <ChatImageAttachment src={src} alt={`Customer upload: ${fileName}`} />
+      ) : (
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#E4F8FC] text-[#087fa1]">
+          <FileText className="h-6 w-6" aria-hidden="true" />
+        </div>
       )}
-      <a
-        href={src}
-        download={getAttachmentName(src)}
-        className="inline-flex min-h-11 items-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#F0FAFC]"
-      >
-        Save file
-      </a>
-      {!canPreviewInBrowser && <span className="text-xs text-[#667982]">Save the file to open it.</span>}
+      <div className="min-w-0 flex-1">
+        <p className="break-all text-sm font-semibold text-[#152127]">{fileName}</p>
+        <p className="mt-1 text-xs text-[#667982]">{getAttachmentType(src)}</p>
+      </div>
+      {supported ? (
+        <a href={src} download={fileName} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC]">
+          <Download className="h-4 w-4" aria-hidden="true" /> Download
+        </a>
+      ) : (
+        <span className="text-xs text-[#667982]">This file type can’t be downloaded here.</span>
+      )}
     </div>
   );
 }
@@ -168,6 +220,8 @@ export function OrderRequestPage() {
 
   useEffect(() => {
     if (!detailId) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSearchParams((previous) => {
@@ -178,7 +232,10 @@ export function OrderRequestPage() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [detailId, setSearchParams]);
 
   function closeRequestDetail() {
@@ -237,9 +294,15 @@ export function OrderRequestPage() {
     });
   }, [filter, requests, search]);
 
-  const customerAttachments = selectedRequest?.responses
-    .filter((response) => Boolean(response.imageDataUrl) && (response.senderRole === 'customer' || response.adminId === null))
-    .flatMap((response) => response.imageDataUrl ? [response.imageDataUrl] : []) ?? [];
+  const attachmentResponses = selectedRequest?.responses.filter((response) =>
+    Boolean(response.imageDataUrl) && (response.senderRole === 'customer' || response.adminId === null),
+  ) ?? [];
+  const fallbackUploadName = selectedRequest ? getArtworkUploadName(selectedRequest) : undefined;
+  const customerAttachments = attachmentResponses.flatMap((response, index) => {
+    if (!response.imageDataUrl) return [];
+    const suppliedName = response.attachmentFileName ?? (index === attachmentResponses.length - 1 ? fallbackUploadName : undefined);
+    return [{ src: response.imageDataUrl, fileName: getAttachmentName(response.imageDataUrl, suppliedName) }];
+  });
 
   const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
   const statusCards = [
@@ -423,9 +486,13 @@ export function OrderRequestPage() {
                   <section className="rounded-2xl border border-[#DCE8ED] bg-white p-3 sm:p-4">
                     <div><h3 className="text-sm font-bold text-[#151515]">Customer’s request</h3><p className="mt-1 text-xs text-[#667982]">Message submitted with this order</p></div>
                     <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-[#F5FAFC] p-3 text-sm leading-6 text-[#536F79]">{selectedRequest.message || 'No additional message provided.'}</p>
-                    {customerAttachments.length > 0 && <div className="mt-4 space-y-3 border-t border-[#EDF4F6] pt-4">
-                      <h4 className="text-xs font-semibold text-[#667982]">Uploaded files</h4>
-                      {customerAttachments.map((attachment, index) => <div key={`${selectedRequest.id}-attachment-${index}`} className="rounded-xl border border-[#EDF4F6] bg-[#FBFDFE] p-3">{isDownloadableAttachment(attachment) ? <RequestFileAttachment src={attachment} /> : <ChatImageAttachment src={attachment} alt="Customer's uploaded request image" />}</div>)}
+                    {(customerAttachments.length > 0 || fallbackUploadName) && <div className="mt-4 space-y-3 border-t border-[#EDF4F6] pt-4">
+                      <h4 className="text-xs font-semibold text-[#667982]">Customer uploads</h4>
+                      {customerAttachments.map((attachment, index) => <RequestAttachment key={`${selectedRequest.id}-attachment-${index}`} src={attachment.src} fileName={attachment.fileName} />)}
+                      {customerAttachments.length === 0 && fallbackUploadName && <div className="flex items-center gap-3 rounded-xl border border-[#F1D89E] bg-[#FFFBF0] p-3 text-sm text-[#896613]">
+                        <FileText className="h-5 w-5 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0"><strong className="break-all">{fallbackUploadName}</strong><span className="mt-0.5 block text-xs">The file data is unavailable for this request.</span></span>
+                      </div>}
                     </div>}
                   </section>
                 </div>

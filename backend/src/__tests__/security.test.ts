@@ -1071,7 +1071,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .send({
         customerName: 'Flow Alice', contactInfo: '09173334444', email: 'spoof@example.com',
         serviceId: 'mug-customization', quantity: 2, totalPrice: 999,
-        message: 'Please print two personalized mugs.', imageDataUrl: image,
+        message: 'Please print two personalized mugs.', imageDataUrl: image, attachmentFileName: 'alice-design.pdf',
         orderFieldAnswers: [
           { key: 'mugPackaging', label: 'Mug packaging', value: 'With Box' },
           { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
@@ -1124,6 +1124,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [alice.cookie]);
     expect(customerRequests.body.inquiries).toHaveLength(1);
     expect(customerRequests.body.inquiries[0].responses[0].imageDataUrl).toBe(image);
+    expect(customerRequests.body.inquiries[0].responses[0].attachmentFileName).toBe('alice-design.png');
 
     const adminDetail = await request(ctx.app)
       .get(`/api/admin/inquiries/${aliceId}`)
@@ -1131,6 +1132,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(adminDetail.status).toBe(200);
     expect(adminDetail.body.inquiry.orderFieldAnswers['mug-customization'][0].value).toBe('With Box');
     expect(adminDetail.body.inquiry.responses[0].imageDataUrl).toBe(image);
+    expect(adminDetail.body.inquiry.responses[0].attachmentFileName).toBe('alice-design.png');
 
     const accepted = await request(ctx.app)
       .post(`/api/admin/inquiries/${aliceId}/accept`)

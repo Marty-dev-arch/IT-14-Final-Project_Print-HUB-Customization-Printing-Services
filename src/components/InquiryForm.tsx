@@ -687,6 +687,7 @@ export function InquiryForm({
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
       quantity: Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
       imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
+      attachmentFileName: uploadedDesign?.name,
       orderFieldAnswers,
       message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
         .filter(Boolean)
