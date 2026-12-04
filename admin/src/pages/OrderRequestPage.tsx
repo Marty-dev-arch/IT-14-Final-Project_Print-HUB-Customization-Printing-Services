@@ -388,7 +388,7 @@ export function OrderRequestPage() {
       </section>
 
       {detailId && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#152127]/45 p-3 backdrop-blur-md sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-white/40 p-3 backdrop-blur-lg sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
