@@ -1,4 +1,5 @@
 import type { ServiceItem, ServiceOrderField } from '../types/domain';
+import { KEYCHAIN_SIZE_OPTIONS } from './keychainSizeOptions';
 export type { ServiceOrderField, ServiceOrderFieldKind } from '../types/domain';
 
 const select = (key: string, label: string, options: string[], defaultValue?: string): ServiceOrderField => ({
@@ -32,23 +33,9 @@ const artworkNotes = (label: string, placeholder: string): ServiceOrderField => 
   helperText: 'Enter these details or attach a file or image.',
 });
 
-const customColorDetailsField: ServiceOrderField = {
-  key: 'customColorDetails',
-  label: 'How many pages have color?',
-  kind: 'number',
-  placeholder: 'Enter the number of color pages.',
-  min: 1,
-  validation: 'positive-whole-number',
-  condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true },
-};
-
-const preferredDateField: ServiceOrderField = {
-  key: 'preferredDate',
-  label: 'Preferred Date',
-  kind: 'date',
-  required: true,
-  validation: 'today-or-future',
-};
+function isPreferredDateField(field: Pick<ServiceOrderField, 'key' | 'label'>) {
+  return field.key === 'preferredDate' || field.label.trim().toLowerCase().startsWith('preferred date');
+}
 
 const mugPackagingField: ServiceOrderField = {
   key: 'mugPackaging',
@@ -62,13 +49,20 @@ const mugPackagingField: ServiceOrderField = {
 function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): ServiceOrderField[] {
   const isDocumentPrint = service.id === 'document-printing';
   if (fields.some((field) => field.kind === 'artwork')) return fields.map((field) => field.kind === 'artwork'
-    ? { ...field, artworkAccept: field.artworkAccept ?? (isDocumentPrint ? 'documents-and-images' : 'images'), maxFileSizeMb: field.maxFileSizeMb ?? 5 }
+    ? {
+        ...field,
+        ...(isDocumentPrint ? { key: 'artworkUpload', label: 'Upload File or Image', artworkAccept: 'documents-and-images' as const } : { artworkAccept: field.artworkAccept ?? 'images' }),
+        required: true,
+        requiredWithoutArtwork: false,
+        condition: undefined,
+        maxFileSizeMb: field.maxFileSizeMb ?? 5,
+      }
     : field);
   return [...fields, {
     key: 'artworkUpload',
     label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
     kind: 'artwork',
-    required: false,
+    required: true,
     artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
     maxFileSizeMb: 5,
     helperText: isDocumentPrint
@@ -78,9 +72,7 @@ function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): S
 }
 
 function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[]): ServiceOrderField[] {
-  let normalized = service.id === 'document-printing'
-    ? withDocumentPrintColorOptions(fields)
-    : fields;
+  let normalized = fields;
   normalized = normalized.map((field) => ({
     ...field,
     required: Boolean(field.required),
@@ -89,31 +81,95 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
   if (service.id === 'mug-customization' && !normalized.some((field) => field.key === mugPackagingField.key)) {
     normalized = [mugPackagingField, ...normalized];
   }
-  return withArtworkUpload(withPreferredDate(normalized), service);
+  return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
 }
 
-function withPreferredDate(fields: ServiceOrderField[]): ServiceOrderField[] {
-  const existingDateIndex = fields.findIndex((field) => field.key === preferredDateField.key);
-  if (existingDateIndex < 0) return [...fields, preferredDateField];
-  return fields.map((field, index) => index === existingDateIndex
-    ? { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' }
-    : field);
-}
-
-function withDocumentPrintColorOptions(fields: ServiceOrderField[]): ServiceOrderField[] {
-  const normalized = fields.filter((field) => field.key !== 'printSides').map((field) =>
-    field.key === 'artworkDetails'
-      ? { ...field, label: 'Instruction (Optional)', required: false, requiredWithoutArtwork: false }
-      : field.key === customColorDetailsField.key
-      ? { ...field, ...customColorDetailsField, required: false }
-      : field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
-        ? { ...field, options: [...(field.options ?? []), 'Custom'] }
-        : field,
+function withSintraBoardFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const configuredBoardSize = configuredFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
+  const boardSizeOptions = configuredBoardSize?.options?.length
+    ? configuredBoardSize.options
+    : catalogSizes(service, ['A4', 'A3', '8×10 in']);
+  const boardSizeField: ServiceOrderField = {
+    ...(configuredBoardSize ?? {}),
+    key: 'boardSize',
+    label: 'Board size',
+    kind: 'select',
+    options: boardSizeOptions,
+    required: true,
+    defaultValue: configuredBoardSize?.defaultValue && boardSizeOptions.includes(configuredBoardSize.defaultValue)
+      ? configuredBoardSize.defaultValue
+      : boardSizeOptions[0],
+  };
+  const remainingFields = configuredFields.filter((field) =>
+    field.key !== 'boardSize'
+      && field.key !== 'boardThickness'
+      && field.key !== 'holographicFinish'
+      && !['board thickness', 'holographic finish'].includes(field.label.trim().toLowerCase())
+      && !isPreferredDateField(field),
   );
-  if (normalized.some((field) => field.key === customColorDetailsField.key)) return normalized;
-  const colorModeIndex = normalized.findIndex((field) => field.key === 'colorMode');
-  const insertAt = colorModeIndex >= 0 ? colorModeIndex + 1 : normalized.length;
-  return [...normalized.slice(0, insertAt), customColorDetailsField, ...normalized.slice(insertAt)];
+  const fallbackFields: ServiceOrderField[] = [
+    select('orientation', 'Orientation', ['Portrait', 'Landscape']),
+    artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
+  ];
+  return completeLegacyFields(service, [boardSizeField, ...(remainingFields.length ? remainingFields : fallbackFields)]);
+}
+
+function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const managedKeys = new Set([
+    'printSize', 'colorMode', 'customColorDetails', 'printSides', 'paperType',
+    'pageCount', 'coloredPageCount', 'numberOfCopies', 'artworkDetails', 'artworkUpload',
+  ]);
+  const additionalFields = configuredFields.filter((field) =>
+    !managedKeys.has(field.key) && field.kind !== 'artwork' && !isPreferredDateField(field),
+  );
+  const configuredNotes = configuredFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
+  const fields: ServiceOrderField[] = [
+    select('paperType', 'Paper Type', ['A2', 'A4', 'A3', 'Short', 'Long']),
+    { key: 'pageCount', label: 'How many pages?', kind: 'number', placeholder: 'Enter the total number of pages.', required: true, min: 1, max: 9999, validation: 'positive-whole-number' },
+    { key: 'coloredPageCount', label: 'How many of those pages are colored?', kind: 'number', placeholder: 'Enter 0 if none are colored.', required: true, min: 0, max: 9999, validation: 'whole-number' },
+    { key: 'numberOfCopies', label: 'Number of copies', kind: 'number', placeholder: 'Enter the number of copies.', required: true, min: 1, max: 999, validation: 'positive-whole-number' },
+    ...additionalFields,
+    {
+      ...(configuredNotes ?? textarea('artworkDetails', 'Instruction (Optional)', 'Describe any optional details about the pages or photos to print.')),
+      label: 'Instruction (Optional)',
+      required: false,
+      requiredWithoutArtwork: false,
+      condition: undefined,
+      helperText: 'Add any optional notes for your print job.',
+    },
+  ];
+  return withArtworkUpload(fields, service);
+}
+
+function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const configuredSize = configuredFields.find((field) => field.key === 'keychainDimensions');
+  const sizeOptions = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
+  const sizeField: ServiceOrderField = {
+    ...(configuredSize ?? {}),
+    key: 'keychainDimensions',
+    label: 'Keychain size',
+    kind: 'select',
+    options: sizeOptions,
+    defaultValue: configuredSize?.defaultValue && sizeOptions.includes(configuredSize.defaultValue)
+      ? configuredSize.defaultValue
+      : sizeOptions[0],
+    required: true,
+  };
+  const fields: ServiceOrderField[] = configuredFields.length
+    ? configuredSize
+      ? configuredFields.map((field) => field.key === 'keychainDimensions' ? sizeField : field).filter((field) => !isPreferredDateField(field))
+      : [...configuredFields.filter((field) => !isPreferredDateField(field)), sizeField]
+    : [
+        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
+        sizeField,
+        select('printSides', 'Printed sides', ['Front only', 'Front and back']),
+        artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),
+      ];
+
+  return completeLegacyFields(service, fields);
 }
 
 function catalogSizes(service: ServiceItem, fallback: string[]) {
@@ -124,7 +180,10 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
-  if (service.orderFormConfigured) return withPreferredDate([...(service.orderFields ?? [])]);
+  if (service.id === 'document-printing') return withDocumentPrintFields(service);
+  if (service.id === 'sintra-board') return withSintraBoardFields(service);
+  if (service.id === 'custom-keychains') return withKeychainFields(service);
+  if (service.orderFormConfigured) return completeLegacyFields(service, service.orderFields ?? []);
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
   }
@@ -160,33 +219,15 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
         { ...textarea('artworkDetails', 'Logo or artwork details', 'Describe the logo or attach your design.', true), requiredWithoutArtwork: true, helperText: 'Attach a logo file or describe the artwork.' },
       ];
     case 'document-printing':
-      return withDocumentPrintColorOptions([
-        select('printSize', 'Print size', catalogSizes(service, ['A4', 'Short', '2×2', '4×4', '8×8'])),
-        select('colorMode', 'Print color', ['Black & white', 'Full color']),
-        select('paperType', 'Paper type', ['Standard paper', 'Photo paper', 'Confirm with shop']),
-        { ...textarea('artworkDetails', 'Instruction (Optional)', 'Describe any optional details about the pages or photos to print.'), helperText: 'Add any optional notes for your print job.' },
-      ]);
+      return withDocumentPrintFields(service);
     case 'sintra-board':
-      return [
-        select('boardSize', 'Board size', catalogSizes(service, ['A4', 'A3', '8×10 in'])),
-        select('orientation', 'Orientation', ['Portrait', 'Landscape']),
-        text('boardThickness', 'Board thickness', 'Enter a thickness or write “Please advise.”', true),
-        select('holographicFinish', 'Holographic finish', ['No', 'Yes']),
-        artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
-      ];
+      return withSintraBoardFields(service);
     case 'laser-engraving':
       return [
         select('engravingItem', 'Item to engrave', ['Bamboo hairbrush', 'Bamboo pen', 'Plaque', 'Other']),
         { ...textarea('engravingText', 'Engraving text or artwork details', 'Enter the exact text, name, or describe the artwork.', true), requiredWithoutArtwork: true, helperText: 'Enter the text or attach a logo/artwork file.' },
         select('engravingPlacement', 'Engraving placement', ['Front handle', 'Back handle', 'Center', 'Confirm with shop']),
         select('engravingFont', 'Engraving style', ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop']),
-      ];
-    case 'custom-keychains':
-      return [
-        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
-        text('keychainDimensions', 'Keychain size', `Catalog sizes: ${catalogSizes(service, ['3.2 × 8.2 cm', '4 × 4 cm']).join(' · ')} or enter another size.`, true),
-        select('printSides', 'Printed sides', ['Front only', 'Front and back']),
-        artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),
       ];
     case 'a4-calendar':
       return [

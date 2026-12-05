@@ -159,8 +159,15 @@ export function validateServiceOrderFieldAnswers(
     const hasValue = value.trim().length > 0;
     const requiredSatisfied = field.kind === 'checkbox' ? value === 'true' : hasValue;
     const conditionRequired = Boolean(field.condition?.requiredWhenMatched);
-    if ((field.required || field.requiredWithoutArtwork || conditionRequired) && !(field.requiredWithoutArtwork && hasArtwork) && !(field.kind === 'artwork' ? hasArtwork : requiredSatisfied)) {
-      return { error: `${field.label} is required.`, answers: [] };
+    const missingRequiredArtwork = field.kind === 'artwork' && !hasArtwork;
+    const missingRequiredAnswer = field.kind === 'checkbox' ? value !== 'true' : !hasValue;
+    if ((field.required || field.requiredWithoutArtwork || conditionRequired)
+      && !(field.requiredWithoutArtwork && hasArtwork)
+      && (field.kind === 'artwork' ? missingRequiredArtwork : missingRequiredAnswer)) {
+      return {
+        error: field.kind === 'artwork' ? 'Upload a photo or file before submitting this request.' : `${field.label} is required.`,
+        answers: [],
+      };
     }
     if (hasValue && field.kind === 'number' && !Number.isFinite(Number(value))) {
       return { error: `Enter a valid number for ${field.label}.`, answers: [] };

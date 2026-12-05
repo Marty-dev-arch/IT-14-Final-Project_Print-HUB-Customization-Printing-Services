@@ -478,8 +478,8 @@ export function CustomerLoginPage() {
   }
 
   return (
-    <div className="page-enter min-h-screen grid bg-[var(--paper)] text-black lg:grid-cols-12">
-      <div className="flex flex-col justify-between bg-[var(--paper)] px-6 py-8 sm:px-12 lg:col-span-6 lg:px-16 lg:py-12">
+    <div className="page-enter min-h-screen grid bg-[var(--paper)] text-black xl:grid-cols-12">
+      <div className="flex flex-col justify-between bg-[var(--paper)] px-6 py-8 sm:px-12 xl:col-span-6 xl:px-16 xl:py-12">
         <div className="flex items-center justify-between gap-4">
           <Link
             to="/"
@@ -767,16 +767,12 @@ export function CustomerLoginPage() {
                     </button>
                   </form>
 
-                  {!isSignUp && (
-                    <>
-                      <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
-                        <span className="h-px flex-1 bg-[#EAEAEA]" />
-                        <span>{t('or')}</span>
-                        <span className="h-px flex-1 bg-[#EAEAEA]" />
-                      </div>
-                      {googleAuthOption}
-                    </>
-                  )}
+                  <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
+                    <span className="h-px flex-1 bg-[#EAEAEA]" />
+                    <span>{t('or')}</span>
+                    <span className="h-px flex-1 bg-[#EAEAEA]" />
+                  </div>
+                  {googleAuthOption}
                 </>
               ) : authStep === 'forgot-email' ? (
                 <div>
@@ -848,29 +844,11 @@ export function CustomerLoginPage() {
           )}
         </div>
 
-        <section className="mx-auto mt-8 grid w-full max-w-[24rem] grid-cols-2 gap-3 lg:hidden" aria-label="Printing services">
-          {authShowcaseServices.map((service) => (
-            <article key={service.id} className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
-              <img
-                src={service.imageSrc}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                className="aspect-[4/3] w-full object-cover"
-              />
-              <div className="px-3 py-2.5">
-                <h2 className="line-clamp-2 min-h-8 text-xs font-semibold leading-4 text-black">{service.serviceName}</h2>
-                <p className="mt-1 truncate text-[11px] leading-4 text-[var(--ink-muted)]">{service.pricePhp}</p>
-              </div>
-            </article>
-          ))}
-        </section>
-
         <div />
       </div>
 
       {/* Right Column: Tilted showcase of real service photos */}
-      <div className="hidden lg:flex lg:col-span-6 relative items-center justify-center overflow-hidden bg-[#FAFAFA] border-l border-[#EAEAEA]">
+      <div className="hidden xl:col-span-6 xl:flex relative items-center justify-center overflow-hidden bg-[#FAFAFA] border-l border-[#EAEAEA]">
         <div
           aria-hidden="true"
           className="grid grid-cols-3 gap-4 -rotate-12 scale-105 printula-spotlight-float w-[120%] max-w-none px-4"

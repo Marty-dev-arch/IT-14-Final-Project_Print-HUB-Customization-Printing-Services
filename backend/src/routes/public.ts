@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
-import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceReviewRecord } from '../db/types.js';
+import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceOrderFieldRecord, ServiceReviewRecord } from '../db/types.js';
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
@@ -342,11 +342,12 @@ export function createPublicRouter(store: BackendStore): Router {
 
   router.get('/service-reviews', async (req, res) => {
     const serviceId = cleanText(req.query.serviceId);
-    if (!isValidId(serviceId)) {
+    const includeAllServices = cleanText(req.query.scope) === 'all';
+    if (!includeAllServices && !isValidId(serviceId)) {
       res.status(400).json({ error: 'Choose a valid service.' });
       return;
     }
-    const reviews = await store.listServiceReviews(serviceId);
+    const reviews = await store.listServiceReviews(includeAllServices ? undefined : serviceId);
     const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
     res.json({
       averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
@@ -1204,43 +1205,109 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
-    const selectedServiceOrderFields = selectedService?.orderFormConfigured
-      ? [...(selectedService.orderFields ?? [])]
-      : (selectedService?.orderFields ?? [])
-      .filter((field) => !(selectedServiceId === 'document-printing' && field.key === 'printSides'))
-      .map((field) =>
-      selectedServiceId === 'document-printing' && field.key === 'customColorDetails'
-        ? { ...field, label: 'How many pages have color?', kind: 'number' as const, placeholder: 'Enter the number of color pages.', required: false, min: 1, validation: 'positive-whole-number' as const, condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true } }
-        : selectedServiceId === 'document-printing' && field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
-          ? { ...field, options: [...(field.options ?? []), 'Custom'] }
-          : field,
-      );
-    if (selectedService) {
-      const dateFieldIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'preferredDate');
-      const preferredDateField = {
-        key: 'preferredDate',
-        label: 'Preferred Date',
-        kind: 'date' as const,
+    const configuredServiceFields = selectedService?.orderFields ?? [];
+    const documentPrintManagedKeys = new Set([
+      'printSize', 'colorMode', 'customColorDetails', 'printSides', 'paperType',
+      'pageCount', 'coloredPageCount', 'numberOfCopies', 'artworkDetails', 'artworkUpload',
+    ]);
+    const documentPrintAdditionalFields = configuredServiceFields.filter((field) =>
+      !documentPrintManagedKeys.has(field.key)
+        && field.kind !== 'artwork'
+        && field.key !== 'preferredDate'
+        && !field.label.trim().toLowerCase().startsWith('preferred date'),
+    );
+    const configuredDocumentPrintNotes = configuredServiceFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
+    const configuredDocumentPrintArtwork = configuredServiceFields.find((field) => field.kind === 'artwork');
+    const configuredSintraBoardSize = configuredServiceFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
+    const sintraCatalogSizes = selectedService?.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean).filter((size) => !/custom|ask about|made to|sizes vary/i.test(size)) ?? [];
+    const sintraBoardSizeOptions = configuredSintraBoardSize?.options?.length
+      ? configuredSintraBoardSize.options
+      : sintraCatalogSizes.length ? sintraCatalogSizes : ['A4', 'A3', '8×10 in'];
+    const sintraRemainingFields = configuredServiceFields.filter((field) =>
+      field.key !== 'boardSize'
+        && field.key !== 'boardThickness'
+        && field.key !== 'holographicFinish'
+        && !['board thickness', 'holographic finish'].includes(field.label.trim().toLowerCase())
+        && field.key !== 'preferredDate'
+        && !field.label.trim().toLowerCase().startsWith('preferred date'),
+    );
+    const sintraFallbackFields: ServiceOrderFieldRecord[] = [
+      { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Portrait', 'Landscape'], required: true },
+      { key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', placeholder: 'Describe the artwork, text, or display use.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+    ];
+    const sintraFields: ServiceOrderFieldRecord[] = [
+      {
+        ...(configuredSintraBoardSize ?? {}),
+        key: 'boardSize',
+        label: 'Board size',
+        kind: 'select',
+        options: sintraBoardSizeOptions,
         required: true,
-        validation: 'today-or-future' as const,
-      };
-      if (dateFieldIndex < 0) selectedServiceOrderFields.push(preferredDateField);
-      else selectedServiceOrderFields[dateFieldIndex] = {
-        ...selectedServiceOrderFields[dateFieldIndex]!,
-        ...preferredDateField,
-      };
+        defaultValue: configuredSintraBoardSize?.defaultValue && sintraBoardSizeOptions.includes(configuredSintraBoardSize.defaultValue)
+          ? configuredSintraBoardSize.defaultValue
+          : sintraBoardSizeOptions[0],
+      },
+      ...(sintraRemainingFields.length ? sintraRemainingFields : sintraFallbackFields),
+    ];
+    if (!sintraFields.some((field) => field.kind === 'artwork')) {
+      sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
+    }
+    const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
+      ? [
+          { key: 'paperType', label: 'Paper Type', kind: 'select' as const, options: ['A2', 'A4', 'A3', 'Short', 'Long'], required: true },
+          { key: 'pageCount', label: 'How many pages?', kind: 'number' as const, placeholder: 'Enter the total number of pages.', required: true, min: 1, max: 9999, validation: 'positive-whole-number' as const },
+          { key: 'coloredPageCount', label: 'How many of those pages are colored?', kind: 'number' as const, placeholder: 'Enter 0 if none are colored.', required: true, min: 0, max: 9999, validation: 'whole-number' as const },
+          { key: 'numberOfCopies', label: 'Number of copies', kind: 'number' as const, placeholder: 'Enter the number of copies.', required: true, min: 1, max: 999, validation: 'positive-whole-number' as const },
+          ...documentPrintAdditionalFields,
+          {
+            ...(configuredDocumentPrintNotes ?? { key: 'artworkDetails', label: 'Instruction (Optional)', kind: 'textarea' as const, placeholder: 'Describe any optional details about the pages or photos to print.' }),
+            label: 'Instruction (Optional)',
+            required: false,
+            requiredWithoutArtwork: false,
+            condition: undefined,
+            helperText: 'Add any optional notes for your print job.',
+          },
+          {
+            ...(configuredDocumentPrintArtwork ?? { key: 'artworkUpload', label: 'Upload File or Image', kind: 'artwork' as const }),
+            key: 'artworkUpload',
+            label: 'Upload File or Image',
+            kind: 'artwork' as const,
+            required: true,
+            condition: undefined,
+            artworkAccept: 'documents-and-images' as const,
+            maxFileSizeMb: configuredDocumentPrintArtwork?.maxFileSizeMb ?? 5,
+            helperText: 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+          },
+        ]
+      : selectedServiceId === 'sintra-board' && selectedService
+        ? sintraFields
+        : [...configuredServiceFields];
+    for (let index = selectedServiceOrderFields.length - 1; index >= 0; index -= 1) {
+      const field = selectedServiceOrderFields[index];
+      if (field?.key === 'preferredDate' || field?.label.trim().toLowerCase().startsWith('preferred date')) {
+        selectedServiceOrderFields.splice(index, 1);
+      }
     }
     if (!selectedService?.orderFormConfigured && hasLegacyServiceFields) {
       for (let index = 0; index < selectedServiceOrderFields.length; index += 1) {
         const field = selectedServiceOrderFields[index]!;
-        if (field.key === 'preferredDate') {
-          selectedServiceOrderFields[index] = { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' };
-        } else if (field.key === 'calendarYear') {
+        if (field.key === 'calendarYear') {
           selectedServiceOrderFields[index] = { ...field, validation: field.validation ?? 'calendar-year', maxLength: field.maxLength ?? 4 };
         }
       }
     }
-    const rawOrderAnswers = Array.isArray(body.orderFieldAnswers) ? body.orderFieldAnswers : [];
+    const rawOrderAnswers = Array.isArray(body.orderFieldAnswers)
+      ? body.orderFieldAnswers.filter((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+        const answer = raw as Record<string, unknown>;
+        const key = typeof answer.key === 'string' ? answer.key : '';
+        const label = typeof answer.label === 'string' ? answer.label.trim().toLowerCase() : '';
+        return key !== 'preferredDate'
+          && !(selectedServiceId === 'sintra-board' && ['boardThickness', 'holographicFinish'].includes(key))
+          && !label.startsWith('preferred date')
+          && !(selectedServiceId === 'sintra-board' && ['board thickness', 'holographic finish'].includes(label));
+      })
+      : [];
     const submittedOrderValues = new Map(rawOrderAnswers.flatMap((raw) => {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
       const answer = raw as Record<string, unknown>;
@@ -1248,6 +1315,14 @@ export function createPublicRouter(store: BackendStore): Router {
         ? [[answer.key, answer.value] as const]
         : [];
     }));
+    const submittedMessage = cleanText(body.message);
+    const savedMessage = selectedServiceId === 'sintra-board'
+      ? submittedMessage.split(/\r?\n/)
+        .filter((line) => !/^\s*[•*-]?\s*(?:board thickness|holographic finish)\s*:/i.test(line))
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+      : submittedMessage;
     if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'mug-customization' && !selectedServiceOrderFields.some((field) => field.key === 'mugPackaging')) {
       selectedServiceOrderFields.push({
         key: 'mugPackaging',
@@ -1258,28 +1333,34 @@ export function createPublicRouter(store: BackendStore): Router {
         required: true,
       });
     }
-    if (selectedService && hasLegacyServiceFields && !selectedService.orderFormConfigured && !selectedServiceOrderFields.some((field) => field.kind === 'artwork')) {
-      const isDocumentPrint = selectedServiceId === 'document-printing';
-      selectedServiceOrderFields.push({
-        key: 'artworkUpload',
-        label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
-        kind: 'artwork',
-        required: false,
-        artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
-        maxFileSizeMb: 5,
-        helperText: isDocumentPrint
-          ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
-          : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
-      });
-    }
-    if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'document-printing' && !selectedServiceOrderFields.some((field) => field.key === 'customColorDetails')) {
-      const colorModeIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'colorMode');
-      selectedServiceOrderFields.splice(colorModeIndex >= 0 ? colorModeIndex + 1 : selectedServiceOrderFields.length, 0, {
-        key: 'customColorDetails',
-        label: 'How many pages have color?',
-        kind: 'number',
-        required: false,
-      });
+    if (selectedService) {
+      const artworkFields = selectedServiceOrderFields
+        .map((field, index) => ({ field, index }))
+        .filter(({ field }) => field.kind === 'artwork');
+      if (artworkFields.length === 0) {
+        const isDocumentPrint = selectedServiceId === 'document-printing';
+        selectedServiceOrderFields.push({
+          key: 'artworkUpload',
+          label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
+          kind: 'artwork',
+          required: true,
+          artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
+          maxFileSizeMb: 5,
+          helperText: isDocumentPrint
+            ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
+            : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+        });
+      } else {
+        for (const { field, index } of artworkFields) {
+          selectedServiceOrderFields[index] = {
+            ...field,
+            required: true,
+            requiredWithoutArtwork: false,
+            condition: undefined,
+            maxFileSizeMb: field.maxFileSizeMb ?? 5,
+          };
+        }
+      }
     }
     const visibleArtworkField = selectedServiceOrderFields.find((field) => {
       if (field.kind !== 'artwork') return false;
@@ -1309,37 +1390,36 @@ export function createPublicRouter(store: BackendStore): Router {
       });
       return;
     }
+    const hasUploadedArtworkAnswer = Boolean(visibleArtworkField && submittedOrderValues.get(visibleArtworkField.key)?.trim());
+    if (selectedService && (!visibleArtworkField || !sanitizedAttachment || !hasUploadedArtworkAnswer)) {
+      res.status(400).json({ error: 'Upload a photo or file before submitting this request.' });
+      return;
+    }
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
-      body.orderFieldAnswers,
+      rawOrderAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
-      Boolean(selectedService && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
+      Boolean(selectedService && !['document-printing', 'sintra-board'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });
       return;
     }
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
-    const preferredDate = submittedOrderAnswers.get('preferredDate')?.trim() ?? '';
-    if (selectedService && !preferredDate) {
-      res.status(400).json({ error: 'Preferred Date is required.' });
-      return;
-    }
-    if (preferredDate) {
-      const date = new Date(`${preferredDate}T00:00:00.000Z`);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== preferredDate) {
-        res.status(400).json({ error: 'Enter a valid preferred date.' });
+    if (selectedServiceId === 'document-printing') {
+      const pageCount = Number(submittedOrderAnswers.get('pageCount'));
+      const coloredPageCount = Number(submittedOrderAnswers.get('coloredPageCount'));
+      if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 9999) {
+        res.status(400).json({ error: 'Enter a valid total page count.' });
         return;
       }
-      if (selectedService && preferredDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
-        res.status(400).json({ error: 'Choose today or a future preferred date.' });
+      if (!Number.isInteger(coloredPageCount) || coloredPageCount < 0 || coloredPageCount > pageCount) {
+        res.status(400).json({ error: 'Colored pages cannot exceed the total page count.' });
         return;
       }
-    }
-    if (!selectedService?.orderFormConfigured && selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
-      const colorPageCount = submittedOrderAnswers.get('customColorDetails')?.trim() ?? '';
-      if (!/^\d+$/.test(colorPageCount) || Number(colorPageCount) < 1) {
-        res.status(400).json({ error: 'Enter a whole number of color pages.' });
+      const copies = Number(submittedOrderAnswers.get('numberOfCopies'));
+      if (!Number.isInteger(copies) || copies < 1 || copies > 999) {
+        res.status(400).json({ error: 'Enter a valid number of copies.' });
         return;
       }
     }
@@ -1354,11 +1434,13 @@ export function createPublicRouter(store: BackendStore): Router {
         contactInfo,
         email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
         serviceId: cleanText(body.serviceId),
-        message: cleanText(body.message),
+        message: savedMessage,
         referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
         submissionKey: submissionKey || undefined,
         avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),
-        quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
+        quantity: selectedServiceId === 'document-printing'
+          ? Number(submittedOrderAnswers.get('numberOfCopies'))
+          : Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
         totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
         reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
         wantsReservation: body.wantsReservation === true,
@@ -1418,28 +1500,47 @@ export function createPublicRouter(store: BackendStore): Router {
   }
 
   router.get('/service-reviews/mine', async (req, res) => {
-    const account = await getCustomerAccount(req, res);
-    if (!account) {
-      res.status(401).json({ error: 'Customer sign-in required to review completed orders.' });
-      return;
+    // Eligibility is account-specific. Keep intermediaries and browser caches from
+    // reusing one customer's review options for another signed-in account.
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+      const account = await getCustomerAccount(req, res);
+      if (!account) {
+        res.status(401).json({ error: 'Customer sign-in required to review completed orders.' });
+        return;
+      }
+
+      // Review eligibility only needs order identity and status. Loading the full
+      // customer inquiry list also reads every uploaded artwork data URL, which can
+      // add megabytes and cause this otherwise small request to time out.
+      const completedOrders = (await store.listInquirySummaries({ status: 'Completed' }))
+        .filter((inquiry) =>
+          !inquiry.isCustomerArchived &&
+          inquiry.serviceId !== 'General Inquiry' &&
+          inquiry.status === 'Completed' &&
+          customerOwnsInquiry(account, inquiry),
+        );
+      const existingReviews = await store.listCustomerServiceReviews(account.id);
+      const reviewsByOrderId = new Map(existingReviews.map((review) => [review.inquiryId, review]));
+      res.json({
+        eligibleOrders: completedOrders.map((inquiry) => {
+          const review = reviewsByOrderId.get(inquiry.id);
+          return {
+            inquiryId: inquiry.id,
+            serviceId: inquiry.serviceId,
+            referenceCode: inquiry.referenceCode,
+            reviewSubmitted: Boolean(review),
+            reviewSubmittedAt: review?.createdAt ?? null,
+          };
+        }),
+      });
+    } catch (error) {
+      console.error('[backend] Customer review eligibility could not be loaded.', {
+        name: error instanceof Error ? error.name : 'UnknownError',
+        message: error instanceof Error ? error.message : 'Unknown review eligibility error',
+      });
+      res.status(503).json({ error: 'Review options are temporarily unavailable. Please try again.' });
     }
-    const completedOrders = (await listCustomerInquiries(account)).filter((inquiry) =>
-      inquiry.serviceId !== 'General Inquiry' && inquiry.status === 'Completed',
-    );
-    const existingReviews = await store.listCustomerServiceReviews(account.id);
-    const reviewsByOrderId = new Map(existingReviews.map((review) => [review.inquiryId, review]));
-    res.json({
-      eligibleOrders: completedOrders.map((inquiry) => {
-        const review = reviewsByOrderId.get(inquiry.id);
-        return {
-          inquiryId: inquiry.id,
-          serviceId: inquiry.serviceId,
-          referenceCode: inquiry.referenceCode,
-          reviewSubmitted: Boolean(review),
-          reviewSubmittedAt: review?.createdAt ?? null,
-        };
-      }),
-    });
   });
 
   router.get('/inquiries/mine', async (req, res) => {

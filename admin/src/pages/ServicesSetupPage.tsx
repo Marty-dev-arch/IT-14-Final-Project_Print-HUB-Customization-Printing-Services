@@ -65,7 +65,7 @@ const ORDER_FIELD_KINDS: Array<{ value: ServiceOrderFieldKind; label: string }> 
 function newOrderField(kind: ServiceOrderFieldKind, index: number): ServiceOrderField {
   const labels: Record<ServiceOrderFieldKind, string> = {
     text: 'New text field', textarea: 'Additional details', number: 'Quantity or size',
-    select: 'Choose an option', checkbox: 'Confirm this option', date: 'Preferred date', artwork: 'Upload artwork',
+    select: 'Choose an option', checkbox: 'Confirm this option', date: 'Date', artwork: 'Upload artwork',
   };
   return {
     key: `field_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 7)}`,

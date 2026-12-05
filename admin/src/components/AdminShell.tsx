@@ -40,6 +40,10 @@ const NAV_ITEMS = [
   { to: '/users', label: 'User management', icon: DuotoneUsersIcon },
 ] as const;
 
+function adminNavHref(path: string): string {
+  return path === '/order-request' ? '/order-request?status=Pending' : path;
+}
+
 const GUIDE_SECTIONS = [
   {
     id: 'dashboard',
@@ -309,7 +313,7 @@ export function AdminShell() {
           return (
             <NavLink
               key={item.to}
-              to={item.to}
+              to={adminNavHref(item.to)}
               title={iconOnly ? accessibleLabel : undefined}
               aria-label={accessibleLabel}
               onMouseEnter={() => prefetchAdminPageData(item.to, admin.role === 'owner')}
@@ -488,7 +492,7 @@ export function AdminShell() {
               {searchOpen && searchQuery.trim() && (
                 <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white p-1.5 shadow-xl">
                   {filteredNavItems.length ? filteredNavItems.map((item) => (
-                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setSearchQuery(''); }} className="block rounded-xl px-3 py-2.5 text-sm text-[#151515] hover:bg-[#F5FAFC]">{item.label}</Link>
+                    <Link key={item.to} to={adminNavHref(item.to)} onMouseDown={() => { setSearchOpen(false); setSearchQuery(''); }} className="block rounded-xl px-3 py-2.5 text-sm text-[#151515] hover:bg-[#F5FAFC]">{item.label}</Link>
                   )) : <p className="px-3 py-2.5 text-sm text-[#667982]">No matching admin pages</p>}
                 </div>
               )}
@@ -565,7 +569,7 @@ export function AdminShell() {
 
                   <div className="grid grid-cols-2 border-t border-[#DCE8ED]">
                     <Link
-                      to="/order-request"
+                      to="/order-request?status=Pending"
                       onClick={() => setNotificationsOpen(false)}
                       className="px-3 py-3 text-center text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F5FAFC]"
                     >
@@ -608,7 +612,7 @@ export function AdminShell() {
               {searchOpen && searchQuery.trim() && (
                 <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 max-h-64 overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-1.5 shadow-xl">
                   {filteredNavItems.length ? filteredNavItems.map((item) => (
-                    <Link key={item.to} to={item.to} onMouseDown={() => { setSearchOpen(false); setMobileSearchOpen(false); setSearchQuery(''); }} onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }} className="block min-h-11 rounded-xl px-3 py-3 text-sm text-[#151515] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0799bf]">{item.label}</Link>
+                    <Link key={item.to} to={adminNavHref(item.to)} onMouseDown={() => { setSearchOpen(false); setMobileSearchOpen(false); setSearchQuery(''); }} onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }} className="block min-h-11 rounded-xl px-3 py-3 text-sm text-[#151515] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0799bf]">{item.label}</Link>
                   )) : <p className="px-3 py-3 text-sm text-[#667982]">No matching admin pages</p>}
                 </div>
               )}

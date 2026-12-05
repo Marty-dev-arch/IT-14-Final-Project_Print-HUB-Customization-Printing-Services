@@ -425,7 +425,7 @@ export interface BackendStore {
     rating: number;
     avatarUrl?: string;
   }): Promise<ReviewRecord>;
-  listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]>;
+  listServiceReviews(serviceId?: string): Promise<ServiceReviewRecord[]>;
   listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]>;
   getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null>;
   createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord>;

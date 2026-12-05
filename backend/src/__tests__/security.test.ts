@@ -1090,18 +1090,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         { key: 'boardThickness', label: 'Board thickness', value: '5' },
         { key: 'holographicFinish', label: 'Holographic finish', value: 'Yes' },
         { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
-        { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
       ],
     };
-    const noPreferredDate = await request(ctx.app)
-      .post('/api/inquiries')
-      .send({
-        ...sintraPayload,
-        submissionKey: '00000000-0000-4000-8000-000000000003',
-        orderFieldAnswers: sintraPayload.orderFieldAnswers.filter((answer) => answer.key !== 'preferredDate'),
-      });
-    expect(noPreferredDate.status).toBe(400);
-    expect(noPreferredDate.body.error).toContain('Preferred Date is required');
 
     const storageFailure = vi.spyOn(ctx.store, 'createInquiry')
       .mockRejectedValueOnce(new Error('Simulated database attachment constraint failure'));
@@ -1120,7 +1110,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(sintraRequest.body.inquiry.responses[0].imageDataUrl).toBe(image);
     expect(sintraRequest.body.inquiry.responses[0].attachmentFileName).toBe('sintra-artwork.png');
     expect(sintraRequest.body.inquiry.orderFieldAnswers['sintra-board'].map((answer: { key: string }) => answer.key)).toEqual([
-      'boardSize', 'orientation', 'boardThickness', 'holographicFinish', 'artworkDetails', 'preferredDate',
+      'boardSize', 'orientation', 'boardThickness', 'holographicFinish', 'artworkDetails',
     ]);
 
     const sintraRetry = await request(ctx.app).post('/api/inquiries').send(sintraPayload);

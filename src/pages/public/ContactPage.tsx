@@ -142,7 +142,7 @@ export function ContactPage() {
                   {t('Ask about a service, share your requirements, or follow up on a request. Our shop team will reply in the chat.')}
                 </p>
                 <p className="mt-4 rounded-xl border border-[#DCE8ED] bg-white/80 px-4 py-3 text-sm leading-6 text-[#536F79]">
-                  {t('For a quicker answer, include the service name, quantity, size, and preferred date if you know them.')}
+                  {t('For a quicker answer, include the service name, quantity, size, and any customization details.')}
                 </p>
                 <button
                   type="button"

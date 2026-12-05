@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } fr
 import { ImagePlus, LoaderCircle, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, getCachedApiResponse } from '../lib/api';
 import { prepareImageUpload } from '../lib/imageUpload';
+import { PRINT_GUIDES } from '../../../src/data/guides';
 
 type BlogPhoto = {
   id: string;
@@ -130,6 +131,29 @@ export function BlogPhotosPage() {
 
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">{error}<button type="button" onClick={() => void loadPhotos()} className="min-h-9 rounded-lg bg-white px-3 font-semibold">Retry</button></div>}
       {notice && <div role="status" className="rounded-2xl border border-[#CBE2D1] bg-[#EFF7F0] px-4 py-3 text-sm text-[#286047]">{notice}</div>}
+
+      <section aria-labelledby="blog-post-images-heading" className="space-y-4">
+        <div>
+          <h2 id="blog-post-images-heading" className="text-lg font-bold text-[#151515]">Blog post images</h2>
+          <p className="mt-1 text-sm leading-5 text-[#667982]">These thumbnails belong to the built-in customer blog posts. Uploaded studio photos are managed separately below.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {PRINT_GUIDES.filter((guide) => guide.photoSrc).map((guide) => (
+            <article key={guide.id} className="overflow-hidden rounded-[20px] border border-[#DCE8ED] bg-white shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
+              <div className="aspect-[4/3] overflow-hidden bg-[#F8FBFC]">
+                <img src={guide.photoSrc} alt={guide.photoAlt ?? ''} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              </div>
+              <div className="space-y-2 p-4">
+                <div className="flex items-center justify-between gap-3 text-xs text-[#667982]">
+                  <span className="rounded-md border border-[#DCE8ED] bg-[#F8FBFC] px-2.5 py-1 font-medium">{guide.category}</span>
+                  <span>{guide.readTime}</span>
+                </div>
+                <h3 className="text-sm font-semibold leading-5 text-[#151515]">{guide.title}</h3>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <section className="rounded-[22px] border border-[#DCE8ED] bg-white p-4 shadow-[0_4px_18px_rgba(75,56,35,0.04)] sm:p-6">
         <div className="mb-4">

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BadgeCheck, Star } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BadgeCheck, ChevronLeft, ChevronRight, Star } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { apiUrl } from '../lib/api';
 import type { ServiceReview } from '../types/domain';
@@ -9,6 +9,15 @@ type ServiceReviewResponse = {
   reviewCount: number;
   reviews: ServiceReview[];
 };
+
+const REVIEWS_PER_PAGE = 5;
+
+function getPageItems(page: number, pageCount: number): Array<number | 'ellipsis-start' | 'ellipsis-end'> {
+  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index + 1);
+  if (page <= 3) return [1, 2, 3, 4, 5, 'ellipsis-end', pageCount];
+  if (page >= pageCount - 2) return [1, 'ellipsis-start', pageCount - 4, pageCount - 3, pageCount - 2, pageCount - 1, pageCount];
+  return [1, 'ellipsis-start', page - 1, page, page + 1, 'ellipsis-end', pageCount];
+}
 
 function formatReviewDate(value: string, language: 'en' | 'tl'): string {
   const date = new Date(value);
@@ -22,6 +31,8 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedRating, setSelectedRating] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,6 +58,25 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
     return () => controller.abort();
   }, [serviceId, reloadKey]);
 
+  useEffect(() => {
+    setSelectedRating(null);
+    setPage(1);
+  }, [serviceId]);
+
+  const reviews = result?.reviews ?? [];
+  const ratingCounts = useMemo(() => {
+    const counts = new Map<number, number>([[1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]);
+    reviews.forEach((review) => counts.set(review.rating, (counts.get(review.rating) ?? 0) + 1));
+    return counts;
+  }, [reviews]);
+  const filteredReviews = selectedRating === null
+    ? reviews
+    : reviews.filter((review) => review.rating === selectedRating);
+  const pageCount = Math.ceil(filteredReviews.length / REVIEWS_PER_PAGE);
+  const currentPage = pageCount ? Math.min(page, pageCount) : 1;
+  const visibleReviews = filteredReviews.slice((currentPage - 1) * REVIEWS_PER_PAGE, currentPage * REVIEWS_PER_PAGE);
+  const pageItems = getPageItems(currentPage, pageCount);
+
   return (
     <section aria-labelledby={`service-reviews-title-${serviceId}`} className="mt-8 border-t border-[#eeeeee] pt-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -70,8 +100,26 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
           <span>{error}</span><button type="button" onClick={() => setReloadKey((value) => value + 1)} className="min-h-9 rounded-lg border border-[#e7b4a9] bg-white px-3 text-xs font-semibold">{t('Try again')}</button>
         </div>
       ) : result?.reviews.length ? (
-        <ul className="mt-4 grid gap-3">
-          {result.reviews.map((review) => (
+        <>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex max-w-full flex-nowrap gap-2 overflow-x-auto pb-1" role="group" aria-label={t('Filter reviews by star rating')}>
+            <button type="button" aria-pressed={selectedRating === null} onClick={() => { setSelectedRating(null); setPage(1); }} className={`shrink-0 rounded-full border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] ${selectedRating === null ? 'border-[#159ac0] bg-[#159ac0] text-white' : 'border-[#dce7eb] bg-white text-[#425761] hover:bg-[#f5fafc]'}`}>
+              {t('All')} <span className={selectedRating === null ? 'text-white/80' : 'text-[#819098]'}>({reviews.length})</span>
+            </button>
+            {[1, 2, 3, 4, 5].map((rating) => {
+              const active = selectedRating === rating;
+              return <button key={rating} type="button" aria-pressed={active} onClick={() => { setSelectedRating(rating); setPage(1); }} className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] ${active ? 'border-[#159ac0] bg-[#159ac0] text-white' : 'border-[#dce7eb] bg-white text-[#425761] hover:bg-[#f5fafc]'}`}>
+                <Star size={13} className={active ? 'fill-white text-white' : 'fill-[#f5b82e] text-[#e5a91e]'} aria-hidden="true" />
+                {rating} {t(rating === 1 ? 'star' : 'stars')} <span className={active ? 'text-white/80' : 'text-[#819098]'}>({ratingCounts.get(rating) ?? 0})</span>
+              </button>;
+            })}
+          </div>
+          <p className="shrink-0 text-xs text-[#687b84]" aria-live="polite">
+            {t('Showing')} {filteredReviews.length} {t('of')} {reviews.length} {t(reviews.length === 1 ? 'review' : 'reviews')}
+          </p>
+        </div>
+        {visibleReviews.length ? <ul className="mt-3 grid gap-3">
+          {visibleReviews.map((review) => (
             <li key={review.id} className="rounded-2xl border border-[#e6e6e6] bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -106,7 +154,13 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
               </ul>}
             </li>
           ))}
-        </ul>
+        </ul> : <p className="mt-3 rounded-xl border border-dashed border-[#cddce2] bg-[#f8fbfc] px-4 py-5 text-sm text-[#687b84]">{t('No reviews match this rating.')}</p>}
+        {pageCount > 1 && <nav className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label={t('Review pages')}>
+          <button type="button" aria-label={t('Previous page')} disabled={currentPage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#687b84] hover:bg-[#f1f8fa] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]"><ChevronLeft size={18} aria-hidden="true" /></button>
+          {pageItems.map((item, index) => typeof item === 'number' ? <button key={item} type="button" aria-label={`${t('Page')} ${item}`} aria-current={currentPage === item ? 'page' : undefined} onClick={() => setPage(item)} className={`h-9 min-w-9 rounded-lg px-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0] ${currentPage === item ? 'bg-[#159ac0] font-semibold text-white' : 'text-[#425761] hover:bg-[#f1f8fa]'}`}>{item}</button> : <span key={`${item}-${index}`} className="px-1 text-sm text-[#819098]" aria-hidden="true">…</span>)}
+          <button type="button" aria-label={t('Next page')} disabled={currentPage === pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#687b84] hover:bg-[#f1f8fa] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]"><ChevronRight size={18} aria-hidden="true" /></button>
+        </nav>}
+        </>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-[#cddce2] bg-[#f8fbfc] px-4 py-5 text-sm text-[#687b84]">{t('No verified reviews yet. Customers can review this service after their order is completed.')}</p>
       )}

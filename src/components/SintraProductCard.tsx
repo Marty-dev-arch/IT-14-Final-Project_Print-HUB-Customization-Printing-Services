@@ -39,10 +39,9 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
     const artworkDetails = artwork
       ? `Uploaded artwork preview attached. Image position: horizontal ${adjustment.horizontal}, vertical ${adjustment.vertical}; zoom ${adjustment.zoom.toFixed(2)}×.`
       : 'No custom artwork uploaded; the sample preview is for reference.';
-    const finishDetails = `Holographic rainbow finish: ${holographic && artwork ? 'on' : 'off'} at ${holographicIntensity}% intensity.`;
 
     onRequest({
-      text: `A4 Sintra board — ₱200 each\n${dimensions} · ${orientationLabel}\nSolid white PVC · White edges.\n${artworkDetails}\n${finishDetails}\nShowcase artwork is a preview and will be confirmed with the shop before printing.`,
+      text: `A4 Sintra board — ₱200 each\n${dimensions} · ${orientationLabel}\nSolid white PVC · White edges.\n${artworkDetails}\nShowcase artwork is a preview and will be confirmed with the shop before printing.`,
       imageDataUrl: preview ?? artwork ?? undefined,
       quantity: 1,
       serviceNames: ['Sintra Board'],

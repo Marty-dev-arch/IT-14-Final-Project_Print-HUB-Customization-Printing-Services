@@ -1,90 +1,84 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Quote, Star } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
-import type { CustomerReview } from '../types/domain';
-import { ScrollReveal } from './ScrollReveal';
+import { useLanguage } from '../context/LanguageContext';
+import { SERVICE_BY_ID } from '../data/services';
 import { apiUrl } from '../lib/api';
+import type { ServiceReview } from '../types/domain';
+import { ScrollReveal } from './ScrollReveal';
+import { StudioModal } from './StudioModal';
 
-const REVIEWS_STORAGE_KEY = 'rjhub_reviews_v1';
+type PublicServiceReviewsPayload = { reviews?: ServiceReview[] };
 
-function computeInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'RJ';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
+function formatReviewDate(value: string, language: 'en' | 'tl'): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return language === 'tl' ? 'Hindi available ang petsa' : 'Date unavailable';
+  return date.toLocaleDateString(language === 'tl' ? 'fil-PH' : 'en-PH', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
-function readStoredReviews(): CustomerReview[] {
-  try {
-    const raw = window.localStorage.getItem(REVIEWS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((r): r is CustomerReview => Boolean(r && !r.isSample));
-  } catch {
-    return [];
-  }
+function getServiceName(serviceId: string): string {
+  return SERVICE_BY_ID[serviceId]?.serviceName ?? serviceId;
 }
 
 export function ReviewSlider() {
-  const { customerSession } = useAppStore();
-  const [reviews, setReviews] = useState<CustomerReview[]>(() => readStoredReviews());
+  const { customerSession, openSignInPrompt } = useAppStore();
+  const { language, t } = useLanguage();
+  const navigate = useNavigate();
+  const [reviews, setReviews] = useState<ServiceReview[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-
-  const [isAdding, setIsAdding] = useState(false);
-  const [author, setAuthor] = useState(() => customerSession?.fullName ?? '');
-  const [quote, setQuote] = useState('');
-  const [rating, setRating] = useState(5);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (customerSession?.fullName) {
-      setAuthor(customerSession.fullName);
-    }
-  }, [customerSession]);
-
-  useEffect(() => {
-    if (typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom')) return;
-    fetch(apiUrl('/api/reviews'))
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { reviews?: CustomerReview[] } | null) => {
-        if (data?.reviews) {
-          setReviews(data.reviews);
-          try {
-            window.localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(data.reviews));
-          } catch {
-            // Ignore storage errors
-          }
-        }
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    fetch(apiUrl('/api/service-reviews?scope=all'), { signal: controller.signal, cache: 'no-store' })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({})) as PublicServiceReviewsPayload & { error?: string };
+        if (!response.ok) throw new Error(payload.error || 'Reviews are temporarily unavailable.');
+        setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
+        setActiveIndex(0);
+        setSelectedReviewId(null);
       })
-      .catch(() => {
-        // Keep local cache when backend is unreachable
+      .catch((fetchError: unknown) => {
+        if (fetchError instanceof DOMException && fetchError.name === 'AbortError') return;
+        setError(fetchError instanceof Error ? fetchError.message : 'Reviews are temporarily unavailable.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
-  }, []);
+    return () => controller.abort();
+  }, [reloadKey]);
 
   const total = reviews.length;
+  const selectedReview = reviews.find((review) => review.id === selectedReviewId) ?? null;
 
   function handlePrev() {
-    if (total === 0) return;
-    setSelectedId(null);
-    setActiveIndex((prev) => (prev - 1 + total) % total);
+    if (!total) return;
+    setSelectedReviewId(null);
+    setHoveredId(null);
+    setActiveIndex((previous) => (previous - 1 + total) % total);
   }
 
   function handleNext() {
-    if (total === 0) return;
-    setSelectedId(null);
-    setActiveIndex((prev) => (prev + 1) % total);
+    if (!total) return;
+    setSelectedReviewId(null);
+    setHoveredId(null);
+    setActiveIndex((previous) => (previous + 1) % total);
   }
 
-  async function handleAddReview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanAuthor = author.trim();
-    const cleanQuote = quote.trim();
-    if (cleanAuthor.length < 2) {
-      setFormError('Please enter your name.');
+  function handleAddReview() {
+    if (!customerSession) {
+      openSignInPrompt();
       return;
     }
     if (cleanQuote.length < 8) {
@@ -92,7 +86,7 @@ export function ReviewSlider() {
       return;
     }
 
-    const roleLabel = 'Verified customer';
+    const roleLabel = 'Verified Customer';
     let created: CustomerReview = {
       id: `rev-${Date.now()}`,
       author: cleanAuthor,
@@ -158,102 +152,27 @@ export function ReviewSlider() {
         <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
           <div className="flex flex-col items-center justify-between gap-6 sm:flex-row sm:items-end">
             <h2 className="heading-style-h2 max-w-lg text-center sm:text-left">
-              Customer reviews and success stories
+              {t('Customer reviews and success stories')}
             </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setIsAdding((prev) => {
-                  const next = !prev;
-                  if (next && customerSession?.fullName) {
-                    setAuthor(customerSession.fullName);
-                  }
-                  return next;
-                });
-                setFormError(null);
-              }}
-              className="btn-printula shrink-0"
-            >
-              {isAdding ? 'Close Form' : 'Add a Review'}
+            <button type="button" onClick={handleAddReview} className="btn-printula shrink-0">
+              {t('Add a Review')}
             </button>
           </div>
 
-          {isAdding && (
-            <form
-              onSubmit={handleAddReview}
-              noValidate
-              className="mt-8 rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-6 sm:p-[1.875rem]"
-            >
-              <div className="flex flex-col gap-2">
-                <label htmlFor="review-author" className="text-size-regular is-black-900">
-                  Your Name
-                </label>
-                <input
-                  id="review-author"
-                  type="text"
-                  maxLength={80}
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                  placeholder="Your full name"
-                  className="h-11 w-full rounded-[10px] border border-[var(--line)] bg-[var(--paper)] px-5 py-2 text-base text-black placeholder:text-[var(--ink-subtle)]"
-                />
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <span className="text-size-regular is-black-900">Rating</span>
-                <div className="flex items-center gap-1" role="group" aria-label="Select star rating">
-                  {[1, 2, 3, 4, 5].map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setRating(value)}
-                      aria-label={`${value} ${value === 1 ? 'star' : 'stars'}`}
-                      aria-pressed={rating === value}
-                      className="rounded-md p-1 cursor-pointer"
-                    >
-                      <Star
-                        className={`h-5 w-5 transition-colors ${
-                          value <= rating
-                            ? 'fill-[#FFB731] text-[#FFB731]'
-                            : 'fill-[#E2E2E2] text-[#E2E2E2]'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-5 flex flex-col gap-2">
-                <label htmlFor="review-quote" className="text-size-regular is-black-900">
-                  Your Review
-                </label>
-                <textarea
-                  id="review-quote"
-                  rows={3}
-                  maxLength={400}
-                  value={quote}
-                  onChange={(e) => setQuote(e.target.value)}
-                  placeholder="Share your experience with RJ Print HUB..."
-                  className="w-full rounded-[10px] border border-[var(--line)] bg-[var(--paper)] px-5 py-3 text-base text-black placeholder:text-[var(--ink-subtle)]"
-                />
-              </div>
-
-              {formError && <p className="mt-3 text-xs font-medium text-[#A3003D]">{formError}</p>}
-
-              <div className="mt-5">
-                <button type="submit" disabled={submitting} className="btn-printula">
-                  {submitting ? 'Submitting...' : 'Submit Review'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {total === 0 ? (
+          {loading ? (
+            <div className="mt-10 grid gap-6 md:grid-cols-3" role="status">
+              {[0, 1, 2].map((item) => <div key={item} className="min-h-[230px] animate-pulse rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)]" />)}
+              <span className="sr-only">{t('Loading service reviews…')}</span>
+            </div>
+          ) : error ? (
+            <div className="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#F2C5B9] bg-[#FFF0EA] px-5 py-4 text-sm text-[#A63A27]" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={() => setReloadKey((value) => value + 1)} className="min-h-10 rounded-lg border border-[#E7B4A9] bg-white px-3 text-xs font-semibold">{t('Try again')}</button>
+            </div>
+          ) : total === 0 ? (
             <div className="mt-10 rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-6 py-12 text-center">
-              <p className="text-base font-medium text-black">No customer reviews yet.</p>
-              <p className="mt-1 text-sm text-[var(--ink-muted)]">
-                Click Add a Review above to publish your feedback.
-              </p>
+              <p className="text-base font-medium text-black">{t('No customer reviews yet.')}</p>
+              <p className="mt-1 text-sm text-[var(--ink-muted)]">{t('Customers can leave a review after a completed order.')}</p>
             </div>
           ) : (
             <>
@@ -263,54 +182,61 @@ export function ReviewSlider() {
                   const review = reviews[itemIndex];
                   if (!review) return null;
                   const isHighlighted = review.id === highlightedId;
-                  const starCount = review.rating ?? 5;
+                  const serviceName = getServiceName(review.serviceId);
 
                   return (
                     <button
-                      key={`${review.id}-${itemIndex}`}
+                      key={review.id}
                       type="button"
                       data-active={isHighlighted ? 'true' : 'false'}
-                      aria-pressed={isHighlighted}
+                      aria-haspopup="dialog"
+                      aria-label={`${review.authorName}, ${review.rating} ${t('out of 5 stars')}, ${t(serviceName)}. ${review.reviewText}`}
+                      onFocus={() => setHoveredId(review.id)}
+                      onBlur={() => setHoveredId(null)}
                       onMouseEnter={() => setHoveredId(review.id)}
                       onMouseLeave={() => setHoveredId(null)}
-                      onClick={() => setSelectedId(review.id)}
-                      className="printula-review-card group flex min-h-[270px] w-full flex-col justify-between p-7 text-left cursor-pointer"
+                      onClick={() => {
+                        setActiveIndex(itemIndex);
+                        setSelectedReviewId(review.id);
+                      }}
+                      className="printula-review-card group flex min-h-[270px] w-full flex-col justify-between p-5 text-left transition-shadow hover:shadow-[0_8px_24px_rgba(21,80,96,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] sm:p-7"
                     >
-                      <span className="block">
-                        <span className="flex items-center gap-1" aria-label={`${starCount} out of 5 stars`}>
-                          {Array.from({ length: 5 }).map((__, starIdx) => (
-                            <Star
-                              key={starIdx}
-                              className={`h-4 w-4 ${
-                                starIdx < starCount
-                                  ? 'printula-review-star'
-                                  : 'fill-[#EFEFEF] text-[#EFEFEF]'
-                              }`}
-                              aria-hidden="true"
-                            />
-                          ))}
+                      <span className="block w-full">
+                        <span className="mb-3 block truncate text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">{t(serviceName)}</span>
+                        <span className="flex items-center gap-1" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
+                          {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                         </span>
-                        <span className="text-size-regular mt-5 block">{review.quote}</span>
+                        <span className="mt-4 line-clamp-4 block text-sm leading-6 text-[var(--ink-muted)]">{review.reviewText}</span>
+                        {review.photoUrls[0] && <span className="mt-4 block h-24 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:h-28"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
                       </span>
 
                       <span className="mt-8 flex w-full items-end justify-between gap-3">
                         <span className="flex items-center gap-3">
-                          {review.avatarUrl ? (
-                            <img
-                              src={review.avatarUrl}
-                              alt={review.author}
-                              className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
-                            />
-                          ) : (
-                            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
-                              {review.initials}
-                            </span>
-                          )}
+                          {(() => {
+                            const displayAvatar =
+                              review.avatarUrl ||
+                              (customerSession?.avatarDataUrl &&
+                                review.author.trim().toLowerCase() ===
+                                customerSession.fullName.trim().toLowerCase()
+                                ? customerSession.avatarDataUrl
+                                : undefined);
+                            return displayAvatar ? (
+                              <img
+                                src={displayAvatar}
+                                alt={review.author}
+                                className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
+                              />
+                            ) : (
+                              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
+                                {review.initials}
+                              </span>
+                            );
+                          })()}
                           <span className="block">
                             <span className="heading-style-h6 block">{review.author}</span>
-                            <span className="block text-xs text-[var(--ink-subtle)]">
-                              {review.role === 'Google Signed-In Client' || review.role === 'Verified Customer'
-                                ? 'Verified customer'
+                            <span className="block text-[11px] text-[var(--ink-subtle)]">
+                              {review.role === 'Google Signed-In Client'
+                                ? 'Verified Customer'
                                 : review.role}
                             </span>
                           </span>
@@ -324,36 +250,15 @@ export function ReviewSlider() {
 
               {total > 1 && (
                 <div className="mt-8 flex items-center justify-center gap-4">
-                  <button
-                    type="button"
-                    onClick={handlePrev}
-                    aria-label="Previous review"
-                    className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
-                  >
+                  <button type="button" onClick={handlePrev} aria-label={t('Previous review')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
-
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-sans text-sm font-medium text-black tabular-nums">
-                      {String(currentNumber).padStart(2, '0')}
-                    </span>
-                    <div className="h-[2px] w-16 overflow-hidden bg-[var(--line)]">
-                      <div
-                        className="h-full bg-[#CBA3FF] transition-all duration-300"
-                        style={{ width: progressWidth }}
-                      />
-                    </div>
-                    <span className="font-sans text-sm font-medium text-[var(--ink-subtle)] tabular-nums">
-                      {String(total).padStart(2, '0')}
-                    </span>
+                  <div className="flex items-center gap-2.5" aria-live="polite">
+                    <span className="font-sans text-sm font-medium text-black tabular-nums">{String(currentNumber).padStart(2, '0')}</span>
+                    <div className="h-[2px] w-16 overflow-hidden bg-[var(--line)]"><div className="h-full bg-[#CBA3FF] transition-all duration-300" style={{ width: progressWidth }} /></div>
+                    <span className="font-sans text-sm font-medium text-[var(--ink-subtle)] tabular-nums">{String(total).padStart(2, '0')}</span>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleNext}
-                    aria-label="Next review"
-                    className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black cursor-pointer"
-                  >
+                  <button type="button" onClick={handleNext} aria-label={t('Next review')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
@@ -362,6 +267,35 @@ export function ReviewSlider() {
           )}
         </div>
       </ScrollReveal>
+
+      <StudioModal open={Boolean(selectedReview)} onClose={() => setSelectedReviewId(null)} title={t('Review details')} variant="drawer" widthClass="max-w-[42rem]">
+        {selectedReview && (
+          <article className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t(getServiceName(selectedReview.serviceId))}</p>
+                <h3 className="mt-1 text-xl font-semibold text-black">{selectedReview.authorName}</h3>
+                {selectedReview.verifiedPurchase && <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#1683a2]"><BadgeCheck size={15} aria-hidden="true" />{t('Verified Customer')}</p>}
+              </div>
+              <div className="text-right">
+                <span className="flex items-center justify-end gap-0.5" aria-label={`${selectedReview.rating} ${t('out of 5 stars')}`}>
+                  {[1, 2, 3, 4, 5].map((star) => <Star key={star} size={17} className={star <= selectedReview.rating ? 'fill-[#FFB731] text-[#FFB731]' : 'fill-[#EFEFEF] text-[#EFEFEF]'} aria-hidden="true" />)}
+                </span>
+                <time dateTime={selectedReview.createdAt} className="mt-1 block text-xs text-[var(--ink-subtle)]">{formatReviewDate(selectedReview.createdAt, language)}</time>
+              </div>
+            </div>
+            <p className="whitespace-pre-wrap break-words rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 text-sm leading-6 text-[var(--ink-muted)]">{selectedReview.reviewText}</p>
+            {selectedReview.photoUrls.length > 0 && (
+              <div>
+                <h4 className="mb-3 text-sm font-semibold text-black">{t('Customer photos')}</h4>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {selectedReview.photoUrls.map((photoUrl, index) => <a key={`${selectedReview.id}-photo-${index}`} href={photoUrl} target="_blank" rel="noreferrer" aria-label={`${t('Open customer review photo')} ${index + 1}`} className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"><img src={photoUrl} alt={`${t('Review photo')} ${index + 1}`} className="aspect-square h-full w-full object-cover" loading="lazy" /></a>)}
+                </div>
+              </div>
+            )}
+          </article>
+        )}
+      </StudioModal>
     </section>
   );
 }

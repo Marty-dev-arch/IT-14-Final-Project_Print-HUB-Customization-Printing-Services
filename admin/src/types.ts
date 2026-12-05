@@ -80,6 +80,15 @@ export interface ClientItem {
   latestCompletedAt?: string;
 }
 
+export interface ClientDetailProfile {
+  email?: string;
+  phoneNumber?: string;
+  avatarUrl?: string;
+  accountStatus: 'Verified' | 'Unverified' | 'Guest';
+  accountCreatedAt?: string;
+  addresses: Array<{ label: string; address: string }>;
+}
+
 export interface RegisteredUserItem {
   id: string;
   fullName: string;

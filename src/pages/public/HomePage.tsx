@@ -291,7 +291,7 @@ export function HomePage() {
                 </span>
                 <h3 className="heading-style-h5 mt-8">{t('Submit your request')}</h3>
                 <p className="text-size-small mt-2">
-                  {t('Add your preferred date and upload artwork or files when needed, then send your order request.')}
+                  {t('Add your order details and upload artwork or files when needed, then send your order request.')}
                 </p>
               </div>
             </ScrollReveal>
