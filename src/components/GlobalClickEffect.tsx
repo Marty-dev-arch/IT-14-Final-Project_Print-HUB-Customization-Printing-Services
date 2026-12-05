@@ -49,8 +49,12 @@ export function GlobalClickEffect() {
           className="click-burst"
           style={{ left: burst.x, top: burst.y }}
         >
-          <polygon points="18,26 6,32 18,38" className="click-burst__left" />
-          <polygon points="46,26 58,32 46,38" className="click-burst__right" />
+          <polygon points="16,27 5,32 16,37" className="click-burst__left" />
+          <polygon points="48,27 59,32 48,37" className="click-burst__right" />
+          <path
+            d="M25 38a5.2 5.2 0 0 1-.8-10.3 6.2 6.2 0 0 1 12-1.2 5.2 5.2 0 0 1 3.5 9.1A5.2 5.2 0 0 1 34 38Z"
+            className="click-burst__cloud"
+          />
         </svg>
       ))}
     </div>

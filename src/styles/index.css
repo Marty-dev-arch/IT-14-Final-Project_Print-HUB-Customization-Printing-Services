@@ -1235,6 +1235,30 @@ dialog::backdrop {
   }
 }
 
+@keyframes clickBurstCloud {
+  0% {
+    opacity: 1;
+    transform: scale(0.55);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.click-burst__cloud {
+  fill: #ffffff;
+  stroke: #222222;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  transform-origin: 32px 32px;
+  animation: clickBurstCloud 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .click-burst__left {
   fill: #ff5a36;
   animation: clickBurstLeft 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
