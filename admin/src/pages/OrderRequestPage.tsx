@@ -10,6 +10,13 @@ import type { InquiryItem, InquiryStatus } from '../types';
 
 type RequestFilter = 'All' | InquiryStatus;
 
+function initialRequestFilter(status: string | null): RequestFilter {
+  if (status === 'All') return 'All';
+  return ['Pending', 'Answered', 'Completed', 'Cancelled'].includes(status ?? '')
+    ? status as InquiryStatus
+    : 'Pending';
+}
+
 const STATUS_STYLE: Record<InquiryStatus, string> = {
   Pending: 'border-[#F1D89E] bg-[#FCEBC5] text-[#896613]',
   Answered: 'border-[#BDD5E9] bg-[#DCEAF5] text-[#3D6788]',
@@ -134,12 +141,7 @@ export function OrderRequestPage() {
   const detailId = searchParams.get('id') ?? '';
   const [requests, setRequests] = useState<InquiryItem[]>(() => getCachedApiResponse<{ inquiries: InquiryItem[] }>(requestListPath)?.inquiries ?? []);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<RequestFilter>(() => {
-    const initialStatus = searchParams.get('status');
-    return ['Pending', 'Answered', 'Completed', 'Cancelled'].includes(initialStatus ?? '')
-      ? initialStatus as InquiryStatus
-      : 'All';
-  });
+  const [filter, setFilter] = useState<RequestFilter>(() => initialRequestFilter(searchParams.get('status')));
   const [loading, setLoading] = useState(() => !getCachedApiResponse(requestListPath));
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
@@ -155,10 +157,7 @@ export function OrderRequestPage() {
   selectedRequestRef.current = selectedRequest;
 
   useEffect(() => {
-    const requestedStatus = searchParams.get('status');
-    setFilter(['Pending', 'Answered', 'Completed', 'Cancelled'].includes(requestedStatus ?? '')
-      ? requestedStatus as InquiryStatus
-      : 'All');
+    setFilter(initialRequestFilter(searchParams.get('status')));
   }, [searchParams]);
 
   const loadRequests = useCallback(async (silent = false) => {
@@ -390,7 +389,10 @@ export function OrderRequestPage() {
             <button
               key={card.status}
               type="button"
-              onClick={() => setFilter(card.status)}
+              onClick={() => {
+                setFilter(card.status);
+                setSearchParams({ status: card.status });
+              }}
               aria-pressed={active}
               className={`group relative cursor-pointer rounded-[20px] border p-4 text-left shadow-[0_4px_14px_rgba(75,56,35,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9BDCE9] hover:bg-[#F8FDFF] hover:shadow-[0_10px_24px_rgba(7,153,191,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] active:translate-y-0 ${active ? 'border-[#0799bf] bg-[#E4F8FC]/70 ring-1 ring-[#0799bf]/20' : 'border-[#DCE8ED] bg-[#FFFFFF]/85'}`}
             >
@@ -487,7 +489,11 @@ export function OrderRequestPage() {
                           setSelectedRequest(request);
                           setDetailLoading(false);
                           setDetailError(null);
-                          setSearchParams({ id: request.id });
+                          setSearchParams((previous) => {
+                            const next = new URLSearchParams(previous);
+                            next.set('id', request.id);
+                            return next;
+                          });
                         }} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-3.5 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />View request</button>
                       </div>
                     </td>
