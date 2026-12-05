@@ -104,10 +104,6 @@ export function DashboardPage() {
 
   return (
     <div className="w-full space-y-6 pb-2">
-      <section>
-        <h1 className="text-[34px] font-bold leading-tight tracking-[-0.035em] text-[#151515]">Stats</h1>
-      </section>
-
       {error && data && (
         <div role="status" className="rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
           Dashboard refresh failed: {error}. Showing the last successfully loaded data.
