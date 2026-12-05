@@ -1259,6 +1259,22 @@ dialog::backdrop {
   animation: clickBurstCloud 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes clickBurstCenter {
+  0% {
+    opacity: 1;
+    transform: translateY(6px) scaleY(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(1.05);
+  }
+}
+
+.click-burst__center {
+  fill: #ff5a36;
+  animation: clickBurstCenter 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .click-burst__left {
   fill: #ff5a36;
   animation: clickBurstLeft 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
