@@ -9,8 +9,6 @@ interface Burst {
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], [role="tab"], [role="menuitem"], header, .interactive-mug, .interactive-board, .interactive-keychain, .interactive-magnetic-sheet, .interactive-bamboo-brush, .mug-artwork-controls, .bamboo-hairbrush-engraving-controls';
 
-const RAYS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
-
 /** Sleek anime-style SVG spark burst on blank space / plain text pointerdown. */
 export function GlobalClickEffect() {
   const [bursts, setBursts] = useState<Burst[]>([]);
@@ -51,15 +49,8 @@ export function GlobalClickEffect() {
           className="click-burst"
           style={{ left: burst.x, top: burst.y }}
         >
-          <circle cx="32" cy="32" r="10" className="click-burst__ring" />
-          {RAYS.map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 32 32)`}>
-              <polygon
-                points="32,4 34.2,17 29.8,17"
-                className="click-burst__ray"
-              />
-            </g>
-          ))}
+          <polygon points="18,26 6,32 18,38" className="click-burst__left" />
+          <polygon points="46,26 58,32 46,38" className="click-burst__right" />
         </svg>
       ))}
     </div>

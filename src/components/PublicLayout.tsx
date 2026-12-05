@@ -254,7 +254,13 @@ export function PublicLayout() {
                   key={item.to}
                   to={item.to}
                   end={item.to === '/'}
-                  className="rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
+                  className={({ isActive }) =>
+                    `rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors ${
+                      isActive
+                        ? 'bg-[#F3F4F6] text-black font-semibold'
+                        : 'text-[#525252] hover:bg-[#F3F4F6] hover:text-black'
+                    }`
+                  }
                 >
                   {t(item.label)}
                 </NavLink>

@@ -28,7 +28,6 @@ export function BlogPage() {
   const [activeTab, setActiveTab] = useState<FilterTab>('All Blog');
   const [selectedGuide, setSelectedGuide] = useState<PrintGuide | null>(null);
   const [studioPhotos, setStudioPhotos] = useState<BlogPhoto[]>([]);
-  const [photosUnavailable, setPhotosUnavailable] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,11 +36,9 @@ export function BlogPage() {
         if (!response.ok) throw new Error('Blog photos are unavailable.');
         const payload = await response.json() as { photos?: BlogPhoto[] };
         setStudioPhotos(Array.isArray(payload.photos) ? payload.photos : []);
-        setPhotosUnavailable(false);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
-        setPhotosUnavailable(true);
       });
     return () => controller.abort();
   }, []);
@@ -95,9 +92,6 @@ export function BlogPage() {
                 ))}
               </div>
             </section>
-          )}
-          {photosUnavailable && studioPhotos.length === 0 && (
-            <p className="mt-6 text-center text-sm text-[var(--ink-muted)]" role="status">{t('Studio photos are temporarily unavailable.')}</p>
           )}
 
           <ScrollReveal>
