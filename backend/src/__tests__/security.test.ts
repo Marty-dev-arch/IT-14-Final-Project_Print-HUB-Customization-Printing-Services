@@ -1381,4 +1381,64 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(lightweightDetail.body.inquiry.responses[0].imageDataUrl).toBeUndefined();
     expect(lightweightDetail.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
   }, 30_000);
+
+  it('20. Saves a selected laser engraving item and rejects a placement for another item', async () => {
+    const service = (await ctx.store.getServices()).find((item) => item.id === 'laser-engraving');
+    expect(service).toBeDefined();
+    await ctx.store.saveServiceOverride({
+      ...service!,
+      orderFormConfigured: true,
+      orderFields: [
+        { key: 'engravingItem', label: 'Item to engrave', kind: 'select', options: ['Bamboo hairbrush', 'Bamboo pen', 'Plaque'], required: true },
+        { key: 'engravingText', label: 'Engraving text or artwork details', kind: 'textarea', required: true },
+        { key: 'engravingPlacement', label: 'Engraving placement', kind: 'select', options: ['Front handle', 'Back handle', 'Center'], required: true },
+        { key: 'engravingFont', label: 'Engraving style', kind: 'select', options: ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop'], required: true },
+        { key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5 },
+      ],
+    });
+
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
+    const validPayload = {
+      customerName: 'Laser Fan Customer',
+      contactInfo: '09173336666',
+      email: 'laser-fan@example.com',
+      serviceId: 'laser-engraving',
+      quantity: 1,
+      submissionKey: '30000000-0000-4000-8000-000000000001',
+      message: 'Please engrave this wooden fan with a name.',
+      imageDataUrl: image,
+      attachmentFileName: 'fan-artwork.png',
+      orderFieldAnswers: [
+        { key: 'engravingItem', label: 'Item to engrave', value: 'Wooden Fan' },
+        { key: 'engravingText', label: 'Engraving text or design details', value: 'Anna' },
+        { key: 'engravingPlacement', label: 'Engraving placement', value: 'Fan panels' },
+        { key: 'engravingFont', label: 'Engraving style', value: 'Simple lettering' },
+        { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'fan-artwork.png' },
+      ],
+    };
+
+    const valid = await request(ctx.app).post('/api/inquiries').send(validPayload);
+    expect(valid.status).toBe(201);
+    expect(valid.body.inquiry.orderFieldAnswers['laser-engraving']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'engravingItem', value: 'Wooden Fan' }),
+      expect.objectContaining({ key: 'engravingPlacement', value: 'Fan panels' }),
+    ]));
+    const saved = (await ctx.store.listInquiries()).find((inquiry) => inquiry.id === valid.body.inquiry.id);
+    expect(saved?.orderFieldAnswers?.['laser-engraving']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'engravingItem', value: 'Wooden Fan' }),
+    ]));
+
+    const invalid = await request(ctx.app).post('/api/inquiries').send({
+      ...validPayload,
+      customerName: 'Laser Invalid Placement',
+      email: 'laser-invalid@example.com',
+      submissionKey: '30000000-0000-4000-8000-000000000002',
+      orderFieldAnswers: validPayload.orderFieldAnswers.map((answer) => answer.key === 'engravingPlacement'
+        ? { ...answer, value: 'Pen barrel' }
+        : answer),
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error).toContain('valid option for Engraving placement');
+    expect((await ctx.store.listInquiries()).some((inquiry) => inquiry.customerNameSnapshot === 'Laser Invalid Placement')).toBe(false);
+  }, 20_000);
 });

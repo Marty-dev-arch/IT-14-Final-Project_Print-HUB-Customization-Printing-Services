@@ -14,6 +14,9 @@ import {
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
 import { KEYCHAIN_SIZE_OPTIONS, type KeychainSizeValue } from '../data/keychainSizeOptions';
+import { getLaserEngravingItem, LASER_ENGRAVING_ITEMS, type LaserEngravingItemValue } from '../data/laserEngravingItems';
+import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
+import { MagnetStyleArtwork } from './MagnetStyleArtwork';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
@@ -39,6 +42,10 @@ interface InquiryFormProps {
   onMugPackagingChange?: (packaging: MugPackagingOptionValue) => void;
   selectedKeychainSize?: KeychainSizeValue;
   onKeychainSizeChange?: (size: KeychainSizeValue) => void;
+  selectedLaserEngravingItem?: LaserEngravingItemValue;
+  onLaserEngravingItemChange?: (item: LaserEngravingItemValue) => void;
+  onCalendarTemplateChange?: (templateId: string) => void;
+  onMagnetStyleChange?: (style: string) => void;
   onBoardSizeChange?: (size: string) => void;
   onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
@@ -182,6 +189,10 @@ export function InquiryForm({
   onMugPackagingChange,
   selectedKeychainSize,
   onKeychainSizeChange,
+  selectedLaserEngravingItem,
+  onLaserEngravingItemChange,
+  onCalendarTemplateChange,
+  onMagnetStyleChange,
   onBoardSizeChange,
   onServiceChange,
   existingInquiry,
@@ -262,6 +273,9 @@ export function InquiryForm({
   const isDocumentPrintingOrder = showServiceOrderFields && draft.serviceId === 'document-printing';
   const isSintraBoardOrder = showServiceOrderFields && draft.serviceId === 'sintra-board';
   const isKeychainOrder = showServiceOrderFields && draft.serviceId === 'custom-keychains';
+  const isLaserEngravingOrder = showServiceOrderFields && draft.serviceId === 'laser-engraving';
+  const isCalendarOrder = showServiceOrderFields && draft.serviceId === 'a4-calendar';
+  const isMagnetOrder = showServiceOrderFields && draft.serviceId === 'refrigerator-magnets';
 
   useEffect(() => {
     if (addressChooserOpen) {
@@ -332,12 +346,30 @@ export function InquiryForm({
   const selectedService = !isContact
     ? services.find((service) => service.id === draft.serviceId)
     : undefined;
+  const calendarTemplateCount = selectedService?.calendarTemplates?.filter((template) => template.isActive).length ?? 0;
   const serviceOrderFields = useMemo(() => showServiceOrderFields
     ? getServiceOrderFields(selectedService)
     : [], [selectedService, showServiceOrderFields]);
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
     ?? getInitialServiceOrderValues(serviceOrderFields);
-  const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
+  const laserEngravingItem = getLaserEngravingItem(
+    selectedLaserEngravingItem ?? activeServiceFieldValues.engravingItem ?? '',
+  ).value;
+  const laserEngravingPlacementOptions: readonly string[] = getLaserEngravingItem(laserEngravingItem).placementOptions;
+  const currentLaserEngravingPlacement = activeServiceFieldValues.engravingPlacement ?? '';
+  const laserEngravingPlacement = laserEngravingPlacementOptions.includes(currentLaserEngravingPlacement)
+    ? currentLaserEngravingPlacement
+    : laserEngravingPlacementOptions[0] ?? '';
+  const displayedServiceOrderFields = isLaserEngravingOrder
+    ? serviceOrderFields.map((field) => field.key === 'engravingPlacement'
+      ? {
+          ...field,
+          options: [...getLaserEngravingItem(laserEngravingItem).placementOptions],
+          helperText: 'Choose where to engrave the selected item.',
+        }
+      : field)
+    : serviceOrderFields;
+  const visibleServiceOrderFields = getVisibleServiceOrderFields(displayedServiceOrderFields, activeServiceFieldValues);
   const documentPrintPages = Number(activeServiceFieldValues.pageCount);
   const documentPrintColoredPages = Number(activeServiceFieldValues.coloredPageCount);
   const documentPrintCopies = Number(activeServiceFieldValues.numberOfCopies);
@@ -402,6 +434,26 @@ export function InquiryForm({
       };
     });
   }, [activeServiceFieldValues, draft.serviceId, isKeychainOrder, selectedKeychainSize]);
+  useEffect(() => {
+    if (!isLaserEngravingOrder || !selectedLaserEngravingItem) return;
+    const itemPlacements: readonly string[] = getLaserEngravingItem(selectedLaserEngravingItem).placementOptions;
+    setServiceFieldValues((current) => {
+      const existing = current[draft.serviceId] ?? activeServiceFieldValues;
+      const currentPlacement = existing.engravingPlacement ?? '';
+      const placement = itemPlacements.includes(currentPlacement)
+        ? currentPlacement
+        : itemPlacements[0] ?? '';
+      if (existing.engravingItem === selectedLaserEngravingItem && existing.engravingPlacement === placement) return current;
+      return {
+        ...current,
+        [draft.serviceId]: {
+          ...existing,
+          engravingItem: selectedLaserEngravingItem,
+          engravingPlacement: placement,
+        },
+      };
+    });
+  }, [activeServiceFieldValues, draft.serviceId, isLaserEngravingOrder, selectedLaserEngravingItem]);
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
@@ -471,10 +523,22 @@ export function InquiryForm({
     if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
     if (key === 'boardSize') onBoardSizeChange?.(value);
     if (key === 'keychainDimensions') onKeychainSizeChange?.(value as KeychainSizeValue);
+    if (key === 'engravingItem') onLaserEngravingItemChange?.(value as LaserEngravingItemValue);
+    if (key === 'calendarTemplate') {
+      const template = selectedService?.calendarTemplates?.find((item) => item.isActive && item.name === value);
+      if (template) onCalendarTemplateChange?.(template.id);
+    }
+    if (key === 'magnetStyle') onMagnetStyleChange?.(value);
     const nextValues = {
       ...(serviceFieldValues[draft.serviceId] ?? activeServiceFieldValues),
       [key]: value,
     };
+    if (key === 'engravingItem') {
+      const placements: readonly string[] = getLaserEngravingItem(value).placementOptions;
+      if (!placements.includes(nextValues.engravingPlacement ?? '')) {
+        nextValues.engravingPlacement = placements[0] ?? '';
+      }
+    }
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: nextValues,
@@ -482,6 +546,7 @@ export function InquiryForm({
     setServiceFieldErrors((current) => {
       const next = { ...current };
       delete next[key];
+      if (key === 'engravingItem') delete next.engravingPlacement;
       if (draft.serviceId === 'document-printing' && ['pageCount', 'coloredPageCount'].includes(key)) {
         const pageText = nextValues.pageCount ?? '';
         const coloredText = nextValues.coloredPageCount ?? '';
@@ -717,14 +782,22 @@ export function InquiryForm({
       label: field.label,
       value: field.key === 'mugPackaging'
         ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+        : field.key === 'engravingItem'
+          ? laserEngravingItem
+        : field.key === 'engravingPlacement'
+          ? laserEngravingPlacement
         : field.key === 'keychainDimensions'
           ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
           : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
     const serviceDetails = visibleServiceOrderFields
       .map((field) => {
-        const value = (field.key === 'keychainDimensions'
-          ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
+        const value = (field.key === 'engravingItem'
+          ? laserEngravingItem
+          : field.key === 'engravingPlacement'
+            ? laserEngravingPlacement
+          : field.key === 'keychainDimensions'
+            ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
           : activeServiceFieldValues[field.key])?.trim();
         return value ? `${t(field.label)}: ${value}` : '';
       })
@@ -796,6 +869,10 @@ export function InquiryForm({
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
           ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+          : field.key === 'engravingItem'
+            ? laserEngravingItem
+          : field.key === 'engravingPlacement'
+            ? laserEngravingPlacement
           : field.key === 'keychainDimensions'
             ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
             : activeServiceFieldValues[field.key] ?? '').trim();
@@ -1294,12 +1371,17 @@ export function InquiryForm({
             <header>
               <h3 id={`service-order-fields-title-${mode}`} className="text-base font-semibold text-[#222222]">{t('Service options')}</h3>
               <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(isSintraBoardOrder ? 'Choose a board size and orientation, then describe or attach your artwork.' : selectedService.inquiryGuidance)}</p>
+              {isCalendarOrder && calendarTemplateCount === 0 && <p role="status" className="mt-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] px-3.5 py-3 text-sm leading-5 text-[#536F79]">{t('No calendar templates are available right now. You can still send your calendar details, and the shop can confirm a design with you.')}</p>}
             </header>
             <div className="grid gap-4 sm:grid-cols-2">
               {renderedServiceOrderFields.map((field) => {
                 const fieldId = `service-order-${mode}-${field.key}`;
                 const fieldValue = field.key === 'mugPackaging'
                   ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+                  : field.key === 'engravingItem'
+                    ? laserEngravingItem
+                  : field.key === 'engravingPlacement'
+                    ? laserEngravingPlacement
                   : field.key === 'keychainDimensions'
                     ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? KEYCHAIN_SIZE_OPTIONS[0].value
                     : activeServiceFieldValues[field.key] ?? '';
@@ -1308,10 +1390,161 @@ export function InquiryForm({
                   && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    {field.kind !== 'checkbox' && <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
-                      {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
-                    </label>}
-                    {field.kind === 'checkbox' ? (
+                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) || (field.key === 'keychainDimensions' && isKeychainOrder) || (field.key === 'engravingItem' && isLaserEngravingOrder) || (field.key === 'calendarTemplate' && selectedService.id === 'a4-calendar') || (field.key === 'magnetStyle' && isMagnetOrder) ? (
+                      <span id={`${fieldId}-label`} className="text-sm font-semibold text-[#222222]">
+                        {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                      </span>
+                    ) : (
+                      <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
+                        {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                      </label>
+                    ))}
+                    {field.key === 'boardSize' && isSintraBoardOrder ? (
+                      <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {field.options?.map((option) => {
+                          const visual = getSintraBoardSizeVisual(option);
+                          const selected = fieldValue === option;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              aria-label={`${t('Select board size')} ${t(option)}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, option)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
+                                <span
+                                  className="block max-h-[90%] max-w-[82%] overflow-hidden rounded-[2px] border-[3px] border-white bg-white shadow-[0_2px_7px_rgba(22,52,62,0.22)]"
+                                  style={{ height: `${visual.thumbnailHeightPx}px`, aspectRatio: visual.aspectRatio }}
+                                >
+                                  <img src={selectedService.imageSrc || '/services/sintra-board.jpg'} alt="" aria-hidden="true" className="h-full w-full object-cover" />
+                                </span>
+                              </span>
+                              <span className={`text-xs font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'mugPackaging' && isMugOrder ? (
+                      <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {MUG_PACKAGING_OPTIONS.map((option) => {
+                          const selected = mugPackaging === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              aria-label={`${t(option.title)}, ₱${option.pricePhp} ${t('per mug')}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleMugPackagingChange(option.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
+                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                              </span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
+                              <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'keychainDimensions' && isKeychainOrder ? (
+                      <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {KEYCHAIN_SIZE_OPTIONS.map((option) => {
+                          const selected = fieldValue === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              aria-label={`${t('Select keychain size')} ${option.value}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, option.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
+                              </span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{option.value}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'engravingItem' && isLaserEngravingOrder ? (
+                      <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {LASER_ENGRAVING_ITEMS.map((item) => {
+                          const selected = laserEngravingItem === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              aria-label={`${t('Select item to engrave')}: ${t(item.value)}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, item.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <img src={item.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                              </span>
+                              <span className={`text-xs font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(item.value)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'calendarTemplate' && selectedService.id === 'a4-calendar' ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {(selectedService.calendarTemplates ?? []).filter((template) => template.isActive).map((template) => {
+                          const selected = fieldValue === template.name;
+                          return (
+                            <button
+                              key={template.id}
+                              type="button"
+                              aria-label={`${t('Select calendar template')}: ${template.name}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, template.name)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-20 w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <img src={template.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
+                              </span>
+                              <span className={`text-sm font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{template.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'magnetStyle' && isMagnetOrder ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {field.options?.map((option, index) => {
+                          const selected = fieldValue === option;
+                          return (
+                            <button
+                              key={`${option}-${index}`}
+                              type="button"
+                              aria-label={`${t('Select magnet style')}: ${t(option)}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, option)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-20 w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <MagnetStyleArtwork styleName={option} variantIndex={index} />
+                              </span>
+                              <span className={`text-sm font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
                         <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
                         <span>{t(field.label)}</span>

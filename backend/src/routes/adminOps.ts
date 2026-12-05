@@ -30,6 +30,30 @@ function isAllowedServiceImage(imageSrc: string): boolean {
   return encoded.length % 4 === 0 && encoded.length * 3 / 4 - padding <= MAX_SERVICE_IMAGE_BYTES;
 }
 
+type CalendarTemplateRecord = NonNullable<ServiceRecord['calendarTemplates']>[number];
+
+function parseCalendarTemplates(value: unknown): CalendarTemplateRecord[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const templates: CalendarTemplateRecord[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const item = raw as Record<string, unknown>;
+    const id = cleanText(item.id);
+    const name = cleanText(item.name);
+    const imageSrc = typeof item.imageSrc === 'string' ? item.imageSrc.trim() : '';
+    if (!/^calendar-[a-z0-9-]{4,80}$/i.test(id) || ids.has(id)
+      || name.length < 1 || name.length > 80 || !isSafeText(name) || names.has(name.toLowerCase())
+      || imageSrc.length > 700_000 || !imageSrc || !isAllowedServiceImage(imageSrc)
+      || typeof item.isActive !== 'boolean') return null;
+    ids.add(id);
+    names.add(name.toLowerCase());
+    templates.push({ id, name, imageSrc, isActive: item.isActive });
+  }
+  return templates;
+}
+
 function extractCustomerEmail(value: string): string {
   return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(value)?.[0]?.toLowerCase() ?? '';
 }
@@ -146,6 +170,7 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
   const sizeNote = cleanText(body.sizeNote);
   const inquiryGuidance = cleanText(body.inquiryGuidance);
   const orderFields = body.orderFields === undefined ? undefined : parseOrderFields(body.orderFields);
+  const calendarTemplates = body.calendarTemplates === undefined ? undefined : parseCalendarTemplates(body.calendarTemplates);
   const slug = cleanText(body.slug);
   const code = cleanText(body.code);
   const parseAmount = (value: unknown) => {
@@ -172,6 +197,7 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     !/^[a-z0-9-]{3,80}$/i.test(slug) || !/^[a-z0-9-]{1,12}$/i.test(code) ||
     Number.isNaN(basePricePhp) || Number.isNaN(reservationFeeAmount) ||
     (body.orderFields !== undefined && orderFields === null) ||
+    (body.calendarTemplates !== undefined && (id !== 'a4-calendar' || calendarTemplates === null)) ||
     typeof body.isActive !== 'boolean' || !imageAllowed ||
     safeFields.some((value) => !isSafeText(value))
   ) {
@@ -196,6 +222,7 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     description,
     inquiryGuidance,
     ...(orderFields !== undefined && orderFields !== null ? { orderFields } : {}),
+    ...(calendarTemplates !== undefined && calendarTemplates !== null ? { calendarTemplates } : {}),
     orderFormConfigured: orderFields !== undefined && orderFields !== null,
     isActive: body.isActive,
   };
@@ -432,23 +459,55 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         return;
       }
 
+      const previousService = (await store.getServiceOverrides()).find((item) => item.id === service.id);
+      const newlyUploadedImages: string[] = [];
       let serviceToSave = service;
-      if (service.imageSrc?.startsWith('data:image/')) {
-        try {
-          serviceToSave = { ...service, imageSrc: await store.savePublicImage(service.id, service.imageSrc) };
-        } catch (error) {
-          console.error('[backend] Service image upload failed.', {
-            serviceId: service.id,
-            message: error instanceof Error ? error.message : 'Unknown image upload error',
-          });
-          res.status(502).json({
-            error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.',
-          });
-          return;
+      try {
+        if (service.imageSrc?.startsWith('data:image/')) {
+          const imageUrl = await store.savePublicImage(service.id, service.imageSrc);
+          serviceToSave = { ...serviceToSave, imageSrc: imageUrl };
+          newlyUploadedImages.push(imageUrl);
         }
+        if (service.calendarTemplates) {
+          const templates: CalendarTemplateRecord[] = [];
+          for (const template of service.calendarTemplates) {
+            const imageSrc = template.imageSrc.startsWith('data:image/')
+              ? await store.savePublicImage(`${service.id}-templates`, template.imageSrc)
+              : template.imageSrc;
+            if (imageSrc !== template.imageSrc) newlyUploadedImages.push(imageSrc);
+            templates.push({ ...template, imageSrc });
+          }
+          serviceToSave = { ...serviceToSave, calendarTemplates: templates };
+        }
+      } catch (error) {
+        await Promise.allSettled(newlyUploadedImages.map((imageUrl) => store.deletePublicImage(imageUrl)));
+        console.error('[backend] Service image upload failed.', {
+          serviceId: service.id,
+          message: error instanceof Error ? error.message : 'Unknown image upload error',
+        });
+        res.status(502).json({
+          error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.',
+        });
+        return;
       }
 
-      await store.saveServiceOverride(serviceToSave);
+      try {
+        await store.saveServiceOverride(serviceToSave);
+      } catch (error) {
+        await Promise.allSettled(newlyUploadedImages.map((imageUrl) => store.deletePublicImage(imageUrl)));
+        throw error;
+      }
+
+      const retainedTemplateImages = new Set((serviceToSave.calendarTemplates ?? []).map((template) => template.imageSrc));
+      for (const oldTemplate of previousService?.calendarTemplates ?? []) {
+        if (!retainedTemplateImages.has(oldTemplate.imageSrc)) {
+          try {
+            await store.deletePublicImage(oldTemplate.imageSrc);
+          } catch (error) {
+            console.warn('[backend] Calendar template was removed but its image could not be cleaned up.', error);
+          }
+        }
+      }
       await store.appendActivityLog({
         actorType: 'admin',
         actorId: req.admin!.id,

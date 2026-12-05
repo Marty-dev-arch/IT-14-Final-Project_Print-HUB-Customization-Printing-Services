@@ -157,7 +157,6 @@ export function validateServiceOrderFieldAnswers(
     }
     const value = submitted.get(field.key) ?? (field.kind === 'checkbox' ? 'false' : '');
     const hasValue = value.trim().length > 0;
-    const requiredSatisfied = field.kind === 'checkbox' ? value === 'true' : hasValue;
     const conditionRequired = Boolean(field.condition?.requiredWhenMatched);
     const missingRequiredArtwork = field.kind === 'artwork' && !hasArtwork;
     const missingRequiredAnswer = field.kind === 'checkbox' ? value !== 'true' : !hasValue;

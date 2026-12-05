@@ -256,8 +256,8 @@ export function PublicLayout() {
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) =>
-                    `rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors hover:bg-[#F3F4F6] hover:text-black ${
-                      isActive ? 'text-black font-semibold' : 'text-[#525252]'
+                    `relative rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors after:absolute after:bottom-0 after:left-3 after:h-0.5 after:w-7 after:rounded-full after:bg-[#38BDF8] after:transition-transform hover:bg-[#F3F4F6] hover:text-black ${
+                      isActive ? 'font-semibold text-black after:scale-x-100' : 'text-[#525252] after:scale-x-0'
                     }`
                   }
                 >

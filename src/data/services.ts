@@ -133,9 +133,9 @@ const DEFAULT_SERVICES: readonly ServiceItem[] = [
     pricePhp: '₱150 – ₱650 / item',
     reservationFeePhp: '₱250 reservation',
     imageSrc: '/services/laser-engraving.jpg',
-    sizeNote: 'Pen · Plaque · Brush',
-    description: 'Precision-etched names, crests, and custom text on bamboo pens and keepsakes.',
-    inquiryGuidance: 'Describe item, engraved text or logo, and quantity.',
+    sizeNote: 'Wooden Hair Brush · Wooden Pen · Wooden Fan',
+    description: 'Precision-etched names and designs on wooden hair brushes, pens, and fans.',
+    inquiryGuidance: 'Choose an item, then enter the engraving text, placement, style, and quantity.',
     isActive: true,
   },
   {

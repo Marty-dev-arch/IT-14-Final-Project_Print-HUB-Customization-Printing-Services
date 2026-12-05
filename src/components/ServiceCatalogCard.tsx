@@ -26,6 +26,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const { t } = useLanguage();
   const { favoriteServiceIds, toggleFavoriteService } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
+  const isPhysicalService = service.category === 'physical-services';
   const price = getPriceParts(service.pricePhp);
   const savedGallery = SERVICE_GALLERY_IMAGES[service.id];
   const defaultImage = ALL_SERVICES.find((item) => item.id === service.id)?.imageSrc;
@@ -58,11 +59,13 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         setActiveImageIndex(0);
       }}
     >
-      <Link
-        to={`/services/${service.slug}`}
-        className="service-catalog-card__details-link"
-        aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
-      />
+      {!isPhysicalService && (
+        <Link
+          to={`/services/${service.slug}`}
+          className="service-catalog-card__details-link"
+          aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
+        />
+      )}
       <div className="service-catalog-card__photo">
         <div className="service-catalog-card__photo-link" aria-hidden="true">
           <span
@@ -129,9 +132,11 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
               </>
             )}
           </div>
-          <span className="service-catalog-card__arrow" aria-hidden="true">
-            <ArrowRight size={19} strokeWidth={2} />
-          </span>
+          {!isPhysicalService && (
+            <span className="service-catalog-card__arrow" aria-hidden="true">
+              <ArrowRight size={19} strokeWidth={2} />
+            </span>
+          )}
         </footer>
       </div>
     </article>

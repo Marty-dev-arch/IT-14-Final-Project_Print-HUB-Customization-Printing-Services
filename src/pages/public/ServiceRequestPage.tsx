@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { InquiryForm } from '../../components/InquiryForm';
 import { ServiceReviewsSection } from '../../components/ServiceReviewsSection';
+import { MagnetStyleArtwork } from '../../components/MagnetStyleArtwork';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../../data/mugPackagingOptions';
 import { KEYCHAIN_SIZE_OPTIONS, getKeychainSizeOption, type KeychainSizeValue } from '../../data/keychainSizeOptions';
+import { getLaserEngravingItem, LASER_ENGRAVING_ITEMS, type LaserEngravingItemValue } from '../../data/laserEngravingItems';
 import { getServiceOrderFields } from '../../data/serviceOrderFields';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
@@ -25,19 +27,33 @@ export function ServiceRequestPage() {
   const navigate = useNavigate();
   const { serviceSlug } = useParams<{ serviceSlug?: string }>();
   const { services, customerSession } = useAppStore();
-  const [shareNotice, setShareNotice] = useState('');
-  const [mugPackaging, setMugPackaging] = useState<MugPackagingOptionValue>('no-box');
-  const [keychainSize, setKeychainSize] = useState<KeychainSizeValue>(KEYCHAIN_SIZE_OPTIONS[0].value);
-  const [selectedSintraBoardSize, setSelectedSintraBoardSize] = useState('A4');
-  const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const state = location.state as RequestPageState | null;
   const routeService = services.find((item) => item.id === state?.serviceId)
     ?? services.find((item) => item.slug === serviceSlug);
+  const [shareNotice, setShareNotice] = useState('');
+  const [mugPackaging, setMugPackaging] = useState<MugPackagingOptionValue>('no-box');
+  const [keychainSize, setKeychainSize] = useState<KeychainSizeValue>(KEYCHAIN_SIZE_OPTIONS[0].value);
+  const [laserEngravingItem, setLaserEngravingItem] = useState<LaserEngravingItemValue>(LASER_ENGRAVING_ITEMS[0].value);
+  const [selectedMagnetStyle, setSelectedMagnetStyle] = useState(() => routeService
+    ? (getServiceOrderFields(routeService).find((field) => field.key === 'magnetStyle')?.defaultValue ?? '')
+    : '');
+  const [selectedCalendarTemplateId, setSelectedCalendarTemplateId] = useState(() => routeService?.calendarTemplates?.find((template) => template.isActive)?.id ?? '');
+  const [selectedSintraBoardSize, setSelectedSintraBoardSize] = useState('A4');
+  const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState(routeService?.id ?? '');
   const service = services.find((item) => item.id === selectedServiceId) ?? routeService;
   const isMugOrder = service?.id === 'mug-customization';
   const isSintraBoardOrder = service?.id === 'sintra-board';
   const isKeychainOrder = service?.id === 'custom-keychains';
+  const isLaserEngravingOrder = service?.id === 'laser-engraving';
+  const isCalendarOrder = service?.id === 'a4-calendar';
+  const isMagnetOrder = service?.id === 'refrigerator-magnets';
+  const magnetStyleField = useMemo(() => getServiceOrderFields(service).find((field) => field.key === 'magnetStyle'), [service]);
+  const magnetStyleOptions = magnetStyleField?.options ?? [];
+  const magnetStyleIndex = Math.max(0, magnetStyleOptions.indexOf(selectedMagnetStyle));
+  const activeCalendarTemplates = useMemo(() => service?.calendarTemplates?.filter((template) => template.isActive) ?? [], [service?.calendarTemplates]);
+  const selectedCalendarTemplate = activeCalendarTemplates.find((template) => template.id === selectedCalendarTemplateId)
+    ?? activeCalendarTemplates[0];
   const sintraBoardSizeField = isSintraBoardOrder
     ? getServiceOrderFields(service).find((field) => field.key === 'boardSize')
     : undefined;
@@ -65,10 +81,34 @@ export function ServiceRequestPage() {
   }, [location.key, service?.id]);
 
   useEffect(() => {
+    setLaserEngravingItem(LASER_ENGRAVING_ITEMS[0].value);
+  }, [location.key, service?.id]);
+
+  useEffect(() => {
     setSelectedSintraBoardSize(isSintraBoardOrder ? defaultSintraBoardSize : 'A4');
   }, [isSintraBoardOrder, defaultSintraBoardSize, location.key]);
 
-  if (!service || !draft) return <Navigate to="/services" replace />;
+  useEffect(() => {
+    if (!isCalendarOrder) {
+      setSelectedCalendarTemplateId('');
+      return;
+    }
+    if (!activeCalendarTemplates.some((template) => template.id === selectedCalendarTemplateId)) {
+      setSelectedCalendarTemplateId(activeCalendarTemplates[0]?.id ?? '');
+    }
+  }, [isCalendarOrder, activeCalendarTemplates, selectedCalendarTemplateId, location.key]);
+
+  useEffect(() => {
+    if (!isMagnetOrder) {
+      setSelectedMagnetStyle('');
+      return;
+    }
+    if (!magnetStyleOptions.includes(selectedMagnetStyle)) {
+      setSelectedMagnetStyle(magnetStyleOptions[0] ?? '');
+    }
+  }, [isMagnetOrder, magnetStyleOptions, selectedMagnetStyle, location.key]);
+
+  if (!service || !draft || service.category === 'physical-services') return <Navigate to="/services" replace />;
 
   const productTitle = service.serviceName;
   const priceGuide = isMugOrder
@@ -78,6 +118,10 @@ export function ServiceRequestPage() {
     ? getMugPackagingOption(mugPackaging).image
     : isKeychainOrder
       ? getKeychainSizeOption(keychainSize).image
+    : isLaserEngravingOrder
+      ? getLaserEngravingItem(laserEngravingItem).image
+    : isCalendarOrder
+      ? selectedCalendarTemplate?.imageSrc || service.imageSrc || ''
     : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
   const shareUrl = `${window.location.origin}/services/${service.slug}`;
 
@@ -149,6 +193,20 @@ export function ServiceRequestPage() {
                   <img src={serviceImage} alt={`${productTitle}, ${keychainSize} keychain preview`} className="h-full w-full object-contain" />
                 </div>
               </div>
+            ) : isLaserEngravingOrder ? (
+              <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(145deg,#f8fbfc,#edf4f6)] p-3 sm:p-5">
+                <div className="flex h-full max-h-[92%] w-full items-center justify-center overflow-hidden rounded-lg border-[7px] border-white bg-white shadow-[0_16px_34px_rgba(34,61,72,0.22)] sm:border-[9px]">
+                  <img src={serviceImage} alt={`${t(laserEngravingItem)} ${t('preview')}`} className="h-full w-full object-contain" />
+                </div>
+              </div>
+            ) : isMagnetOrder ? (
+              <MagnetStyleArtwork styleName={selectedMagnetStyle || magnetStyleOptions[0] || 'Magnet'} variantIndex={magnetStyleIndex} className="p-5 sm:p-8" />
+            ) : isCalendarOrder ? (
+              <img
+                src={serviceImage}
+                alt={selectedCalendarTemplate ? `${productTitle}, ${selectedCalendarTemplate.name} template preview` : `${productTitle} preview`}
+                className="h-full w-full object-contain"
+              />
             ) : (
               <img
                 src={serviceImage}
@@ -199,6 +257,37 @@ export function ServiceRequestPage() {
                   </button>
                 );
               })}
+            </div>
+          ) : isLaserEngravingOrder ? (
+            <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Engraving item images')}>
+              {LASER_ENGRAVING_ITEMS.map((item) => {
+                const isSelected = laserEngravingItem === item.value;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={`${t('View')} ${t(item.value)} ${t('image')}`}
+                    onClick={() => setLaserEngravingItem(item.value)}
+                    className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${isSelected ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
+                  >
+                    <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
+                      <img src={item.image} alt="" aria-hidden="true" className="h-full w-full object-contain" />
+                    </span>
+                    <span className="mt-1.5 block text-xs font-semibold leading-tight text-[#303030]">{t(item.value)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : isMagnetOrder ? (
+            <div className="mt-3 flex items-center gap-3">
+              <span className="h-16 w-16 overflow-hidden rounded-sm border-2 border-[#0799bf] bg-[#fafafa] p-1">
+                <MagnetStyleArtwork styleName={selectedMagnetStyle || magnetStyleOptions[0] || 'Magnet'} variantIndex={magnetStyleIndex} />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-[#303030]">{selectedMagnetStyle || magnetStyleOptions[0] || t('Magnet style')}</p>
+                <p className="mt-0.5 text-xs text-[#777777]">{t('Preview updates with your selected magnet style.')}</p>
+              </div>
             </div>
           ) : !isSintraBoardOrder ? (
             <div className="mt-3 flex items-center gap-3">
@@ -322,6 +411,10 @@ export function ServiceRequestPage() {
               onMugPackagingChange={setMugPackaging}
               selectedKeychainSize={keychainSize}
               onKeychainSizeChange={setKeychainSize}
+              selectedLaserEngravingItem={laserEngravingItem}
+              onLaserEngravingItemChange={setLaserEngravingItem}
+              onCalendarTemplateChange={setSelectedCalendarTemplateId}
+              onMagnetStyleChange={setSelectedMagnetStyle}
               onBoardSizeChange={setSelectedSintraBoardSize}
               onServiceChange={setSelectedServiceId}
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}

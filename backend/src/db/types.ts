@@ -141,6 +141,7 @@ export interface ServiceRecord {
   imageSrc?: string;
   sizeNote?: string;
   inquiryGuidance?: string;
+  calendarTemplates?: Array<{ id: string; name: string; imageSrc: string; isActive: boolean }>;
   orderFields?: ServiceOrderFieldRecord[];
   orderFormConfigured?: boolean;
   isDeleted?: boolean;

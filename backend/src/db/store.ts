@@ -337,7 +337,7 @@ const ACTIVE_SERVICES: ServiceRecord[] = [
   { id: 'souvenir-making', serviceName: 'Acrylic Medal - Customize', description: 'Customized event keepsakes and giveaways tailored for birthdays and milestones.', isActive: true },
   { id: 'document-printing', serviceName: 'Document Print', description: 'Clear black-and-white or full-color bond & photo prints.', pricePhp: '₱5–₱10 per page', isActive: true },
   { id: 'sintra-board', serviceName: 'A4 Stand Sintra Board', description: 'High-resolution mounted portrait and wall signage boards with rigid backing.', isActive: true },
-  { id: 'laser-engraving', serviceName: 'Engraving Laser - Customize', description: 'Precision etched lettering, logos, and markings on pens, plaques, and brushes.', isActive: true },
+  { id: 'laser-engraving', serviceName: 'Engraving Laser - Customize', description: 'Precision etched lettering, logos, and markings on wooden hair brushes, pens, and fans.', isActive: true },
   { id: 'mug-customization', serviceName: 'Quaff Mug - Customize', description: 'Vibrant heat-transferred ceramic mug prints for gifts and merchandise.', isActive: true },
   { id: 'custom-keychains', serviceName: 'Keychain - Customize', description: 'Clear double-sided acrylic photo keychains with metal split-ring loops.', isActive: true },
   { id: 'a4-calendar', serviceName: 'A4 Calendar', description: 'Custom family and brand wall calendars with photo headers.', isActive: true },

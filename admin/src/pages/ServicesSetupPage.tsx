@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, ImagePlus, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Check, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { ALL_SERVICES } from '../../../src/data/services';
 import { getServiceOrderFields } from '../../../src/data/serviceOrderFields';
@@ -87,6 +87,7 @@ export function ServicesSetupPage() {
   const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/services'));
   const [saving, setSaving] = useState(false);
   const [processingImage, setProcessingImage] = useState(false);
+  const [processingTemplateId, setProcessingTemplateId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -123,11 +124,31 @@ export function ServicesSetupPage() {
 
   async function saveService(event: FormEvent) {
     event.preventDefault();
-    if (!editing || saving || processingImage) return;
+    if (!editing || saving || processingImage || processingTemplateId) return;
+    if (editing.id === 'a4-calendar') {
+      const templates = editing.calendarTemplates ?? [];
+      const names = templates.map((template) => template.name.trim().toLowerCase());
+      if (templates.length > 10) {
+        setError('A calendar can have up to 10 templates. Remove one before adding another.');
+        return;
+      }
+      if (templates.some((template) => !template.name.trim() || !template.imageSrc.trim())) {
+        setError('Add a name and preview image to each calendar template before saving.');
+        return;
+      }
+      if (new Set(names).size !== names.length) {
+        setError('Each calendar template needs a different name.');
+        return;
+      }
+    }
     setSaving(true);
     setError(null);
     setNotice(null);
-      const payload = prepareService({ ...editing, orderFormConfigured: true });
+    const payload = prepareService({
+      ...editing,
+      ...(editing.id === 'a4-calendar' ? { orderFields: (editing.orderFields ?? []).filter((field) => field.key !== 'calendarTemplate') } : {}),
+      orderFormConfigured: true,
+    });
     try {
       const result = await apiRequest<{ service: ServiceItem }>(`/api/admin/services/${encodeURIComponent(payload.id)}`, {
         method: 'PATCH',
@@ -160,6 +181,48 @@ export function ServicesSetupPage() {
       setError(err instanceof Error ? err.message : 'Unable to prepare this image. Choose another image and try again.');
     } finally {
       setProcessingImage(false);
+    }
+  }
+
+  function addCalendarTemplate() {
+    setError(null);
+    const id = `calendar-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`}`;
+    setEditing((current) => current ? {
+      ...current,
+      calendarTemplates: [...(current.calendarTemplates ?? []), {
+        id,
+        name: `Calendar design ${(current.calendarTemplates?.length ?? 0) + 1}`,
+        imageSrc: '',
+        isActive: true,
+      }],
+    } : current);
+  }
+
+  function updateCalendarTemplate(templateId: string, patch: { name?: string; isActive?: boolean; imageSrc?: string }) {
+    setEditing((current) => current ? {
+      ...current,
+      calendarTemplates: (current.calendarTemplates ?? []).map((template) => template.id === templateId ? { ...template, ...patch } : template),
+    } : current);
+  }
+
+  function removeCalendarTemplate(templateId: string) {
+    setEditing((current) => current ? {
+      ...current,
+      calendarTemplates: (current.calendarTemplates ?? []).filter((template) => template.id !== templateId),
+    } : current);
+  }
+
+  async function selectCalendarTemplateImage(templateId: string, file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setProcessingTemplateId(templateId);
+    try {
+      const imageSrc = await prepareImageUpload(file);
+      updateCalendarTemplate(templateId, { imageSrc });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to prepare this template image. Choose another image and try again.');
+    } finally {
+      setProcessingTemplateId(null);
     }
   }
 
@@ -301,7 +364,7 @@ export function ServicesSetupPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: service.orderFormConfigured ? [...(service.orderFields ?? [])] : getServiceOrderFields(service), orderFormConfigured: true }); }}
+                  onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: (service.orderFormConfigured ? [...(service.orderFields ?? [])] : getServiceOrderFields(service)).filter((field) => field.key !== 'calendarTemplate'), orderFormConfigured: true }); }}
                   className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-4 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:ml-auto sm:w-auto"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit service
@@ -383,6 +446,50 @@ export function ServicesSetupPage() {
                     {editing.imageSrc?.startsWith('data:image/') && <p className="mt-1 text-[11px] text-[#667982]">An uploaded image is selected. Paste a URL or path here to use it instead.</p>}
                   </div>
                 </div>
+                {editing.id === 'a4-calendar' && (
+                  <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:col-span-2 sm:p-5" aria-labelledby="calendar-templates-title">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 id="calendar-templates-title" className="text-base font-bold text-[#151515]">Calendar templates</h3>
+                        <p className="mt-1 text-sm leading-5 text-[#667982]">Active templates appear as image cards in the customer order form. JPG, PNG, and WebP images are optimized before saving.</p>
+                      </div>
+                      <button type="button" disabled={(editing.calendarTemplates?.length ?? 0) >= 10 || Boolean(processingTemplateId)} onClick={addCalendarTemplate} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] hover:bg-[#E4F8FC] disabled:cursor-not-allowed disabled:opacity-50">
+                        <Plus className="h-4 w-4" aria-hidden="true" /> Add template
+                      </button>
+                    </div>
+                    {(editing.calendarTemplates ?? []).length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-[#DCE8ED] px-4 py-5 text-sm text-[#667982]">No templates yet. Add a template to let customers choose a calendar design.</p>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {(editing.calendarTemplates ?? []).map((template, index) => (
+                          <article key={template.id} className="min-w-0 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] p-3">
+                            <div className="flex items-start gap-3">
+                              <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#DCE8ED] bg-white">
+                                {template.imageSrc ? <img src={template.imageSrc} alt={`${template.name || 'Calendar template'} preview`} className="h-full w-full object-contain" /> : <ImagePlus className="h-7 w-7 text-[#9aadb5]" aria-hidden="true" />}
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-2">
+                                <Field label="Template name"><input required maxLength={80} value={template.name} onChange={(event) => updateCalendarTemplate(template.id, { name: event.target.value })} className={inputClass} /></Field>
+                                <label className="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#536F79]">
+                                  <input type="checkbox" checked={template.isActive} onChange={(event) => updateCalendarTemplate(template.id, { isActive: event.target.checked })} className="h-4 w-4 accent-[#28785D]" /> Available to customers
+                                </label>
+                              </div>
+                            </div>
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <label htmlFor={`calendar-template-image-${template.id}`} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingTemplateId === template.id ? 'pointer-events-none opacity-60' : ''}`}>
+                                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                {processingTemplateId === template.id ? 'Preparing…' : template.imageSrc ? 'Replace image' : 'Upload image'}
+                                <input id={`calendar-template-image-${template.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingTemplateId)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectCalendarTemplateImage(template.id, file); }} />
+                              </label>
+                              <button type="button" onClick={() => removeCalendarTemplate(template.id)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#F1D0C7] bg-white px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
+                              <span className="text-[11px] text-[#667982]">Template {index + 1}</span>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-[#667982]">Up to 10 templates. Each needs a unique name and an image (up to 8 MB before optimization).</p>
+                  </section>
+                )}
                 <Field label="Accent"><select value={editing.accent} onChange={(event) => updateEditing('accent', event.target.value as ServiceItem['accent'])} className={inputClass}><option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="yellow">Yellow</option></select></Field>
                 <Field label="Card color">
                   <div className="flex h-11 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-white px-3">
@@ -485,7 +592,7 @@ export function ServicesSetupPage() {
               <p className="text-xs text-[#667982]">The base price is used for automatic inquiry estimates.</p>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
-                <button type="submit" disabled={saving || processingImage} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
+                <button type="submit" disabled={saving || processingImage || Boolean(processingTemplateId)} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
                   <Check className="h-4 w-4" aria-hidden="true" />{saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>

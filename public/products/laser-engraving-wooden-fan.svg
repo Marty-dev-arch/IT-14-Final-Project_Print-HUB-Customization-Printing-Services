@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" fill="none">
+  <defs>
+    <linearGradient id="fanWood" x1="77" y1="71" x2="284" y2="294" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8E3BD"/><stop offset=".52" stop-color="#D7AF7C"/><stop offset="1" stop-color="#A87543"/>
+    </linearGradient>
+    <filter id="shadow" x="55" y="52" width="260" height="295" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <clipPath id="fanShape"><path d="M180 233 76 113c54-61 154-80 211-20L180 233Z"/></clipPath>
+  </defs>
+  <ellipse cx="183" cy="319" rx="98" ry="14" fill="#60432D" opacity=".17" filter="url(#shadow)"/>
+  <path d="m179 225-14 83c-2 12 5 22 15 24 11 2 20-6 22-18l13-81-36-8Z" fill="url(#fanWood)" stroke="#926239" stroke-width="3"/>
+  <path d="M180 233 76 113c54-61 154-80 211-20L180 233Z" fill="url(#fanWood)" stroke="#926239" stroke-width="4" stroke-linejoin="round"/>
+  <g clip-path="url(#fanShape)" stroke="#9B6B3B" stroke-width="4" stroke-linecap="round" opacity=".8">
+    <path d="m180 233-112-85M180 233 91 95M180 233l-57-151M180 233l1-160M180 233l53-151M180 233 284 101M180 233 312 132"/>
+  </g>
+  <path d="M92 108c49-53 137-68 187-21" stroke="#FFF1D7" stroke-width="6" stroke-linecap="round" opacity=".56"/>
+  <circle cx="180" cy="233" r="11" fill="#A87543" stroke="#704A2B" stroke-width="3"/>
+  <circle cx="180" cy="233" r="3.5" fill="#F8E3BD"/>
+</svg>

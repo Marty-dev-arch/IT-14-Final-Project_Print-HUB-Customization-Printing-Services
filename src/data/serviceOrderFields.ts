@@ -1,5 +1,6 @@
 import type { ServiceItem, ServiceOrderField } from '../types/domain';
 import { KEYCHAIN_SIZE_OPTIONS } from './keychainSizeOptions';
+import { LASER_ENGRAVING_ITEMS } from './laserEngravingItems';
 export type { ServiceOrderField, ServiceOrderFieldKind } from '../types/domain';
 
 const select = (key: string, label: string, options: string[], defaultValue?: string): ServiceOrderField => ({
@@ -146,7 +147,7 @@ function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
 function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
   const configuredFields = service.orderFields ?? [];
   const configuredSize = configuredFields.find((field) => field.key === 'keychainDimensions');
-  const sizeOptions = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
+  const sizeOptions: string[] = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
   const sizeField: ServiceOrderField = {
     ...(configuredSize ?? {}),
     key: 'keychainDimensions',
@@ -172,6 +173,102 @@ function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
   return completeLegacyFields(service, fields);
 }
 
+function withLaserEngravingFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const itemOptions: string[] = LASER_ENGRAVING_ITEMS.map((item) => item.value);
+  const configuredItem = configuredFields.find((field) => field.key === 'engravingItem');
+  const configuredPlacement = configuredFields.find((field) => field.key === 'engravingPlacement');
+  const itemField: ServiceOrderField = {
+    ...(configuredItem ?? {}),
+    key: 'engravingItem',
+    label: 'Item to engrave',
+    kind: 'select',
+    options: itemOptions,
+    defaultValue: configuredItem?.defaultValue && itemOptions.includes(configuredItem.defaultValue)
+      ? configuredItem.defaultValue
+      : itemOptions[0],
+    required: true,
+    requiredWithoutArtwork: false,
+    condition: undefined,
+  };
+  const defaultPlacements: readonly string[] = LASER_ENGRAVING_ITEMS[0].placementOptions;
+  const placementField: ServiceOrderField = {
+    ...(configuredPlacement ?? {}),
+    key: 'engravingPlacement',
+    label: 'Engraving placement',
+    kind: 'select',
+    options: [...defaultPlacements],
+    defaultValue: configuredPlacement?.defaultValue && defaultPlacements.includes(configuredPlacement.defaultValue)
+      ? configuredPlacement.defaultValue
+      : defaultPlacements[0],
+    required: true,
+    requiredWithoutArtwork: false,
+    condition: undefined,
+  };
+  const engravingTextField: ServiceOrderField = {
+    ...textarea('engravingText', 'Engraving text or design details', 'Enter the exact text, name, or describe the artwork.', true),
+    requiredWithoutArtwork: true,
+    helperText: 'Enter the text or attach a logo/artwork file.',
+  };
+  const engravingFontField = select('engravingFont', 'Engraving style', ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop']);
+  const fallbackFields: ServiceOrderField[] = [itemField, engravingTextField, placementField, engravingFontField];
+  if (!configuredFields.length) return completeLegacyFields(service, fallbackFields);
+
+  const configuredKeys = new Set(configuredFields.map((field) => field.key));
+  const fields = configuredFields
+    .filter((field) => !isPreferredDateField(field))
+    .map((field) => field.key === 'engravingItem' ? itemField : field.key === 'engravingPlacement' ? placementField : field);
+  if (!configuredKeys.has('engravingItem')) fields.unshift(itemField);
+  if (!configuredKeys.has('engravingText')) fields.push(engravingTextField);
+  if (!configuredKeys.has('engravingPlacement')) fields.push(placementField);
+  if (!configuredKeys.has('engravingFont')) fields.push(engravingFontField);
+  return completeLegacyFields(service, fields);
+}
+
+function withCalendarFields(service: ServiceItem): ServiceOrderField[] {
+  const templates = service.calendarTemplates?.filter((template) => template.isActive) ?? [];
+  const configured = service.orderFormConfigured
+    ? (service.orderFields ?? []).filter((field) => field.key !== 'calendarTemplate')
+    : [
+        { key: 'calendarYear', label: 'Calendar year', kind: 'text' as const, placeholder: 'For example, 2027', required: true, validation: 'calendar-year' as const, maxLength: 4 },
+        text('calendarHeader', 'Header title or name', 'Name, family title, business name, or event.'),
+        artworkNotes('Photo or calendar design details', 'Describe the photo, header, or theme, or attach a file.'),
+      ];
+  return completeLegacyFields(service, [
+    ...(templates.length ? [select('calendarTemplate', 'Template', templates.map((template) => template.name), templates[0]!.name)] : []),
+    ...configured.filter((field) => !isPreferredDateField(field)),
+  ]);
+}
+
+const DEFAULT_MAGNET_STYLES = ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet'];
+
+function withMagnetFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const configuredStyle = configuredFields.find((field) => field.key === 'magnetStyle');
+  const options = configuredStyle?.options?.map((option) => option.trim()).filter(Boolean);
+  const styleOptions = options?.length ? options : DEFAULT_MAGNET_STYLES;
+  const styleField: ServiceOrderField = {
+    ...(configuredStyle ?? {}),
+    key: 'magnetStyle',
+    label: configuredStyle?.label || 'Magnet style',
+    kind: 'select',
+    options: styleOptions,
+    defaultValue: configuredStyle?.defaultValue && styleOptions.includes(configuredStyle.defaultValue)
+      ? configuredStyle.defaultValue
+      : styleOptions[0],
+    required: true,
+  };
+  const configured = service.orderFormConfigured || configuredFields.length > 0;
+  const remainingFields = configured
+    ? configuredFields.filter((field) => field.key !== 'magnetStyle')
+    : [
+        text('magnetDimensions', 'Magnet size', `Catalog sizes: ${catalogSizes(service, ['2.7 × 3.5 in', '3 × 4 in']).join(' · ')} or enter another size.`, true),
+        select('magnetShape', 'Shape', ['Rectangle', 'Rounded rectangle', 'Custom shape']),
+        artworkNotes('Artwork or personalization details', 'Add names, event details, colors, or design notes.'),
+      ];
+  return completeLegacyFields(service, [styleField, ...remainingFields]);
+}
+
 function catalogSizes(service: ServiceItem, fallback: string[]) {
   const sizes = service.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean) ?? [];
   const usableSizes = sizes.filter((size) => !/custom|ask about|made to|sizes vary/i.test(size));
@@ -183,6 +280,9 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
   if (service.id === 'document-printing') return withDocumentPrintFields(service);
   if (service.id === 'sintra-board') return withSintraBoardFields(service);
   if (service.id === 'custom-keychains') return withKeychainFields(service);
+  if (service.id === 'laser-engraving') return withLaserEngravingFields(service);
+  if (service.id === 'a4-calendar') return withCalendarFields(service);
+  if (service.id === 'refrigerator-magnets') return withMagnetFields(service);
   if (service.orderFormConfigured) return completeLegacyFields(service, service.orderFields ?? []);
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
@@ -222,27 +322,6 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
       return withDocumentPrintFields(service);
     case 'sintra-board':
       return withSintraBoardFields(service);
-    case 'laser-engraving':
-      return [
-        select('engravingItem', 'Item to engrave', ['Bamboo hairbrush', 'Bamboo pen', 'Plaque', 'Other']),
-        { ...textarea('engravingText', 'Engraving text or artwork details', 'Enter the exact text, name, or describe the artwork.', true), requiredWithoutArtwork: true, helperText: 'Enter the text or attach a logo/artwork file.' },
-        select('engravingPlacement', 'Engraving placement', ['Front handle', 'Back handle', 'Center', 'Confirm with shop']),
-        select('engravingFont', 'Engraving style', ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop']),
-      ];
-    case 'a4-calendar':
-      return [
-        select('calendarSize', 'Calendar size', catalogSizes(service, ['A4', 'A3 Wall'])),
-        { key: 'calendarYear', label: 'Calendar year', kind: 'text', placeholder: 'For example, 2027', required: true, validation: 'calendar-year', maxLength: 4 },
-        text('calendarHeader', 'Header title or name', 'Name, family title, business name, or event.'),
-        artworkNotes('Photo or calendar design details', 'Describe the photo, header, or theme, or attach a file.'),
-      ];
-    case 'refrigerator-magnets':
-      return [
-        select('magnetStyle', 'Magnet style', ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet']),
-        text('magnetDimensions', 'Magnet size', `Catalog sizes: ${catalogSizes(service, ['2.7 × 3.5 in', '3 × 4 in']).join(' · ')} or enter another size.`, true),
-        select('magnetShape', 'Shape', ['Rectangle', 'Rounded rectangle', 'Custom shape']),
-        artworkNotes('Artwork or personalization details', 'Add names, event details, colors, or design notes.'),
-      ];
     case 't-shirt-printing':
       return [
         text('shirtColor', 'Shirt color', 'Enter preferred shirt color.', true),
