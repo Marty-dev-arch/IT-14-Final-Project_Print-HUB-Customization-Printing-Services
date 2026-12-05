@@ -37,6 +37,10 @@ interface PendingAdminReply {
 
 const CHAT_THEME = { bubbleBg: '#E0F2FE', bubbleText: '#0C4A6E', btnBg: '#0EA5E9' };
 
+function hasPhotoAttachment(source?: string): boolean {
+  return Boolean(source && !source.startsWith('data:application/') && !source.startsWith('data:text/plain;'));
+}
+
 const ADMIN_EMOJIS = [0x1f44d, 0x1f60a, 0x1f64f, 0x2705, 0x1f4e6, 0x2728].map((cp) =>
   String.fromCodePoint(cp),
 );
@@ -424,9 +428,12 @@ export function MessagesPage() {
                 const active = inq.id === selectedId;
                 const unread = isUnreadForAdmin(inq);
                 const lastResp = inq.responses[inq.responses.length - 1];
-                const rawPreview = lastResp
-                  ? lastResp.responseText || 'Sent a photo'
-                  : inq.message;
+                let rawPreview = inq.message;
+                if (lastResp?.imageDataUrl) {
+                  rawPreview = hasPhotoAttachment(lastResp.imageDataUrl) ? 'Sent a photo' : 'Sent an attachment';
+                } else if (lastResp) {
+                  rawPreview = lastResp.responseText || 'Sent a photo';
+                }
                 const previewText =
                   lastResp?.senderRole === 'admin' ? `You: ${rawPreview}` : rawPreview;
 
@@ -564,6 +571,9 @@ export function MessagesPage() {
                 {visibleResponses.map((resp) => {
                   const isAdmin = resp.senderRole === 'admin';
                   const pending = pendingReplies.find((item) => item.response.id === resp.id);
+                  const hidePhotoCaption = hasPhotoAttachment(resp.imageDataUrl)
+                    && resp.responseText?.trim().toLocaleLowerCase() === 'sent attachment';
+                  const visibleResponseText = hidePhotoCaption ? '' : resp.responseText;
                   return (
                     <div
                       key={resp.id}
@@ -583,7 +593,7 @@ export function MessagesPage() {
                           <ChatImageAttachment src={resp.imageDataUrl} alt="Message attachment" />
                         )
                       )}
-                      {resp.responseText && (
+                      {visibleResponseText && (
                         <div
                           style={
                             isAdmin
@@ -596,7 +606,7 @@ export function MessagesPage() {
                               : 'rounded-tl-sm border border-[#DCE8ED] bg-white text-[#151515]'
                           }`}
                         >
-                          <p className="whitespace-pre-wrap">{resp.responseText}</p>
+                          <p className="whitespace-pre-wrap">{visibleResponseText}</p>
                         </div>
                       )}
                       <span className="px-1 text-[11px] text-[#858585] tabular-nums">

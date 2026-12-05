@@ -68,6 +68,10 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
+function hasPhotoAttachment(source?: string): boolean {
+  return Boolean(source && !source.startsWith('data:application/') && !source.startsWith('data:text/plain;'));
+}
+
 interface IntakeMessage {
   id: string;
   sender: 'studio' | 'customer';
@@ -1404,6 +1408,9 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
 
             {displayedResponses.map((response) => {
               const isCustomer = response.senderRole === 'customer';
+              const hidePhotoCaption = hasPhotoAttachment(response.imageDataUrl)
+                && response.responseText?.trim().toLocaleLowerCase() === 'sent attachment';
+              const visibleResponseText = hidePhotoCaption ? '' : response.responseText;
               const isSeen = isCustomer && isSeenByAdmin(response.respondedAt);
               const autoReply = botRepliesByResponseId[response.id];
               const pending = pendingCustomerMessages.find((item) => item.response.id === response.id);
@@ -1415,9 +1422,9 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
                       {response.imageDataUrl && (
                         <AttachmentImageFrame src={response.imageDataUrl} alt="Chat attachment" />
                       )}
-                      {response.responseText && (
+                      {visibleResponseText && (
                         <div className="max-w-[85%] rounded-[18px] rounded-tr-[6px] bg-[#38BDF8] px-4 py-2.5 text-[13.5px] leading-relaxed text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.06)]">
-                          <p className="whitespace-pre-wrap break-words">{response.responseText}</p>
+                          <p className="whitespace-pre-wrap break-words">{visibleResponseText}</p>
                         </div>
                       )}
                       <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B6B6B]">
@@ -1445,9 +1452,9 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
                         {response.imageDataUrl && (
                           <AttachmentImageFrame src={response.imageDataUrl} alt="Chat attachment" />
                         )}
-                        {response.responseText && (
+                        {visibleResponseText && (
                           <div className="rounded-[18px] rounded-tl-[6px] border border-[#ECECEC] bg-white px-4 py-2.5 text-[13.5px] leading-relaxed text-[#151515] shadow-[0_3px_12px_rgba(21,21,21,0.06)]">
-                            <p className="whitespace-pre-wrap break-words">{response.responseText}</p>
+                            <p className="whitespace-pre-wrap break-words">{visibleResponseText}</p>
                           </div>
                         )}
                         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B6B6B]">
