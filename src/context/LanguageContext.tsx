@@ -329,6 +329,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Browse services': 'Tingnan ang mga serbisyo',
   'Request history': 'Kasaysayan ng mga kahilingan',
   'Review submitted': 'Naipadala na ang review',
+  'Request Again': 'Humiling muli',
   'Leave a review': 'Mag-iwan ng review',
   'Close review': 'Isara ang review',
   'Review order': 'I-review ang order',

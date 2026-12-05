@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ClipboardList, Clock3, FileText, Star } from 'lucide-react';
+import { ArrowRight, ClipboardList, Clock3, FileText, RotateCcw, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '../../components/StatusBadge';
 import { VerifiedServiceReviewForm } from '../../components/VerifiedServiceReviewForm';
@@ -242,6 +242,22 @@ function RequestCard({
             />}
           </>
         )}
+      </div>}
+      {inquiry.status === 'Completed' && <div className="mt-4 flex justify-end border-t border-[#edf1f3] pt-4">
+        <Link
+          to="/request"
+          state={{
+            serviceId: inquiry.serviceId,
+            draft: {
+              text: '',
+              quantity: inquiry.quantity ?? 1,
+              serviceNames: [serviceName ?? inquiry.serviceId],
+            },
+          }}
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"
+        >
+          <RotateCcw size={15} aria-hidden="true" /> {t('Request Again')}
+        </Link>
       </div>}
     </article>
   );
