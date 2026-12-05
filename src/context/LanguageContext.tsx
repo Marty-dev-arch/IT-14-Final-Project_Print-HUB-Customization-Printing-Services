@@ -487,7 +487,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Engraving & Signage': 'Ukit at Karatula',
   'Physical Service': 'Mga Serbisyong Pisikal',
   'In-person services': 'Mga serbisyong ginagawa sa shop',
-  'Bring documents, photos, or your own T-shirt to the shop for these services.': 'Dalhin sa shop ang mga dokumento, larawan, o sarili mong T-shirt para sa mga serbisyong ito.',
+  'These services are available in person at the shop. Prices are shown on each card.': 'Available ang mga serbisyong ito nang personal sa shop. Makikita ang presyo sa bawat card.',
   'Personalized gifts': 'Mga Regalong May Personal na Disenyo',
   'Custom projects': 'Mga Custom na Proyekto',
   'Sintra Board Printing': 'Paglimbag sa Sintra Board',

@@ -68,7 +68,7 @@ export function ServicesPage() {
   const physicalServices = visibleServices.filter((service) => service.category === 'physical-services');
   const otherServices = visibleServices.filter((service) => service.category !== 'physical-services');
   const renderServiceGrid = (items: typeof visibleServices) => (
-    <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {items.map((service, index) => (
         <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full">
           <ServiceCatalogCard service={service} />
@@ -80,7 +80,7 @@ export function ServicesPage() {
   return (
     <main className="py-14 sm:py-16 lg:py-[4.375rem]">
       <section aria-labelledby="what-we-print-title">
-        <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6">
           <header className="mx-auto max-w-xl text-center">
             <h1 id="what-we-print-title" className="heading-style-h1">
               {t('A good idea, in any format.')}
@@ -174,7 +174,7 @@ export function ServicesPage() {
                       {t('Physical service')}
                     </h2>
                     <p className="mt-2 text-sm leading-6 text-[#687b84]">
-                      {t('Bring documents, photos, or your own T-shirt to the shop for these services.')}
+                      {t('These services are available in person at the shop. Prices are shown on each card.')}
                     </p>
                   </header>
                   {renderServiceGrid(physicalServices)}

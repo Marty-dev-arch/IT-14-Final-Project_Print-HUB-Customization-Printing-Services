@@ -242,8 +242,8 @@ export function PublicLayout() {
         {t('Skip to content')}
       </a>
       <header className="relative z-40 bg-transparent py-3.5 lg:sticky lg:top-0">
-        <div className="public-header-content relative mx-auto flex max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Left floating glassmorphic pill: Brand logo + inline navigation (no blue underline indicator) */}
+        <div className="public-header-content relative mx-auto flex max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6">
+          {/* Restored header pill: brand and primary links together, with account actions on the right. */}
           <div className="flex items-center gap-8 rounded-xl border border-white/70 bg-white/75 px-5 py-2.5 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
             <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
               <BrandLogo size="md" className="public-header-brand" />
@@ -256,8 +256,8 @@ export function PublicLayout() {
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) =>
-                    `rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors hover:bg-[#F3F4F6] hover:text-black ${
-                      isActive ? 'text-black font-semibold' : 'text-[#525252]'
+                    `relative rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors after:absolute after:bottom-0 after:left-3 after:h-0.5 after:w-7 after:rounded-full after:bg-[#38BDF8] after:transition-transform hover:bg-[#F3F4F6] hover:text-black ${
+                      isActive ? 'font-semibold text-black after:scale-x-100' : 'text-[#525252] after:scale-x-0'
                     }`
                   }
                 >
@@ -278,7 +278,7 @@ export function PublicLayout() {
                 aria-expanded={notificationsOpen}
                 aria-label={unreadNotifications ? `${t('Notifications')}, ${unreadNotifications} ${t('unread')}` : t('Notifications')}
                 title={t('Notifications')}
-                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-black/5 cursor-pointer ${notificationsOpen ? 'bg-black/5' : ''}`}
+                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[#e8f1ed] text-[var(--ink-strong)] transition-colors hover:bg-[#dde9e4] cursor-pointer ${notificationsOpen ? 'bg-[#dde9e4]' : ''}`}
               >
                 <DuotoneBellIcon className="h-5 w-5" aria-hidden="true" />
                 {unreadNotifications > 0 && customerSession && (

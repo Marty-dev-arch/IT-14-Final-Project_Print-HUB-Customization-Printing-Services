@@ -1185,6 +1185,10 @@ export function createPublicRouter(store: BackendStore): Router {
     const selectedService = selectedServiceId === 'General Inquiry'
       ? undefined
       : (await store.getServices()).find((service) => service.id === selectedServiceId);
+    if (selectedService?.category === 'physical-services') {
+      res.status(400).json({ error: 'This service is available in person at the shop and cannot be requested online.' });
+      return;
+    }
     const submittedContact = cleanText(body.contactInfo);
     const contactInfo = selectedService
       ? (isValidPhPhone(submittedContact) ? submittedContact : signedInCustomer?.phoneNumber ?? '')
@@ -1206,6 +1210,51 @@ export function createPublicRouter(store: BackendStore): Router {
 
     const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
     const configuredServiceFields = selectedService?.orderFields ?? [];
+    const activeCalendarTemplates = selectedService?.calendarTemplates?.filter((template) => template.isActive) ?? [];
+    const calendarFields: ServiceOrderFieldRecord[] = selectedServiceId === 'a4-calendar' && selectedService
+      ? [
+          ...(activeCalendarTemplates.length ? [{
+            key: 'calendarTemplate', label: 'Template', kind: 'select' as const,
+            options: activeCalendarTemplates.map((template) => template.name),
+            defaultValue: activeCalendarTemplates[0]!.name, required: true,
+          }] : []),
+          ...(selectedService.orderFormConfigured
+            ? configuredServiceFields.filter((field) => field.key !== 'calendarTemplate')
+            : configuredServiceFields.length ? configuredServiceFields : [
+                { key: 'calendarYear', label: 'Calendar year', kind: 'text' as const, placeholder: 'For example, 2027', required: true, validation: 'calendar-year' as const, maxLength: 4 },
+                { key: 'calendarHeader', label: 'Header title or name', kind: 'text' as const, placeholder: 'Name, family title, business name, or event.' },
+                { key: 'artworkDetails', label: 'Photo or calendar design details', kind: 'textarea' as const, placeholder: 'Describe the photo, header, or theme, or attach a file.', requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+              ]).filter((field) => field.key !== 'calendarTemplate'),
+        ]
+      : [];
+    const configuredMagnetStyle = configuredServiceFields.find((field) => field.key === 'magnetStyle');
+    const configuredMagnetOptions = configuredMagnetStyle?.options?.map((option) => option.trim()).filter(Boolean);
+    const magnetStyleOptions = configuredMagnetOptions?.length
+      ? configuredMagnetOptions
+      : ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet'];
+    const magnetStyleField: ServiceOrderFieldRecord = {
+      ...(configuredMagnetStyle ?? {}),
+      key: 'magnetStyle',
+      label: configuredMagnetStyle?.label || 'Magnet style',
+      kind: 'select',
+      options: magnetStyleOptions,
+      defaultValue: configuredMagnetStyle?.defaultValue && magnetStyleOptions.includes(configuredMagnetStyle.defaultValue)
+        ? configuredMagnetStyle.defaultValue
+        : magnetStyleOptions[0],
+      required: true,
+    };
+    const magnetFields: ServiceOrderFieldRecord[] = selectedServiceId === 'refrigerator-magnets' && selectedService
+      ? [
+          magnetStyleField,
+          ...(selectedService.orderFormConfigured || configuredServiceFields.length
+            ? configuredServiceFields.filter((field) => field.key !== 'magnetStyle')
+            : [
+                { key: 'magnetDimensions', label: 'Magnet size', kind: 'text' as const, placeholder: 'Catalog sizes: 2.7 × 3.5 in · 3 × 4 in or enter another size.', required: true },
+                { key: 'magnetShape', label: 'Shape', kind: 'select' as const, options: ['Rectangle', 'Rounded rectangle', 'Custom shape'], required: true },
+                { key: 'artworkDetails', label: 'Artwork or personalization details', kind: 'textarea' as const, placeholder: 'Add names, event details, colors, or design notes.', requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+              ]),
+        ]
+      : [];
     const documentPrintManagedKeys = new Set([
       'printSize', 'colorMode', 'customColorDetails', 'printSides', 'paperType',
       'pageCount', 'coloredPageCount', 'numberOfCopies', 'artworkDetails', 'artworkUpload',
@@ -1314,7 +1363,11 @@ export function createPublicRouter(store: BackendStore): Router {
       if (!configuredLaserKeys.has('engravingPlacement')) laserFields.push(laserPlacementField);
       if (!configuredLaserKeys.has('engravingFont')) laserFields.push(laserEngravingFontField);
     }
-    const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
+    const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'a4-calendar' && selectedService
+      ? calendarFields
+      : selectedServiceId === 'refrigerator-magnets' && selectedService
+        ? magnetFields
+      : selectedServiceId === 'document-printing' && selectedService
       ? [
           { key: 'paperType', label: 'Paper Type', kind: 'select' as const, options: ['A2', 'A4', 'A3', 'Short', 'Long'], required: true },
           { key: 'pageCount', label: 'How many pages?', kind: 'number' as const, placeholder: 'Enter the total number of pages.', required: true, min: 1, max: 9999, validation: 'positive-whole-number' as const },
@@ -1470,7 +1523,7 @@ export function createPublicRouter(store: BackendStore): Router {
       selectedServiceOrderFields,
       rawOrderAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
-      Boolean(selectedService && !['document-printing', 'sintra-board', 'laser-engraving'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
+      Boolean(selectedService && !['document-printing', 'sintra-board', 'laser-engraving', 'a4-calendar', 'refrigerator-magnets'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });

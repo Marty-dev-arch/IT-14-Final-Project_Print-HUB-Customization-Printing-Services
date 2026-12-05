@@ -32,6 +32,13 @@ export interface ServiceOrderFieldAnswer {
   value: string;
 }
 
+export interface CalendarTemplate {
+  id: string;
+  name: string;
+  imageSrc: string;
+  isActive: boolean;
+}
+
 export interface ServiceItem {
   id: string;
   slug: string;
@@ -49,6 +56,7 @@ export interface ServiceItem {
   sizeNote?: string;
   description: string;
   inquiryGuidance: string;
+  calendarTemplates?: CalendarTemplate[];
   orderFields?: ServiceOrderField[];
   /** True only when an administrator has saved a service-specific request form. */
   orderFormConfigured?: boolean;
