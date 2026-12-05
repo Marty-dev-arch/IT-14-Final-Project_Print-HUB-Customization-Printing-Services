@@ -14,6 +14,7 @@ import {
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
 import { KEYCHAIN_SIZE_OPTIONS, type KeychainSizeValue } from '../data/keychainSizeOptions';
+import { getLaserEngravingItem, LASER_ENGRAVING_ITEMS, type LaserEngravingItemValue } from '../data/laserEngravingItems';
 import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
@@ -40,6 +41,8 @@ interface InquiryFormProps {
   onMugPackagingChange?: (packaging: MugPackagingOptionValue) => void;
   selectedKeychainSize?: KeychainSizeValue;
   onKeychainSizeChange?: (size: KeychainSizeValue) => void;
+  selectedLaserEngravingItem?: LaserEngravingItemValue;
+  onLaserEngravingItemChange?: (item: LaserEngravingItemValue) => void;
   onBoardSizeChange?: (size: string) => void;
   onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
@@ -183,6 +186,8 @@ export function InquiryForm({
   onMugPackagingChange,
   selectedKeychainSize,
   onKeychainSizeChange,
+  selectedLaserEngravingItem,
+  onLaserEngravingItemChange,
   onBoardSizeChange,
   onServiceChange,
   existingInquiry,
@@ -261,6 +266,7 @@ export function InquiryForm({
   const isDocumentPrintingOrder = showServiceOrderFields && draft.serviceId === 'document-printing';
   const isSintraBoardOrder = showServiceOrderFields && draft.serviceId === 'sintra-board';
   const isKeychainOrder = showServiceOrderFields && draft.serviceId === 'custom-keychains';
+  const isLaserEngravingOrder = showServiceOrderFields && draft.serviceId === 'laser-engraving';
 
   useEffect(() => {
     if (addressChooserOpen) {
@@ -336,7 +342,24 @@ export function InquiryForm({
     : [], [selectedService, showServiceOrderFields]);
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
     ?? getInitialServiceOrderValues(serviceOrderFields);
-  const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
+  const laserEngravingItem = getLaserEngravingItem(
+    selectedLaserEngravingItem ?? activeServiceFieldValues.engravingItem ?? '',
+  ).value;
+  const laserEngravingPlacementOptions: readonly string[] = getLaserEngravingItem(laserEngravingItem).placementOptions;
+  const currentLaserEngravingPlacement = activeServiceFieldValues.engravingPlacement ?? '';
+  const laserEngravingPlacement = laserEngravingPlacementOptions.includes(currentLaserEngravingPlacement)
+    ? currentLaserEngravingPlacement
+    : laserEngravingPlacementOptions[0] ?? '';
+  const displayedServiceOrderFields = isLaserEngravingOrder
+    ? serviceOrderFields.map((field) => field.key === 'engravingPlacement'
+      ? {
+          ...field,
+          options: [...getLaserEngravingItem(laserEngravingItem).placementOptions],
+          helperText: 'Choose where to engrave the selected item.',
+        }
+      : field)
+    : serviceOrderFields;
+  const visibleServiceOrderFields = getVisibleServiceOrderFields(displayedServiceOrderFields, activeServiceFieldValues);
   const documentPrintPages = Number(activeServiceFieldValues.pageCount);
   const documentPrintColoredPages = Number(activeServiceFieldValues.coloredPageCount);
   const documentPrintCopies = Number(activeServiceFieldValues.numberOfCopies);
@@ -401,6 +424,26 @@ export function InquiryForm({
       };
     });
   }, [activeServiceFieldValues, draft.serviceId, isKeychainOrder, selectedKeychainSize]);
+  useEffect(() => {
+    if (!isLaserEngravingOrder || !selectedLaserEngravingItem) return;
+    const itemPlacements: readonly string[] = getLaserEngravingItem(selectedLaserEngravingItem).placementOptions;
+    setServiceFieldValues((current) => {
+      const existing = current[draft.serviceId] ?? activeServiceFieldValues;
+      const currentPlacement = existing.engravingPlacement ?? '';
+      const placement = itemPlacements.includes(currentPlacement)
+        ? currentPlacement
+        : itemPlacements[0] ?? '';
+      if (existing.engravingItem === selectedLaserEngravingItem && existing.engravingPlacement === placement) return current;
+      return {
+        ...current,
+        [draft.serviceId]: {
+          ...existing,
+          engravingItem: selectedLaserEngravingItem,
+          engravingPlacement: placement,
+        },
+      };
+    });
+  }, [activeServiceFieldValues, draft.serviceId, isLaserEngravingOrder, selectedLaserEngravingItem]);
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
@@ -470,10 +513,17 @@ export function InquiryForm({
     if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
     if (key === 'boardSize') onBoardSizeChange?.(value);
     if (key === 'keychainDimensions') onKeychainSizeChange?.(value as KeychainSizeValue);
+    if (key === 'engravingItem') onLaserEngravingItemChange?.(value as LaserEngravingItemValue);
     const nextValues = {
       ...(serviceFieldValues[draft.serviceId] ?? activeServiceFieldValues),
       [key]: value,
     };
+    if (key === 'engravingItem') {
+      const placements: readonly string[] = getLaserEngravingItem(value).placementOptions;
+      if (!placements.includes(nextValues.engravingPlacement ?? '')) {
+        nextValues.engravingPlacement = placements[0] ?? '';
+      }
+    }
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: nextValues,
@@ -481,6 +531,7 @@ export function InquiryForm({
     setServiceFieldErrors((current) => {
       const next = { ...current };
       delete next[key];
+      if (key === 'engravingItem') delete next.engravingPlacement;
       if (draft.serviceId === 'document-printing' && ['pageCount', 'coloredPageCount'].includes(key)) {
         const pageText = nextValues.pageCount ?? '';
         const coloredText = nextValues.coloredPageCount ?? '';
@@ -716,14 +767,22 @@ export function InquiryForm({
       label: field.label,
       value: field.key === 'mugPackaging'
         ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+        : field.key === 'engravingItem'
+          ? laserEngravingItem
+        : field.key === 'engravingPlacement'
+          ? laserEngravingPlacement
         : field.key === 'keychainDimensions'
           ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
         : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
     const serviceDetails = visibleServiceOrderFields
       .map((field) => {
-        const value = (field.key === 'keychainDimensions'
-          ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
+        const value = (field.key === 'engravingItem'
+          ? laserEngravingItem
+          : field.key === 'engravingPlacement'
+            ? laserEngravingPlacement
+          : field.key === 'keychainDimensions'
+            ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
           : activeServiceFieldValues[field.key])?.trim();
         return value ? `${t(field.label)}: ${value}` : '';
       })
@@ -795,6 +854,10 @@ export function InquiryForm({
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
           ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+          : field.key === 'engravingItem'
+            ? laserEngravingItem
+          : field.key === 'engravingPlacement'
+            ? laserEngravingPlacement
           : field.key === 'keychainDimensions'
             ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
           : activeServiceFieldValues[field.key] ?? '').trim();
@@ -1297,6 +1360,10 @@ export function InquiryForm({
                 const fieldId = `service-order-${mode}-${field.key}`;
                 const fieldValue = field.key === 'mugPackaging'
                   ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+                  : field.key === 'engravingItem'
+                    ? laserEngravingItem
+                  : field.key === 'engravingPlacement'
+                    ? laserEngravingPlacement
                   : field.key === 'keychainDimensions'
                     ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? KEYCHAIN_SIZE_OPTIONS[0].value
                     : activeServiceFieldValues[field.key] ?? '';
@@ -1305,7 +1372,7 @@ export function InquiryForm({
                   && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) || (field.key === 'keychainDimensions' && isKeychainOrder) ? (
+                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) || (field.key === 'keychainDimensions' && isKeychainOrder) || (field.key === 'engravingItem' && isLaserEngravingOrder) ? (
                       <span id={`${fieldId}-label`} className="text-sm font-semibold text-[#222222]">
                         {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
                       </span>
@@ -1386,6 +1453,29 @@ export function InquiryForm({
                                 <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
                               </span>
                               <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{option.value}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'engravingItem' && isLaserEngravingOrder ? (
+                      <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {LASER_ENGRAVING_ITEMS.map((item) => {
+                          const selected = laserEngravingItem === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              aria-label={`${t('Select item to engrave')}: ${t(item.value)}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, item.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <img src={item.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                              </span>
+                              <span className={`text-xs font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(item.value)}</span>
                             </button>
                           );
                         })}

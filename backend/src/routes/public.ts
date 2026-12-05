@@ -1250,6 +1250,68 @@ export function createPublicRouter(store: BackendStore): Router {
     if (!sintraFields.some((field) => field.kind === 'artwork')) {
       sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
     }
+    const laserEngravingPlacements: Record<string, string[]> = {
+      'Wooden Hair Brush': ['Brush back', 'Handle'],
+      'Wooden Pen': ['Pen barrel', 'Clip side'],
+      'Wooden Fan': ['Fan panels', 'Handle'],
+    };
+    const laserItemOptions = Object.keys(laserEngravingPlacements);
+    const configuredLaserItem = configuredServiceFields.find((field) => field.key === 'engravingItem');
+    const configuredLaserPlacement = configuredServiceFields.find((field) => field.key === 'engravingPlacement');
+    const laserItemField: ServiceOrderFieldRecord = {
+      ...(configuredLaserItem ?? {}),
+      key: 'engravingItem',
+      label: 'Item to engrave',
+      kind: 'select',
+      options: laserItemOptions,
+      defaultValue: laserItemOptions.includes(configuredLaserItem?.defaultValue ?? '')
+        ? configuredLaserItem?.defaultValue
+        : laserItemOptions[0],
+      required: true,
+      requiredWithoutArtwork: false,
+      condition: undefined,
+    };
+    const laserPlacementField: ServiceOrderFieldRecord = {
+      ...(configuredLaserPlacement ?? {}),
+      key: 'engravingPlacement',
+      label: 'Engraving placement',
+      kind: 'select',
+      options: laserEngravingPlacements['Wooden Hair Brush'],
+      defaultValue: laserEngravingPlacements['Wooden Hair Brush']?.includes(configuredLaserPlacement?.defaultValue ?? '')
+        ? configuredLaserPlacement?.defaultValue
+        : laserEngravingPlacements['Wooden Hair Brush']?.[0],
+      required: true,
+      requiredWithoutArtwork: false,
+      condition: undefined,
+    };
+    const laserEngravingTextField: ServiceOrderFieldRecord = {
+      key: 'engravingText',
+      label: 'Engraving text or design details',
+      kind: 'textarea',
+      placeholder: 'Enter the exact text, name, or describe the artwork.',
+      required: true,
+      requiredWithoutArtwork: true,
+      helperText: 'Enter the text or attach a logo/artwork file.',
+    };
+    const laserEngravingFontField: ServiceOrderFieldRecord = {
+      key: 'engravingFont',
+      label: 'Engraving style',
+      kind: 'select',
+      options: ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop'],
+      required: true,
+    };
+    const laserFields: ServiceOrderFieldRecord[] = configuredServiceFields.length
+      ? configuredServiceFields
+        .filter((field) => field.key !== 'preferredDate' && !field.label.trim().toLowerCase().startsWith('preferred date'))
+        .map((field) => field.key === 'engravingItem' ? laserItemField : field.key === 'engravingPlacement' ? laserPlacementField : field)
+      : [laserItemField, laserEngravingTextField, laserPlacementField, laserEngravingFontField];
+    if (configuredServiceFields.length) {
+      const configuredLaserKeys = new Set(configuredServiceFields.map((field) => field.key));
+      if (!configuredLaserKeys.has('engravingItem')) laserFields.unshift(laserItemField);
+      if (!configuredLaserKeys.has('engravingText')) laserFields.push(laserEngravingTextField);
+      if (!configuredLaserKeys.has('engravingPlacement')) laserFields.push(laserPlacementField);
+      if (!configuredLaserKeys.has('engravingFont')) laserFields.push(laserEngravingFontField);
+    }
     const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
       ? [
           { key: 'paperType', label: 'Paper Type', kind: 'select' as const, options: ['A2', 'A4', 'A3', 'Short', 'Long'], required: true },
@@ -1279,6 +1341,8 @@ export function createPublicRouter(store: BackendStore): Router {
         ]
       : selectedServiceId === 'sintra-board' && selectedService
         ? sintraFields
+        : selectedServiceId === 'laser-engraving' && selectedService
+          ? laserFields
         : [...configuredServiceFields];
     for (let index = selectedServiceOrderFields.length - 1; index >= 0; index -= 1) {
       const field = selectedServiceOrderFields[index];
@@ -1313,6 +1377,13 @@ export function createPublicRouter(store: BackendStore): Router {
         ? [[answer.key, answer.value] as const]
         : [];
     }));
+    if (selectedServiceId === 'laser-engraving') {
+      const placementField = selectedServiceOrderFields.find((field) => field.key === 'engravingPlacement');
+      if (placementField) {
+        placementField.options = laserEngravingPlacements[submittedOrderValues.get('engravingItem') ?? '']
+          ?? laserEngravingPlacements['Wooden Hair Brush'];
+      }
+    }
     const submittedMessage = cleanText(body.message);
     const savedMessage = selectedServiceId === 'sintra-board'
       ? submittedMessage.split(/\r?\n/)
@@ -1397,7 +1468,7 @@ export function createPublicRouter(store: BackendStore): Router {
       selectedServiceOrderFields,
       rawOrderAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
-      Boolean(selectedService && !['document-printing', 'sintra-board'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
+      Boolean(selectedService && !['document-printing', 'sintra-board', 'laser-engraving'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });
