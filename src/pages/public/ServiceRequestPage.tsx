@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ALL_SERVICES } from '../../data/services';
 import { InquiryForm } from '../../components/InquiryForm';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
@@ -28,6 +29,9 @@ export function ServiceRequestPage() {
     ?? services.find((item) => item.slug === serviceSlug);
   const [selectedServiceId, setSelectedServiceId] = useState(routeService?.id ?? '');
   const service = services.find((item) => item.id === selectedServiceId) ?? routeService;
+  const isMugOrder = service?.id === 'mug-customization';
+  const defaultServiceImage = ALL_SERVICES.find((item) => item.id === service?.id)?.imageSrc;
+  const hasCustomServiceImage = Boolean(service?.imageSrc && service.imageSrc !== defaultServiceImage);
   const draft = state?.draft ?? (routeService ? {
     text: `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`,
     quantity: 1,
@@ -37,6 +41,9 @@ export function ServiceRequestPage() {
     ? `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`
     : '';
   const initialMessage = draft && draft.text.trim() !== defaultDraftText.trim() ? draft.text : '';
+  const [mugImageSelection, setMugImageSelection] = useState<'no-box' | 'with-box' | 'service'>(() =>
+    isMugOrder && hasCustomServiceImage ? 'service' : 'no-box',
+  );
 
   useEffect(() => {
     setSelectedServiceId(routeService?.id ?? '');
@@ -44,12 +51,12 @@ export function ServiceRequestPage() {
 
   useEffect(() => {
     setMugPackaging('no-box');
-  }, [location.key, service?.id]);
+    setMugImageSelection(isMugOrder && hasCustomServiceImage ? 'service' : 'no-box');
+  }, [location.key, service?.id, service?.imageSrc, isMugOrder, hasCustomServiceImage]);
 
   if (!service || !draft) return <Navigate to="/services" replace />;
 
   const productTitle = service.serviceName;
-  const isMugOrder = service.id === 'mug-customization';
   const priceGuide = isMugOrder
     ? mugPackaging === 'with-box' ? '₱150 per mug' : '₱120 per mug'
     : service.id === 'document-printing' ? '₱5–₱10 per page' : service.pricePhp;
@@ -58,7 +65,9 @@ export function ServiceRequestPage() {
     { value: 'with-box', title: 'With Box', price: '₱150 per mug', image: '/products/mug-with-box.jpg' },
   ] as const;
   const serviceImage = isMugOrder
-    ? mugPackagingOptions.find((option) => option.value === mugPackaging)?.image ?? mugPackagingOptions[0].image
+    ? mugImageSelection === 'service' && hasCustomServiceImage
+      ? service.imageSrc!
+      : mugPackagingOptions.find((option) => option.value === mugPackaging)?.image ?? mugPackagingOptions[0].image
     : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
   const shareUrl = `${window.location.origin}/services/${service.slug}`;
 
@@ -117,14 +126,14 @@ export function ServiceRequestPage() {
           {isMugOrder ? (
             <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Mug packaging images')}>
               {mugPackagingOptions.map((option) => {
-                const isSelected = mugPackaging === option.value;
+                const isSelected = mugImageSelection === option.value;
                 return (
                   <button
                     key={option.value}
                     type="button"
                     aria-pressed={isSelected}
                     aria-label={`${t('View')} ${t(option.title)} ${t('mug image')}`}
-                    onClick={() => setMugPackaging(option.value)}
+                    onClick={() => { setMugPackaging(option.value); setMugImageSelection(option.value); }}
                     className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${isSelected ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
                   >
                     <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
@@ -135,6 +144,20 @@ export function ServiceRequestPage() {
                   </button>
                 );
               })}
+              {hasCustomServiceImage && (
+                <button
+                  type="button"
+                  aria-pressed={mugImageSelection === 'service'}
+                  aria-label={`${t('View')} ${t('Service image')}`}
+                  onClick={() => setMugImageSelection('service')}
+                  className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${mugImageSelection === 'service' ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
+                >
+                  <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
+                    <img src={service.imageSrc} alt="" aria-hidden="true" className="h-full w-full object-contain" />
+                  </span>
+                  <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{t('Service image')}</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-3 flex items-center gap-3">

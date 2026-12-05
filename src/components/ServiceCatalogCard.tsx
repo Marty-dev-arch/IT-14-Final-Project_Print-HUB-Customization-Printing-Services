@@ -3,6 +3,7 @@ import { ArrowRight, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
+import { ALL_SERVICES } from '../data/services';
 import type { ServiceItem } from '../types/domain';
 
 const SERVICE_GALLERY_IMAGES: Record<string, string[]> = {
@@ -26,8 +27,12 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const { favoriteServiceIds, toggleFavoriteService } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
   const price = getPriceParts(service.pricePhp);
-  const images = SERVICE_GALLERY_IMAGES[service.id]
-    ?? [service.imageSrc].filter((image): image is string => Boolean(image));
+  const savedGallery = SERVICE_GALLERY_IMAGES[service.id];
+  const defaultImage = ALL_SERVICES.find((item) => item.id === service.id)?.imageSrc;
+  const serviceImageWasUpdated = Boolean(service.imageSrc && service.imageSrc !== defaultImage);
+  const images = savedGallery
+    ? [...(serviceImageWasUpdated && service.imageSrc ? [service.imageSrc] : []), ...savedGallery]
+    : [service.imageSrc].filter((image): image is string => Boolean(image));
   const loopedImages = images.length > 1 ? [...images, ...images] : images;
   const [isHovered, setIsHovered] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);

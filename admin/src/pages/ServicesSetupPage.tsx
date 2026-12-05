@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Check, ImagePlus, Pencil, Search, Trash2, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { ALL_SERVICES } from '../../../src/data/services';
 import { getServiceOrderFields } from '../../../src/data/serviceOrderFields';
@@ -61,6 +61,76 @@ const ORDER_FIELD_KINDS: Array<{ value: ServiceOrderFieldKind; label: string }> 
   { value: 'artwork', label: 'Artwork upload' },
 ];
 
+const MAX_SERVICE_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_SAVED_SERVICE_IMAGE_BYTES = 450 * 1024;
+const SERVICE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+async function compressServiceImage(file: File): Promise<string> {
+  let image: CanvasImageSource;
+  let width: number;
+  let height: number;
+  let cleanup = () => {};
+
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file);
+    image = bitmap;
+    width = bitmap.width;
+    height = bitmap.height;
+    cleanup = () => bitmap.close();
+  } else {
+    const objectUrl = URL.createObjectURL(file);
+    const element = new Image();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        element.onload = () => resolve();
+        element.onerror = () => reject(new Error('This image could not be opened. Try another JPG, PNG, or WebP image.'));
+        element.src = objectUrl;
+      });
+    } catch (error) {
+      URL.revokeObjectURL(objectUrl);
+      throw error;
+    }
+    image = element;
+    width = element.naturalWidth;
+    height = element.naturalHeight;
+    cleanup = () => URL.revokeObjectURL(objectUrl);
+  }
+
+  try {
+    if (!width || !height) throw new Error('This image could not be opened. Try another JPG, PNG, or WebP image.');
+    let scale = Math.min(1, 1600 / Math.max(width, height));
+    let quality = 0.84;
+    for (let attempt = 0; attempt < 14; attempt += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('This browser could not prepare the image. Try a different image.');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (!blob) throw new Error('This browser could not prepare the image. Try a different image.');
+      if (blob.size <= MAX_SAVED_SERVICE_IMAGE_BYTES) {
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The prepared image could not be read. Try again.'));
+          reader.onerror = () => reject(new Error('The prepared image could not be read. Try again.'));
+          reader.readAsDataURL(blob);
+        });
+      }
+      if (quality > 0.58) quality -= 0.08;
+      else {
+        scale *= 0.82;
+        quality = 0.82;
+      }
+    }
+    throw new Error('This image could not be reduced enough to save. Choose a smaller image and try again.');
+  } finally {
+    cleanup();
+  }
+}
+
 function newOrderField(kind: ServiceOrderFieldKind, index: number): ServiceOrderField {
   const labels: Record<ServiceOrderFieldKind, string> = {
     text: 'New text field', textarea: 'Additional details', number: 'Quantity or size',
@@ -85,6 +155,7 @@ export function ServicesSetupPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/services'));
   const [saving, setSaving] = useState(false);
+  const [processingImage, setProcessingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -121,7 +192,7 @@ export function ServicesSetupPage() {
 
   async function saveService(event: FormEvent) {
     event.preventDefault();
-    if (!editing || saving) return;
+    if (!editing || saving || processingImage) return;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -145,6 +216,28 @@ export function ServicesSetupPage() {
 
   function updateEditing<K extends keyof ServiceItem>(key: K, value: ServiceItem[K]) {
     setEditing((current) => current ? { ...current, [key]: value } : current);
+  }
+
+  async function selectServiceImage(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    if (!SERVICE_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      setError('Choose an image in JPG, PNG, or WebP format.');
+      return;
+    }
+    if (file.size > MAX_SERVICE_UPLOAD_BYTES) {
+      setError('This image is larger than 8 MB. Choose a smaller image and try again.');
+      return;
+    }
+    setProcessingImage(true);
+    try {
+      const imageSrc = await compressServiceImage(file);
+      updateEditing('imageSrc', imageSrc);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to prepare this image. Choose another image and try again.');
+    } finally {
+      setProcessingImage(false);
+    }
   }
 
   function updateOrderField(index: number, patch: Partial<ServiceOrderField>) {
@@ -333,7 +426,44 @@ export function ServicesSetupPage() {
                 <Field label="Size or options"><input maxLength={160} value={editing.sizeNote ?? ''} onChange={(event) => updateEditing('sizeNote', event.target.value)} className={inputClass} /></Field>
                 <Field label="Description" className="sm:col-span-2"><textarea rows={3} maxLength={1000} value={editing.description} onChange={(event) => updateEditing('description', event.target.value)} className={inputClass} /></Field>
                 <Field label="Inquiry guidance" className="sm:col-span-2"><textarea rows={2} maxLength={500} value={editing.inquiryGuidance} onChange={(event) => updateEditing('inquiryGuidance', event.target.value)} className={inputClass} /></Field>
-                <Field label="Image path"><input maxLength={500} placeholder="/services/example.jpg" value={editing.imageSrc ?? ''} onChange={(event) => updateEditing('imageSrc', event.target.value)} className={inputClass} /></Field>
+                <div className="sm:col-span-2">
+                  <span className="block text-xs font-semibold text-[#536F79]">Service image</span>
+                  <div className="mt-1.5 grid gap-3 rounded-2xl border border-[#DCE8ED] bg-[#F8FBFC] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(13rem,0.8fr)] sm:items-center sm:p-4">
+                    <div className="aspect-[16/9] max-h-64 overflow-hidden rounded-xl border border-[#DCE8ED] bg-white">
+                      {editing.imageSrc ? (
+                        <img src={editing.imageSrc} alt={`${editing.serviceName} image preview`} className="h-full w-full object-contain" />
+                      ) : (
+                        <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: editing.pastelHex }}>
+                          <ServiceArtwork serviceId={editing.id} pastelHex={editing.pastelHex} className="max-h-full max-w-[180px]" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-2.5">
+                      <label htmlFor="service-image-upload" className={`inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-white px-4 py-2.5 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F0FBFD] sm:w-auto ${processingImage ? 'pointer-events-none opacity-60' : ''}`}>
+                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                        {processingImage ? 'Preparing image…' : editing.imageSrc ? 'Replace image' : 'Upload image'}
+                        <input
+                          id="service-image-upload"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="sr-only"
+                          disabled={processingImage}
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            void selectServiceImage(file);
+                          }}
+                        />
+                      </label>
+                      <p className="text-xs leading-5 text-[#667982]">JPG, PNG, or WebP · up to 8 MB. The image is optimized before it is saved.</p>
+                      {processingImage && <p className="text-xs font-medium text-[#087fa1]" role="status">Preparing image preview…</p>}
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <Field label="Image URL or path (optional)"><input disabled={processingImage} maxLength={500} placeholder="/services/example.jpg or https://…" value={editing.imageSrc?.startsWith('data:image/') ? '' : editing.imageSrc ?? ''} onChange={(event) => updateEditing('imageSrc', event.target.value)} className={inputClass} /></Field>
+                    {editing.imageSrc?.startsWith('data:image/') && <p className="mt-1 text-[11px] text-[#667982]">An uploaded image is selected. Paste a URL or path here to use it instead.</p>}
+                  </div>
+                </div>
                 <Field label="Accent"><select value={editing.accent} onChange={(event) => updateEditing('accent', event.target.value as ServiceItem['accent'])} className={inputClass}><option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="yellow">Yellow</option></select></Field>
                 <Field label="Card color">
                   <div className="flex h-11 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-white px-3">
@@ -436,7 +566,7 @@ export function ServicesSetupPage() {
               <p className="text-xs text-[#667982]">The base price is used for automatic inquiry estimates.</p>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
-                <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
+                <button type="submit" disabled={saving || processingImage} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
                   <Check className="h-4 w-4" aria-hidden="true" />{saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>

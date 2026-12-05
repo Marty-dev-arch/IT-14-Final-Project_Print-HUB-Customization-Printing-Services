@@ -245,6 +245,7 @@ export interface ReviewRecord {
 export interface BackendStore {
   getServices(): Promise<ServiceRecord[]>;
   getServiceOverrides(): Promise<ServiceRecord[]>;
+  saveServiceImage(serviceId: string, imageDataUrl: string): Promise<string>;
   saveServiceOverride(service: ServiceRecord): Promise<void>;
   listAdmins(): Promise<AdminRecord[]>;
   listCustomerAccounts(search?: string): Promise<CustomerAccountRecord[]>;

@@ -6,7 +6,7 @@ import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
-import { SERVICES } from '../../data/services';
+import { SERVICES as DEFAULT_SERVICES } from '../../data/services';
 import { apiUrl } from '../../lib/api';
 import type { ChatDraftPayload } from '../../types/domain';
 import './customer-login.css';
@@ -58,7 +58,7 @@ declare global {
 
 export function CustomerLoginPage() {
   const { t } = useLanguage();
-  const { customerSession, signInCustomerWithGoogle, signInCustomerWithEmail, signOutCustomer } = useAppStore();
+  const { services, customerSession, signInCustomerWithGoogle, signInCustomerWithEmail, signOutCustomer } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
   const [authMode, setAuthMode] = useState<CustomerAuthMode>(() =>
@@ -78,8 +78,12 @@ export function CustomerLoginPage() {
     ? requestedReturnTo
     : '/';
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
-  const authShowcaseServices = SERVICES.flatMap((service) => {
-    const imageSrc = AUTH_SHOWCASE_IMAGE_OVERRIDES[service.id] ?? service.imageSrc;
+  const authShowcaseServices = services.flatMap((service) => {
+    const defaultImageSrc = DEFAULT_SERVICES.find((item) => item.id === service.id)?.imageSrc;
+    const legacyShowcaseImage = AUTH_SHOWCASE_IMAGE_OVERRIDES[service.id];
+    const imageSrc = legacyShowcaseImage && service.imageSrc === defaultImageSrc
+      ? legacyShowcaseImage
+      : service.imageSrc;
     return imageSrc ? [{ ...service, imageSrc }] : [];
   });
 

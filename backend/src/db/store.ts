@@ -43,6 +43,25 @@ const SERVICE_META: Record<string, { name: string; unit: number | null; reservat
   'customized-printing-services': { name: 'Sintra Plaque - Customize', unit: null, reservation: null },
 };
 
+const SERVICE_IMAGE_BUCKET = 'rjhub-service-images';
+const MAX_SERVICE_IMAGE_BYTES = 450 * 1024;
+
+function decodeServiceImageDataUrl(imageDataUrl: string): { mimeType: string; extension: string; bytes: Buffer } | null {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(imageDataUrl);
+  if (!match || match[2]!.length % 4 !== 0) return null;
+  const mimeType = match[1]!.toLowerCase();
+  const bytes = Buffer.from(match[2]!, 'base64');
+  if (bytes.length === 0 || bytes.length > MAX_SERVICE_IMAGE_BYTES) return null;
+  const hasSignature = mimeType === 'image/jpeg'
+    ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    : mimeType === 'image/png'
+      ? bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+  if (!hasSignature) return null;
+  const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]!;
+  return { mimeType, extension, bytes };
+}
+
 const CUSTOMER_SERVICE_IDS = new Set(Object.keys(SERVICE_META));
 const HIDDEN_SERVICE_IDS = new Set([
   't-shirt-printing',
@@ -475,6 +494,11 @@ export class LocalFileStore implements BackendStore {
       ...override,
       orderFormConfigured: Object.prototype.hasOwnProperty.call(override, 'orderFields'),
     }));
+  }
+
+  async saveServiceImage(_serviceId: string, imageDataUrl: string): Promise<string> {
+    if (!decodeServiceImageDataUrl(imageDataUrl)) throw new Error('The image could not be uploaded. Choose a valid JPG, PNG, or WebP image and try again.');
+    return imageDataUrl;
   }
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {
@@ -1947,6 +1971,7 @@ function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseR
 
 export class SupabaseStore implements BackendStore {
   private readonly db: SupabaseClient;
+  private serviceImageBucketReady?: Promise<void>;
 
   constructor(url: string, serviceRoleKey: string) {
     this.db = createClient(url, serviceRoleKey, {
@@ -2004,6 +2029,48 @@ export class SupabaseStore implements BackendStore {
         orderFormConfigured: Object.prototype.hasOwnProperty.call(config, 'orderFields'),
       });
     });
+  }
+
+  private ensureServiceImageBucket(): Promise<void> {
+    if (this.serviceImageBucketReady) return this.serviceImageBucketReady;
+    this.serviceImageBucketReady = (async () => {
+      const storage = this.db.storage;
+      const { data, error } = await storage.getBucket(SERVICE_IMAGE_BUCKET);
+      if (!error && data) {
+        if (data.public) return;
+        const { error: updateError } = await storage.updateBucket(SERVICE_IMAGE_BUCKET, {
+          public: true,
+          allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+        });
+        if (updateError) throw new Error('Service image storage could not be prepared. Please try again later.');
+        return;
+      }
+      const { error: createError } = await storage.createBucket(SERVICE_IMAGE_BUCKET, {
+        public: true,
+        allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+      });
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw new Error('Service image storage could not be prepared. Please try again later.');
+      }
+    })().catch((error: unknown) => {
+      this.serviceImageBucketReady = undefined;
+      throw error;
+    });
+    return this.serviceImageBucketReady;
+  }
+
+  async saveServiceImage(serviceId: string, imageDataUrl: string): Promise<string> {
+    const image = decodeServiceImageDataUrl(imageDataUrl);
+    if (!image) throw new Error('The image could not be uploaded. Choose a valid JPG, PNG, or WebP image and try again.');
+    await this.ensureServiceImageBucket();
+    const objectPath = `${serviceId}/${crypto.randomUUID()}.${image.extension}`;
+    const { error } = await this.db.storage.from(SERVICE_IMAGE_BUCKET).upload(objectPath, image.bytes, {
+      cacheControl: '31536000',
+      contentType: image.mimeType,
+      upsert: false,
+    });
+    if (error) throw new Error('The image could not be uploaded. Check your connection and try again.');
+    return this.db.storage.from(SERVICE_IMAGE_BUCKET).getPublicUrl(objectPath).data.publicUrl;
   }
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {

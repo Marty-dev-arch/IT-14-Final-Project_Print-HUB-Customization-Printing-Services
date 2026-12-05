@@ -19,6 +19,16 @@ const VALID_SERVICE_CATEGORIES = new Set(['print-paper', 'keepsakes-gifts', 'eng
 const VALID_SERVICE_ACCENTS = new Set(['cyan', 'magenta', 'yellow']);
 const VALID_ORDER_FIELD_KINDS = new Set(['select', 'text', 'number', 'checkbox', 'date', 'textarea', 'artwork']);
 const VALID_ORDER_FIELD_VALIDATIONS = new Set(['whole-number', 'positive-whole-number', 'calendar-year', 'today-or-future']);
+const MAX_SERVICE_IMAGE_BYTES = 450 * 1024;
+
+function isAllowedServiceImage(imageSrc: string): boolean {
+  if (!imageSrc || /^\/services\/[\w./-]+$/.test(imageSrc) || /^https:\/\//i.test(imageSrc)) return true;
+  const match = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(imageSrc);
+  if (!match) return false;
+  const encoded = match[1]!;
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+  return encoded.length % 4 === 0 && encoded.length * 3 / 4 - padding <= MAX_SERVICE_IMAGE_BYTES;
+}
 
 function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
   if (!Array.isArray(value) || value.length > 20) return null;
@@ -135,7 +145,8 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
   const basePricePhp = parseAmount(body.basePricePhp);
   const reservationFeeAmount = parseAmount(body.reservationFeeAmount);
   const safeFields = [serviceName, description, categoryLabel, pricePhp, reservationFeePhp, imageSrc, sizeNote, inquiryGuidance, slug, code];
-  const imageAllowed = !imageSrc || /^\/services\/[\w./-]+$/.test(imageSrc) || /^https:\/\//i.test(imageSrc);
+  const imageAllowed = isAllowedServiceImage(imageSrc);
+  const inlineImage = imageSrc.startsWith('data:image/');
 
   if (
     !isValidId(id) ||
@@ -145,7 +156,7 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     categoryLabel.length < 2 || categoryLabel.length > 80 ||
     !VALID_SERVICE_ACCENTS.has(accent) ||
     !/^#[0-9A-F]{6}$/.test(pastelHex) ||
-    pricePhp.length > 120 || reservationFeePhp.length > 120 || imageSrc.length > 500 ||
+    pricePhp.length > 120 || reservationFeePhp.length > 120 || imageSrc.length > 700_000 || (imageSrc.length > 500 && !inlineImage) ||
     sizeNote.length > 160 || inquiryGuidance.length > 500 ||
     !/^[a-z0-9-]{3,80}$/i.test(slug) || !/^[a-z0-9-]{1,12}$/i.test(code) ||
     Number.isNaN(basePricePhp) || Number.isNaN(reservationFeeAmount) ||
@@ -295,19 +306,35 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         return;
       }
 
-      await store.saveServiceOverride(service);
+      let serviceToSave = service;
+      if (service.imageSrc?.startsWith('data:image/')) {
+        try {
+          serviceToSave = { ...service, imageSrc: await store.saveServiceImage(service.id, service.imageSrc) };
+        } catch (error) {
+          console.error('[backend] Service image upload failed.', {
+            serviceId: service.id,
+            message: error instanceof Error ? error.message : 'Unknown image upload error',
+          });
+          res.status(502).json({
+            error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.',
+          });
+          return;
+        }
+      }
+
+      await store.saveServiceOverride(serviceToSave);
       await store.appendActivityLog({
         actorType: 'admin',
         actorId: req.admin!.id,
         actorIdentity: req.admin!.email,
         category: 'services',
         action: 'SERVICE_SETTINGS_UPDATED',
-        description: `Updated service settings for ${service.serviceName}.`,
+        description: `Updated service settings for ${serviceToSave.serviceName}.`,
         targetType: 'service',
-        targetId: service.id,
-        metadata: { isActive: service.isActive, pricePhp: service.pricePhp },
+        targetId: serviceToSave.id,
+        metadata: { isActive: serviceToSave.isActive, pricePhp: serviceToSave.pricePhp },
       });
-      res.json({ service });
+      res.json({ service: serviceToSave });
     },
   );
 
