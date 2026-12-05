@@ -1996,3 +1996,12 @@
     transition-duration: .01ms;
   }
 }
+
+/* Keep inactive carousel products from showing through the active 3D preview. */
+.home-product-carousel__slide[aria-hidden='true'] {
+  display: none;
+}
+
+.home-product-carousel__slide[aria-hidden='false'] {
+  display: grid;
+}
