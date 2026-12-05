@@ -51,7 +51,7 @@ export function MyRequestsPage() {
     const controller = new AbortController();
     setReviewEligibility({});
     setReviewEligibilityError('');
-    fetch(apiUrl('/api/service-reviews/mine'), { credentials: 'include', signal: controller.signal })
+    fetch(apiUrl('/api/service-reviews/mine'), { credentials: 'include', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json().catch(() => ({})) as { eligibleOrders?: ReviewOrderEligibility[]; error?: string };
         if (!response.ok) throw new Error(payload.error || 'Review options could not be loaded.');
