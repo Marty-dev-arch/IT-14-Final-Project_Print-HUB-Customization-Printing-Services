@@ -44,8 +44,8 @@ export function ContactPage() {
             </div>
           </div>
 
-          {/* Printula Bottom Split: Contact Info Cards on Left, Overlapping Form Card on Right */}
-          <div className="mt-8 grid gap-10 lg:mt-10 lg:grid-cols-12 lg:items-start lg:gap-14">
+          {/* Contact information and a direct-chat card share the space below the banner. */}
+          <div className="mt-8 grid gap-8 lg:mt-10 lg:grid-cols-12 lg:items-start lg:gap-12">
             <div className="lg:col-span-5">
               <h1 className="heading-style-h2 printula-rise">{t('Contact Us')}</h1>
               <p className="text-size-regular printula-rise printula-delay-1 mt-4 max-w-sm">
@@ -82,16 +82,33 @@ export function ContactPage() {
               </div>
             </div>
 
-            <div className="printula-scale-in printula-delay-2 relative z-10 flex items-center justify-center lg:col-span-7 lg:-mt-20">
-              <button
-                type="button"
-                onClick={() => openInquiryChat()}
-                className="btn-printula inline-flex min-h-12 items-center gap-2"
-              >
-                <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                {t('Message Us')}
-                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+            <div className="printula-scale-in printula-delay-2 flex items-start justify-center lg:col-span-7 lg:pt-16">
+              <section className="w-full max-w-xl rounded-2xl border border-[#CDEAF2] bg-gradient-to-br from-[#F0FAFC] to-[var(--paper)] p-6 shadow-[0_16px_44px_rgba(21,33,39,0.07)] sm:p-8">
+                <div className="flex items-start gap-4">
+                  <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#DDF5FA] text-[#087fa1]">
+                    <MessageCircle className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#087fa1]">{t('Direct chat')}</p>
+                    <h2 className="mt-1 text-xl font-semibold leading-snug text-[#151515] sm:text-2xl">{t('Need help with a print request?')}</h2>
+                  </div>
+                </div>
+                <p className="mt-5 text-sm leading-6 text-[#667982] sm:text-base">
+                  {t('Ask about a service, share your requirements, or follow up on a request. Our shop team will reply in the chat.')}
+                </p>
+                <p className="mt-4 rounded-xl border border-[#DCE8ED] bg-white/80 px-4 py-3 text-sm leading-6 text-[#536F79]">
+                  {t('For a quicker answer, include the service name, quantity, size, and preferred date if you know them.')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openInquiryChat()}
+                  className="btn-printula mt-6 inline-flex min-h-12 items-center gap-2"
+                >
+                  <MessageCircle className="h-5 w-5" aria-hidden="true" />
+                  {t('Message Us')}
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </section>
             </div>
           </div>
         </div>
