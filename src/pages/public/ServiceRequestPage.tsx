@@ -3,6 +3,7 @@ import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ALL_SERVICES } from '../../data/services';
 import { InquiryForm } from '../../components/InquiryForm';
+import { ServiceReviewsSection } from '../../components/ServiceReviewsSection';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -290,6 +291,8 @@ export function ServiceRequestPage() {
               }) : undefined}
             />
           </div>
+
+          <ServiceReviewsSection serviceId={service.id} />
 
         </section>
       </div>

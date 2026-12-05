@@ -20,6 +20,7 @@ import type {
   InquiryResponseRecord,
   InquiryStatus,
   ReviewRecord,
+  ServiceReviewRecord,
   SecurityLogRecord,
   ServiceOrderFieldAnswerRecord,
   ServiceRecord,
@@ -336,6 +337,7 @@ interface LocalSnapshot {
   activityLogs: ActivityLogRecord[];
   securityLogs: SecurityLogRecord[];
   reviews: ReviewRecord[];
+  serviceReviews?: ServiceReviewRecord[];
   blogPhotos: BlogPhotoRecord[];
   rateLimits: Record<string, { count: number; resetAt: string }>;
 }
@@ -354,6 +356,7 @@ const EMPTY_SNAPSHOT: LocalSnapshot = {
   activityLogs: [],
   securityLogs: [],
   reviews: [],
+  serviceReviews: [],
   blogPhotos: [],
   rateLimits: {},
 };
@@ -1873,6 +1876,32 @@ export class LocalFileStore implements BackendStore {
     return record;
   }
 
+  async listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]> {
+    return [...(this.data.serviceReviews ?? [])]
+      .filter((review) => review.serviceId === serviceId)
+      .sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
+  }
+
+  async listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]> {
+    return [...(this.data.serviceReviews ?? [])]
+      .filter((review) => review.customerAccountId === customerAccountId)
+      .sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
+  }
+
+  async getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null> {
+    return (this.data.serviceReviews ?? []).find((review) => review.inquiryId === inquiryId) ?? null;
+  }
+
+  async createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord> {
+    if ((this.data.serviceReviews ?? []).some((review) => review.inquiryId === input.inquiryId)) {
+      throw new Error('A review has already been submitted for this order.');
+    }
+    const review: ServiceReviewRecord = { id: crypto.randomUUID(), ...structuredClone(input), createdAt: new Date().toISOString() };
+    this.data.serviceReviews = [review, ...(this.data.serviceReviews ?? [])];
+    this.persist();
+    return review;
+  }
+
   async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {
     return [...(this.data.blogPhotos ?? [])]
       .filter((photo) => !publishedOnly || photo.published)
@@ -1937,6 +1966,20 @@ function mapBlogPhotoRow(row: Record<string, unknown>): BlogPhotoRecord {
     published: Boolean(row.published),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+  };
+}
+
+function mapServiceReviewRow(row: Record<string, unknown>): ServiceReviewRecord {
+  return {
+    id: String(row.id),
+    inquiryId: String(row.inquiry_id),
+    customerAccountId: String(row.customer_account_id),
+    serviceId: String(row.service_id),
+    authorName: String(row.author_name ?? 'Verified customer'),
+    rating: Number(row.rating ?? 0),
+    reviewText: String(row.review_text ?? ''),
+    photoUrls: Array.isArray(row.photo_urls) ? row.photo_urls.filter((url): url is string => typeof url === 'string') : [],
+    createdAt: String(row.created_at),
   };
 }
 
@@ -3970,6 +4013,50 @@ export class SupabaseStore implements BackendStore {
           : input.avatarUrl,
       createdAt: String(data.created_at),
     };
+  }
+
+  async listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]> {
+    const { data, error } = await this.db.from('service_reviews')
+      .select('*')
+      .eq('service_id', serviceId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error('Unable to load service reviews.');
+    return (data ?? []).map((row) => mapServiceReviewRow(row));
+  }
+
+  async listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]> {
+    const { data, error } = await this.db.from('service_reviews')
+      .select('*')
+      .eq('customer_account_id', customerAccountId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error('Unable to load your service reviews.');
+    return (data ?? []).map((row) => mapServiceReviewRow(row));
+  }
+
+  async getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null> {
+    const { data, error } = await this.db.from('service_reviews')
+      .select('*')
+      .eq('inquiry_id', inquiryId)
+      .maybeSingle();
+    if (error) throw new Error('Unable to check this order’s review status.');
+    return data ? mapServiceReviewRow(data) : null;
+  }
+
+  async createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord> {
+    const { data, error } = await this.db.from('service_reviews').insert({
+      inquiry_id: input.inquiryId,
+      customer_account_id: input.customerAccountId,
+      service_id: input.serviceId,
+      author_name: input.authorName,
+      rating: input.rating,
+      review_text: input.reviewText,
+      photo_urls: input.photoUrls,
+    }).select('*').single();
+    if (error || !data) {
+      if (error?.code === '23505') throw new Error('A review has already been submitted for this order.');
+      throw new Error('Unable to save your review. Please try again.');
+    }
+    return mapServiceReviewRow(data);
   }
 
   async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {

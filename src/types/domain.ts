@@ -75,6 +75,17 @@ export interface CustomerReview {
   isSample?: boolean;
 }
 
+export interface ServiceReview {
+  id: string;
+  serviceId: string;
+  authorName: string;
+  rating: number;
+  reviewText: string;
+  photoUrls: string[];
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
 export interface Customer {
   id: string;
   fullName: string;

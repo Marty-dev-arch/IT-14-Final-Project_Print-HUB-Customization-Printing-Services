@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
-import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord } from '../db/types.js';
+import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceReviewRecord } from '../db/types.js';
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
@@ -18,6 +18,7 @@ import {
   validateServiceOrderFieldAnswers,
   validateReplyPayload,
   validateReviewPayload,
+  validateServiceReviewPayload,
 } from '../security/validation.js';
 
 interface GoogleTokenInfo {
@@ -48,6 +49,19 @@ function sanitizeAvatarUrl(raw: unknown): string | undefined {
     return trimmed;
   }
   return undefined;
+}
+
+function publicServiceReviewPayload(review: ServiceReviewRecord) {
+  return {
+    id: review.id,
+    serviceId: review.serviceId,
+    authorName: review.authorName,
+    rating: review.rating,
+    reviewText: review.reviewText,
+    photoUrls: review.photoUrls,
+    verifiedPurchase: true,
+    createdAt: review.createdAt,
+  };
 }
 
 function validateCustomerAddress(raw: unknown): { value?: CustomerAddressInput; error?: string } {
@@ -323,6 +337,90 @@ export function createPublicRouter(store: BackendStore): Router {
     });
 
     res.status(201).json({ review });
+  });
+
+  router.get('/service-reviews', async (req, res) => {
+    const serviceId = cleanText(req.query.serviceId);
+    if (!isValidId(serviceId)) {
+      res.status(400).json({ error: 'Choose a valid service.' });
+      return;
+    }
+    const reviews = await store.listServiceReviews(serviceId);
+    const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
+    res.json({
+      averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
+      reviewCount: reviews.length,
+      reviews: reviews.map(publicServiceReviewPayload),
+    });
+  });
+
+  router.post('/service-reviews', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Sign in with your verified customer account to review an order.' });
+      return;
+    }
+
+    const limit = await enforceRateLimit(store, 'pub_service_review_create', [account.id, getClientIp(req)], 5, 3600);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({ error: 'You have submitted several reviews recently. Please try again later.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validationError = validateServiceReviewPayload(body);
+    if (validationError) {
+      res.status(400).json({ error: validationError });
+      return;
+    }
+
+    const inquiryId = cleanText(body.inquiryId);
+    const inquiry = await store.getInquiryById(inquiryId, { includeAttachments: false });
+    if (!inquiry || !customerOwnsInquiry(account, inquiry)) {
+      res.status(404).json({ error: 'That order was not found in your account history.' });
+      return;
+    }
+    if (inquiry.serviceId === 'General Inquiry') {
+      res.status(400).json({ error: 'Only completed service orders can be reviewed.' });
+      return;
+    }
+    if (inquiry.status !== 'Completed') {
+      res.status(409).json({ error: 'You can review this service after the order is marked completed.' });
+      return;
+    }
+    if (await store.getServiceReviewByInquiry(inquiry.id)) {
+      res.status(409).json({ error: 'You have already reviewed this order.' });
+      return;
+    }
+
+    const photoDataUrls = body.photoDataUrls as string[] | undefined ?? [];
+    const uploadedPhotoUrls: string[] = [];
+    try {
+      for (const imageDataUrl of photoDataUrls) {
+        uploadedPhotoUrls.push(await store.savePublicImage('service-reviews', imageDataUrl));
+      }
+      const review = await store.createServiceReview({
+        inquiryId: inquiry.id,
+        customerAccountId: account.id,
+        serviceId: inquiry.serviceId,
+        authorName: account.fullName.trim().slice(0, 100),
+        rating: Number(body.rating),
+        reviewText: cleanText(body.reviewText),
+        photoUrls: uploadedPhotoUrls,
+      });
+      res.status(201).json({ review: publicServiceReviewPayload(review) });
+    } catch (error) {
+      await Promise.allSettled(uploadedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
+      const message = error instanceof Error ? error.message : '';
+      if (/already been submitted/i.test(message)) {
+        res.status(409).json({ error: 'You have already reviewed this order.' });
+      } else if (/choose a valid JPG/i.test(message)) {
+        res.status(400).json({ error: message });
+      } else {
+        res.status(503).json({ error: 'Your review could not be saved. Check your connection and try again.' });
+      }
+    }
   });
 
   router.post('/auth/email/signup', async (req, res) => {
@@ -1316,6 +1414,31 @@ export function createPublicRouter(store: BackendStore): Router {
       })
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
+
+  router.get('/service-reviews/mine', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required to review completed orders.' });
+      return;
+    }
+    const completedOrders = (await listCustomerInquiries(account)).filter((inquiry) =>
+      inquiry.serviceId !== 'General Inquiry' && inquiry.status === 'Completed',
+    );
+    const existingReviews = await store.listCustomerServiceReviews(account.id);
+    const reviewsByOrderId = new Map(existingReviews.map((review) => [review.inquiryId, review]));
+    res.json({
+      eligibleOrders: completedOrders.map((inquiry) => {
+        const review = reviewsByOrderId.get(inquiry.id);
+        return {
+          inquiryId: inquiry.id,
+          serviceId: inquiry.serviceId,
+          referenceCode: inquiry.referenceCode,
+          reviewSubmitted: Boolean(review),
+          reviewSubmittedAt: review?.createdAt ?? null,
+        };
+      }),
+    });
+  });
 
   router.get('/inquiries/mine', async (req, res) => {
     const account = await getCustomerAccount(req, res);

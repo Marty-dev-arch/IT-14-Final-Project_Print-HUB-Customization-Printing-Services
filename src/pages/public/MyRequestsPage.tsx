@@ -1,10 +1,20 @@
-import { useMemo } from 'react';
-import { ArrowRight, ClipboardList, Clock3, FileText } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ClipboardList, Clock3, FileText, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '../../components/StatusBadge';
+import { VerifiedServiceReviewForm } from '../../components/VerifiedServiceReviewForm';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
-import type { Inquiry } from '../../types/domain';
+import { apiUrl } from '../../lib/api';
+import type { Inquiry, ServiceReview } from '../../types/domain';
+
+type ReviewOrderEligibility = {
+  inquiryId: string;
+  serviceId: string;
+  referenceCode: string;
+  reviewSubmitted: boolean;
+  reviewSubmittedAt: string | null;
+};
 
 function belongsToEmail(inquiry: Inquiry, email: string) {
   return inquiry.customerContactSnapshot
@@ -22,7 +32,38 @@ function formatDate(value: string, language: 'en' | 'tl') {
 export function MyRequestsPage() {
   const { t } = useLanguage();
   const { inquiries, services, customerSession, customerRequestSyncStatus, openSignInPrompt } = useAppStore();
+  const [reviewEligibility, setReviewEligibility] = useState<Record<string, ReviewOrderEligibility>>({});
+  const [reviewEligibilityError, setReviewEligibilityError] = useState('');
+  const [reviewEligibilityReload, setReviewEligibilityReload] = useState(0);
   const email = customerSession?.email.trim().toLowerCase() ?? '';
+  const completedOrderIds = useMemo(() => inquiries
+    .filter((inquiry) => inquiry.status === 'Completed')
+    .map((inquiry) => inquiry.id)
+    .sort()
+    .join('|'), [inquiries]);
+
+  useEffect(() => {
+    if (!customerSession) {
+      setReviewEligibility({});
+      setReviewEligibilityError('');
+      return;
+    }
+    const controller = new AbortController();
+    setReviewEligibility({});
+    setReviewEligibilityError('');
+    fetch(apiUrl('/api/service-reviews/mine'), { credentials: 'include', signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({})) as { eligibleOrders?: ReviewOrderEligibility[]; error?: string };
+        if (!response.ok) throw new Error(payload.error || 'Review options could not be loaded.');
+        const eligibleOrders = Array.isArray(payload.eligibleOrders) ? payload.eligibleOrders : [];
+        setReviewEligibility(Object.fromEntries(eligibleOrders.map((order) => [order.inquiryId, order])));
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setReviewEligibilityError(error instanceof Error ? error.message : 'Review options could not be loaded.');
+      });
+    return () => controller.abort();
+  }, [customerSession?.email, completedOrderIds, reviewEligibilityReload]);
   const myRequests = useMemo(() => {
     if (!email) return [];
     return inquiries
@@ -78,6 +119,10 @@ export function MyRequestsPage() {
                 ? t('Connection lost. Showing saved requests while we reconnect.')
                 : t('Request updates are syncing automatically.')}
           </p>
+          {reviewEligibilityError && <p role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f2c5b9] bg-[#fff0ea] px-4 py-3 text-sm text-[#a63a27]">
+            <span>{reviewEligibilityError}</span>
+            <button type="button" onClick={() => setReviewEligibilityReload((value) => value + 1)} className="min-h-9 rounded-lg border border-[#e7b4a9] bg-white px-3 text-xs font-semibold">Try again</button>
+          </p>}
           <section aria-labelledby="pending-requests-title">
             <div className="mb-4 flex items-center gap-2">
               <Clock3 size={18} className="text-[#1683a2]" aria-hidden="true" />
@@ -110,7 +155,17 @@ export function MyRequestsPage() {
               <h2 id="request-history-title" className="mb-4 text-xl font-bold text-[#17242b]">{t('Request history')}</h2>
               <div className="grid gap-4">
                 {previousRequests.map((inquiry) => (
-                  <RequestCard key={inquiry.id} inquiry={inquiry} serviceName={services.find((service) => service.id === inquiry.serviceId)?.serviceName} />
+                  <RequestCard
+                    key={inquiry.id}
+                    inquiry={inquiry}
+                    serviceName={services.find((service) => service.id === inquiry.serviceId)?.serviceName}
+                    reviewEligibility={reviewEligibility[inquiry.id]}
+                    onReviewSubmitted={(review) => setReviewEligibility((current) => {
+                      const eligible = current[inquiry.id];
+                      if (!eligible) return current;
+                      return { ...current, [inquiry.id]: { ...eligible, reviewSubmitted: true, reviewSubmittedAt: review.createdAt } };
+                    })}
+                  />
                 ))}
               </div>
             </section>
@@ -121,8 +176,19 @@ export function MyRequestsPage() {
   );
 }
 
-function RequestCard({ inquiry, serviceName }: { inquiry: Inquiry; serviceName?: string }) {
+function RequestCard({
+  inquiry,
+  serviceName,
+  reviewEligibility,
+  onReviewSubmitted,
+}: {
+  inquiry: Inquiry;
+  serviceName?: string;
+  reviewEligibility?: ReviewOrderEligibility;
+  onReviewSubmitted?: (review: ServiceReview) => void;
+}) {
   const { language, t } = useLanguage();
+  const [showReviewForm, setShowReviewForm] = useState(false);
   const latestAdminUpdate = [...inquiry.responses].reverse().find((response) => response.senderRole === 'admin');
   const wasUpdated = new Date(inquiry.updatedAt).getTime() > new Date(inquiry.submittedAt).getTime();
   return (
@@ -155,6 +221,28 @@ function RequestCard({ inquiry, serviceName }: { inquiry: Inquiry; serviceName?:
         {wasUpdated && <span>{t('Updated')} <strong className="font-semibold text-[#3e535d]">{formatDate(inquiry.updatedAt, language)}</strong></span>}
         {inquiry.quantity !== undefined && <span>{t('Quantity')} <strong className="font-semibold text-[#3e535d]">{inquiry.quantity}</strong></span>}
       </div>
+      {reviewEligibility && <div className="mt-4 border-t border-[#edf1f3] pt-4">
+        {reviewEligibility.reviewSubmitted ? (
+          <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-[#f2fbf5] px-3 py-2 text-xs font-semibold text-[#34734d]">
+            <Star size={15} className="fill-[#f5b82e] text-[#e5a91e]" aria-hidden="true" /> {t('Review submitted')}{reviewEligibility.reviewSubmittedAt ? ` · ${formatDate(reviewEligibility.reviewSubmittedAt, language)}` : ''}
+          </p>
+        ) : (
+          <>
+            <button type="button" onClick={() => setShowReviewForm((open) => !open)} aria-expanded={showReviewForm} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc]">
+              <Star size={15} aria-hidden="true" /> {t(showReviewForm ? 'Close review' : 'Leave a review')}
+            </button>
+            {showReviewForm && <VerifiedServiceReviewForm
+              inquiryId={inquiry.id}
+              serviceName={t(serviceName ?? inquiry.serviceId)}
+              onCancel={() => setShowReviewForm(false)}
+              onSubmitted={(review) => {
+                onReviewSubmitted?.(review);
+                setShowReviewForm(false);
+              }}
+            />}
+          </>
+        )}
+      </div>}
     </article>
   );
 }

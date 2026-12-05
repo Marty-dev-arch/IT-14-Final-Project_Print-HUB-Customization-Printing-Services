@@ -243,4 +243,36 @@ export function validateReviewPayload(body: Record<string, unknown>): string | n
   }
   return null;
 }
+
+const MAX_SERVICE_REVIEW_PHOTO_BYTES = 450 * 1024;
+const SERVICE_REVIEW_IMAGE_DATA_URL_RE = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/i;
+
+export function validateServiceReviewPayload(body: Record<string, unknown>): string | null {
+  if (!isValidId(body.inquiryId)) return 'Select a completed order to review.';
+
+  const rating = Number(body.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return 'Choose a star rating from 1 to 5.';
+  }
+
+  const reviewText = cleanText(body.reviewText);
+  if (reviewText.length < 8 || reviewText.length > 1000 || !isSafeText(reviewText)) {
+    return 'Write a review between 8 and 1000 safe characters.';
+  }
+
+  const photoDataUrls = body.photoDataUrls === undefined ? [] : body.photoDataUrls;
+  if (!Array.isArray(photoDataUrls) || photoDataUrls.length > 3) {
+    return 'Upload up to 3 photos with your review.';
+  }
+  for (const photo of photoDataUrls) {
+    if (typeof photo !== 'string') return 'Choose a JPG, PNG, or WebP photo.';
+    const match = SERVICE_REVIEW_IMAGE_DATA_URL_RE.exec(photo);
+    if (!match || match[1]!.length % 4 !== 0) return 'Choose a valid JPG, PNG, or WebP photo.';
+    if (Buffer.from(match[1]!, 'base64').length > MAX_SERVICE_REVIEW_PHOTO_BYTES) {
+      return 'Each review photo must be 450 KB or smaller.';
+    }
+  }
+
+  return null;
+}
 import type { ServiceOrderFieldAnswerRecord, ServiceOrderFieldRecord } from '../db/types.js';

@@ -242,6 +242,18 @@ export interface ReviewRecord {
   createdAt: string;
 }
 
+export interface ServiceReviewRecord {
+  id: string;
+  inquiryId: string;
+  customerAccountId: string;
+  serviceId: string;
+  authorName: string;
+  rating: number;
+  reviewText: string;
+  photoUrls: string[];
+  createdAt: string;
+}
+
 export interface BlogPhotoRecord {
   id: string;
   imageUrl: string;
@@ -412,4 +424,8 @@ export interface BackendStore {
     rating: number;
     avatarUrl?: string;
   }): Promise<ReviewRecord>;
+  listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]>;
+  listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]>;
+  getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null>;
+  createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord>;
 }
