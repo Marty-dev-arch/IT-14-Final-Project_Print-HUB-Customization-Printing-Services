@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Heart, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
+import { DuotoneHeartIcon } from '../../components/DuotoneIcons';
+import { FilterTabs, type FilterTabItem } from '../../components/FilterTabs';
 import { ScrollReveal } from '../../components/ScrollReveal';
 import { ServiceCatalogCard } from '../../components/ServiceCatalogCard';
 import { useAppStore } from '../../context/AppStoreContext';
@@ -39,6 +41,11 @@ export function ServicesPage() {
     return [...byId.entries()].map(([id, label]) => ({ id, label }));
   }, [orderedServices]);
 
+  const categoryTabs = useMemo<FilterTabItem<CategoryFilter>[]>(() => [
+    { id: 'all', label: 'All' },
+    ...categories,
+  ], [categories]);
+
   const visibleServices = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
     return orderedServices.filter((service) => {
@@ -61,9 +68,9 @@ export function ServicesPage() {
   const physicalServices = visibleServices.filter((service) => service.category === 'physical-services');
   const otherServices = visibleServices.filter((service) => service.category !== 'physical-services');
   const renderServiceGrid = (items: typeof visibleServices) => (
-    <div className="what-we-print-grid">
+    <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((service, index) => (
-        <ScrollReveal key={service.id} delayMs={(index % 4) * 45} className="what-we-print-grid__item">
+        <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full">
           <ServiceCatalogCard service={service} />
         </ScrollReveal>
       ))}
@@ -71,97 +78,83 @@ export function ServicesPage() {
   );
 
   return (
-    <main className="what-we-print-page">
-      <section className="what-we-print-section" aria-labelledby="what-we-print-title">
-        <div className="what-we-print-container">
-          <header className="what-we-print-header">
-            <div className="what-we-print-intro">
-              <p className="what-we-print-eyebrow">{t('WHAT WE PRINT')}</p>
-              <h1 id="what-we-print-title">{t('A good idea, in any format.')}</h1>
-              <p className="what-we-print-description">
-                {t('From the page to the perfect little gift, find the print that fits what you have in mind.')}
-              </p>
-            </div>
+    <main className="py-14 sm:py-16 lg:py-[4.375rem]">
+      <section aria-labelledby="what-we-print-title">
+        <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
+          <header className="mx-auto max-w-xl text-center">
+            <h1 id="what-we-print-title" className="heading-style-h1">
+              {t('A good idea, in any format.')}
+            </h1>
+            <p className="text-size-regular mt-4">
+              {t('From the page to the perfect little gift, find the print that fits what you have in mind.')}
+            </p>
           </header>
 
-          <section className="what-we-print-finder" aria-label={t('Find a service')}>
-            <label className="what-we-print-search">
-              <Search size={20} aria-hidden="true" />
-              <span className="sr-only">{t('Search services')}</span>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t('Search by service, size, or product')}
-                autoComplete="off"
-              />
-              {searchQuery && (
+          <div className="mt-8 flex flex-col items-center gap-4">
+            <FilterTabs
+              tabs={categoryTabs}
+              active={categoryFilter}
+              onChange={setCategoryFilter}
+              ariaLabel={t('Service categories')}
+              className="justify-center"
+            />
+
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+              <label className="what-we-print-search max-w-md">
+                <Search size={18} aria-hidden="true" />
+                <span className="sr-only">{t('Search services')}</span>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={t('Search by service, size, or product')}
+                  autoComplete="off"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={t('Clear search')}
+                    title={t('Clear search')}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+
+              <div className="what-we-print-filters" role="group" aria-label={t('Filter services')}>
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t('Clear search')}
-                  title={t('Clear search')}
+                  className={filter === 'all' ? 'is-selected' : ''}
+                  onClick={() => setFilter('all')}
+                  aria-label={t('All services')}
+                  aria-pressed={filter === 'all'}
                 >
-                  <X size={18} aria-hidden="true" />
+                  <span className="what-we-print-filter-desktop-label" aria-hidden="true">{t('All services')}</span>
+                  <span className="what-we-print-filter-mobile-label" aria-hidden="true">{t('All')}</span>
                 </button>
-              )}
-            </label>
-            <div className="what-we-print-filters" role="group" aria-label={t('Filter services')}>
-              <button
-                type="button"
-                className={filter === 'all' ? 'is-selected' : ''}
-                onClick={() => setFilter('all')}
-                aria-label={t('All services')}
-                aria-pressed={filter === 'all'}
-              >
-                <span className="what-we-print-filter-desktop-label" aria-hidden="true">{t('All services')}</span>
-                <span className="what-we-print-filter-mobile-label" aria-hidden="true">{t('All')}</span>
-              </button>
-              <button
-                type="button"
-                className={filter === 'favorites' ? 'is-selected' : ''}
-                onClick={() => setFilter('favorites')}
-                aria-label={`${t('Favorites')}: ${favoriteServiceIds.length}`}
-                aria-pressed={filter === 'favorites'}
-              >
-                <Heart size={15} aria-hidden="true" />
-                <span className="what-we-print-filter-favorites-label" aria-hidden="true">{t('Favorites')}</span>
-                <span className="what-we-print-favorites-count" aria-hidden="true">{favoriteServiceIds.length}</span>
-              </button>
-            </div>
-          </section>
-
-          <nav className="what-we-print-category-nav" aria-label={t('Service categories')}>
-            <div className="what-we-print-category-list" role="group">
-              <button
-                type="button"
-                className={categoryFilter === 'all' ? 'is-selected' : ''}
-                onClick={() => setCategoryFilter('all')}
-                aria-pressed={categoryFilter === 'all'}
-              >
-                {t('All')}
-              </button>
-              {categories.map((category) => (
                 <button
-                  key={category.id}
                   type="button"
-                  className={categoryFilter === category.id ? 'is-selected' : ''}
-                  onClick={() => setCategoryFilter(category.id)}
-                  aria-pressed={categoryFilter === category.id}
+                  className={filter === 'favorites' ? 'is-selected' : ''}
+                  onClick={() => setFilter('favorites')}
+                  aria-label={`${t('Favorites')}: ${favoriteServiceIds.length}`}
+                  aria-pressed={filter === 'favorites'}
                 >
-                  {t(category.label)}
+                  <DuotoneHeartIcon className="h-4 w-4" aria-hidden="true" />
+                  <span className="what-we-print-filter-favorites-label" aria-hidden="true">{t('Favorites')}</span>
+                  <span className="what-we-print-favorites-count" aria-hidden="true">{favoriteServiceIds.length}</span>
                 </button>
-              ))}
+              </div>
             </div>
-          </nav>
+          </div>
 
-          <p className="what-we-print-result-count" aria-live="polite">
+          <p className="mt-6 text-sm text-[var(--ink-muted)]" aria-live="polite">
             {t('Showing')} <strong>{visibleServices.length}</strong> {t(visibleServices.length === 1 ? 'service' : 'services')}
           </p>
 
           {visibleServices.length === 0 ? (
-            <div className="what-we-print-empty" role="status">
-              <span className="what-we-print-empty__icon"><Heart size={21} aria-hidden="true" /></span>
+            <div className="what-we-print-empty mt-8" role="status">
+              <span className="what-we-print-empty__icon"><DuotoneHeartIcon className="h-5 w-5" aria-hidden="true" /></span>
               <h2>{t(filter === 'favorites' && favoriteServiceIds.length === 0 ? 'No favorites saved yet' : 'No services found')}</h2>
               <p>{t(filter === 'favorites' && favoriteServiceIds.length === 0 ? 'Tap the heart on any service card to keep it here for later.' : 'Try a different search or category.')}</p>
               <button
@@ -172,14 +165,13 @@ export function ServicesPage() {
               </button>
             </div>
           ) : (
-            <>
+            <div className="mt-8 space-y-14">
               {otherServices.length > 0 && renderServiceGrid(otherServices)}
               {physicalServices.length > 0 && (
-                <section className="mt-14 border-t border-[#DCE8ED] pt-10" aria-labelledby="physical-services-title">
+                <section className="border-t border-[#DCE8ED] pt-10" aria-labelledby="physical-services-title">
                   <header className="mb-6 max-w-2xl">
-                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#568298]">{t('In-person services')}</p>
-                    <h2 id="physical-services-title" className="mt-2 text-2xl font-bold tracking-tight text-[#17242b] sm:text-3xl">
-                      {t('Physical Service')}
+                    <h2 id="physical-services-title" className="text-2xl font-bold tracking-tight text-[#17242b] sm:text-3xl">
+                      {t('Physical service')}
                     </h2>
                     <p className="mt-2 text-sm leading-6 text-[#687b84]">
                       {t('Bring documents, photos, or your own T-shirt to the shop for these services.')}
@@ -188,7 +180,7 @@ export function ServicesPage() {
                   {renderServiceGrid(physicalServices)}
                 </section>
               )}
-            </>
+            </div>
           )}
         </div>
       </section>

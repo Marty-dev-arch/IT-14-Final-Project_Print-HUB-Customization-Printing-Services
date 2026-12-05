@@ -443,7 +443,7 @@ export function OrderRequestPage() {
           ) : (
           <div className="overflow-x-auto overscroll-x-contain" role="region" aria-label="Customer requests table; scroll horizontally on small screens" tabIndex={0}>
             <table className="w-full min-w-[1120px] text-left text-sm">
-              <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
+              <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold text-[#667982]">
                 <tr>
                   <th className="w-20 px-4 py-3.5">Queue #</th>
                   <th className="px-5 py-3.5">Request</th>
@@ -507,7 +507,7 @@ export function OrderRequestPage() {
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-4 py-4 sm:px-7">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#667982]">Order details</p>
+                  <p className="text-xs font-semibold text-[#667982]">Order details</p>
                   {selectedRequest && <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span>}
                 </div>
                 <h2 id="order-request-detail-title" className="mt-1 truncate text-xl font-bold text-[#151515] sm:text-2xl">{selectedRequest ? serviceLabel(selectedRequest) : detailLoading ? 'Loading request…' : 'Request details'}</h2>
@@ -527,10 +527,10 @@ export function OrderRequestPage() {
                         <span className={`inline-flex rounded-full border px-3 py-1.5 text-xs font-semibold ${STATUS_STYLE[selectedRequest.status]}`}>{statusLabel(selectedRequest.status)}</span>
                       </div>
                       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Service</p><p className="mt-1 break-words text-sm font-semibold text-[#151515]">{serviceLabel(selectedRequest)}</p></div>
-                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Quantity</p><p className="mt-1 text-sm font-semibold text-[#151515]">{selectedRequest.quantity ?? 1}</p></div>
-                        <div className="rounded-xl bg-[#E4F8FC] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#536F79]">Order total</p><p className="mt-1 text-sm font-bold text-[#087fa1]">{typeof selectedRequest.totalPrice === 'number' ? `₱${selectedRequest.totalPrice.toLocaleString()}` : 'Price to be confirmed'}</p></div>
-                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Reservation</p><p className="mt-1 text-sm font-semibold text-[#151515]">{typeof selectedRequest.reservationFee === 'number' ? `₱${selectedRequest.reservationFee.toLocaleString()}` : 'Not specified'}</p></div>
+                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold text-[#667982]">Service</p><p className="mt-1 break-words text-sm font-semibold text-[#151515]">{serviceLabel(selectedRequest)}</p></div>
+                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold text-[#667982]">Quantity</p><p className="mt-1 text-sm font-semibold text-[#151515]">{selectedRequest.quantity ?? 1}</p></div>
+                        <div className="rounded-xl bg-[#E4F8FC] p-3"><p className="text-[10px] font-semibold text-[#536F79]">Order total</p><p className="mt-1 text-sm font-bold text-[#087fa1]">{typeof selectedRequest.totalPrice === 'number' ? `₱${selectedRequest.totalPrice.toLocaleString()}` : 'Price to be confirmed'}</p></div>
+                        <div className="rounded-xl bg-[#F5FAFC] p-3"><p className="text-[10px] font-semibold text-[#667982]">Reservation</p><p className="mt-1 text-sm font-semibold text-[#151515]">{typeof selectedRequest.reservationFee === 'number' ? `₱${selectedRequest.reservationFee.toLocaleString()}` : 'Not specified'}</p></div>
                       </div>
                       {preferredDateAnswers.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#DCE8ED] bg-[#FBFDFE] px-3 py-2.5"><span className="text-xs font-semibold text-[#667982]">Requested date</span>{preferredDateAnswers.map((answer) => <span key={answer.key} className="text-sm font-semibold text-[#151515]">{answer.value}</span>)}</div>}
                     </section>
@@ -557,8 +557,8 @@ export function OrderRequestPage() {
                       <h3 className="text-sm font-bold text-[#151515]">Customer</h3>
                       <p className="mt-1 text-lg font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</p>
                       <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Email</dt><dd className="mt-1 break-all text-sm text-[#26383F]">{selectedRequest.customerEmail || 'Not provided'}</dd></div>
-                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Phone / contact</dt><dd className="mt-1 break-words text-sm text-[#26383F]">{selectedRequest.customerContactSnapshot || 'Not provided'}</dd></div>
+                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Email</dt><dd className="mt-1 break-all text-sm text-[#26383F]">{selectedRequest.customerEmail || 'Not provided'}</dd></div>
+                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Phone / contact</dt><dd className="mt-1 break-words text-sm text-[#26383F]">{selectedRequest.customerContactSnapshot || 'Not provided'}</dd></div>
                       </dl>
                     </section>
 
@@ -601,9 +601,9 @@ export function OrderRequestPage() {
                     <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
                       <h3 className="text-sm font-bold text-[#151515]">Order dates</h3>
                       <dl className="mt-3 space-y-3">
-                        <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Submitted</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.submittedAt)}</dd></div>
-                        {selectedRequest.acceptedAt && <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Processing started</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.acceptedAt)}</dd></div>}
-                        {selectedRequest.completedAt && <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-[#667982]">Completed</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.completedAt)}</dd></div>}
+                        <div><dt className="text-[10px] font-semibold text-[#667982]">Submitted</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.submittedAt)}</dd></div>
+                        {selectedRequest.acceptedAt && <div><dt className="text-[10px] font-semibold text-[#667982]">Processing started</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.acceptedAt)}</dd></div>}
+                        {selectedRequest.completedAt && <div><dt className="text-[10px] font-semibold text-[#667982]">Completed</dt><dd className="mt-1 text-sm text-[#151515]">{formatDateTime(selectedRequest.completedAt)}</dd></div>}
                       </dl>
                     </section>
                   </aside>

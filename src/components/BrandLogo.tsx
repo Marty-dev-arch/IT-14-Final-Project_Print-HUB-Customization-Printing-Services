@@ -5,8 +5,8 @@ interface BrandLogoProps {
 
 const SIZE_MAP = {
   sm: { img: 'h-7 w-auto', text: 'text-base' },
-  md: { img: 'h-9 w-auto', text: 'text-lg' },
-  lg: { img: 'h-11 sm:h-12 w-auto', text: 'text-xl sm:text-2xl' },
+  md: { img: 'h-8 w-auto', text: 'text-lg' },
+  lg: { img: 'h-9 sm:h-10 w-auto', text: 'text-lg sm:text-xl' },
 } as const;
 
 export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {

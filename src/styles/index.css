@@ -49,17 +49,12 @@
 }
 
 @layer base {
-  @media (min-width: 1024px) {
-    html {
-      zoom: 0.9;
-    }
-  }
-
   html {
     background-color: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     scroll-behavior: smooth;
   }
@@ -277,9 +272,8 @@
 .text-size-caption {
   font-family: var(--font-sans);
   color: var(--neutral-black-900);
-  text-transform: uppercase;
   font-size: 0.75rem;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.25rem;
 }
 
@@ -1200,4 +1194,137 @@ dialog::backdrop {
   html {
     scroll-behavior: auto;
   }
+  .click-burst,
+  .marquee-word-bob,
+  .hero-demo-cursor,
+  .hero-demo-ripple,
+  .hero-demo-signup-pulse {
+    animation: none !important;
+  }
+}
+
+/* Sleek anime-style two-sided horizontal spark burst */
+.click-burst {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+@keyframes clickBurstLeft {
+  0% {
+    opacity: 1;
+    transform: translate(-10px, -50%) scaleX(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-26px, -50%) scaleX(1.1);
+  }
+}
+
+@keyframes clickBurstRight {
+  0% {
+    opacity: 1;
+    transform: translate(2px, -50%) scaleX(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(18px, -50%) scaleX(1.1);
+  }
+}
+
+.click-burst__spike {
+  position: absolute;
+  width: 9px;
+  height: 7px;
+  background-color: #ff5a36;
+}
+
+.click-burst__spike--left {
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  animation: clickBurstLeft 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.click-burst__spike--right {
+  clip-path: polygon(100% 50%, 0 0, 0 100%);
+  animation: clickBurstRight 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Dancing-wave marquee word animation */
+@keyframes marqueeWordBob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-4px) rotate(-1.5deg);
+  }
+  70% {
+    transform: translateY(3px) rotate(1.5deg);
+  }
+}
+
+.marquee-word-bob {
+  display: inline-block;
+  animation: marqueeWordBob 2.6s ease-in-out infinite;
+  animation-delay: var(--bob-delay, 0ms);
+}
+
+.printula-marquee:hover .marquee-word-bob {
+  animation-play-state: paused;
+}
+
+/* Hero animated finger-cursor demo */
+@keyframes heroCursorMove {
+  0%, 10% {
+    opacity: 0;
+    transform: translate(110px, -54px) scale(1);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(110px, -54px) scale(1);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(18px, 12px) scale(1);
+  }
+  39% {
+    opacity: 1;
+    transform: translate(18px, 12px) scale(0.86);
+  }
+  45%, 72% {
+    opacity: 1;
+    transform: translate(18px, 12px) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(175px, 14px) scale(1);
+  }
+  92%, 100% {
+    opacity: 0;
+    transform: translate(175px, 14px) scale(1);
+  }
+}
+
+@keyframes heroDemoRipple {
+  0%, 37% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  40% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  52%, 100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.7);
+  }
+}
+
+.hero-demo-cursor {
+  animation: heroCursorMove 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.hero-demo-ripple {
+  animation: heroDemoRipple 6.4s ease-out infinite;
 }

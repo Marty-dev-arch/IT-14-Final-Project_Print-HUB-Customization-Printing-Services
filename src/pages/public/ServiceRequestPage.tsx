@@ -176,7 +176,7 @@ export function ServiceRequestPage() {
         <section className="service-request-details min-w-0 rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:p-6" aria-label={t('Service request details')}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#788991]">{t(service.categoryLabel)}</p>
+              <p className="text-xs font-medium text-[#788991]">{t(service.categoryLabel)}</p>
               <h1 className="mt-2 text-2xl font-semibold leading-tight text-[#222222] sm:text-[1.75rem]">{t(productTitle)}</h1>
             </div>
             <div className="flex shrink-0 flex-col items-end">

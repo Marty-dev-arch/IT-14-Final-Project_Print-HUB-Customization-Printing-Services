@@ -1,22 +1,48 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, Check, CheckCheck, ChevronDown, ClipboardList, Heart, Home, Info, KeyRound, Languages, Mail, MapPin, Minus, Phone, Plus, Printer, Settings, Trash2, User } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, KeyRound, Languages, MapPin, Settings, Trash2, User } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../data/services';
 import { BrandLogo } from './BrandLogo';
+import {
+  DuotoneBellIcon,
+  DuotoneBookIcon,
+  DuotoneCheckCheckIcon,
+  DuotoneHeartIcon,
+  DuotoneHomeIcon,
+  DuotoneInfoIcon,
+  DuotonePhoneIcon,
+  DuotonePrinterIcon,
+} from './DuotoneIcons';
+import { GlobalClickEffect } from './GlobalClickEffect';
 import { InquiryChatWidget } from './InquiryChatWidget';
 import { ProfileAvatar } from './ProfileAvatar';
 import { SignInPromptCard } from './SignInPromptCard';
 import { StudioModal } from './StudioModal';
 
 const NAV_LINKS = [
-  { to: '/', label: 'Home', Icon: Home },
-  { to: '/services', label: 'Services', Icon: Printer },
-  { to: '/blog', label: 'Blog', Icon: BookOpen },
-  { to: '/about', label: 'About', Icon: Info },
-  { to: '/contact', label: 'Contact', Icon: Phone },
+  { to: '/', label: 'Home', Icon: DuotoneHomeIcon },
+  { to: '/services', label: 'Services', Icon: DuotonePrinterIcon },
+  { to: '/blog', label: 'Blog', Icon: DuotoneBookIcon },
+  { to: '/about', label: 'About', Icon: DuotoneInfoIcon },
+  { to: '/contact', label: 'Contact', Icon: DuotonePhoneIcon },
 ] as const;
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'Print HUB — Custom printing & personalization',
+  '/services': 'Services — Print HUB',
+  '/blog': 'Blog — Print HUB',
+  '/about': 'About — Print HUB',
+  '/contact': 'Contact — Print HUB',
+  '/inquiry': 'Inquiry — Print HUB',
+  '/request': 'Service request — Print HUB',
+  '/requests': 'View requests — Print HUB',
+  '/settings': 'Profile settings — Print HUB',
+  '/terms': 'Terms of use — Print HUB',
+  '/privacy': 'Privacy policy — Print HUB',
+  '/faq': 'FAQ — Print HUB',
+  '/how-it-works': 'How it works — Print HUB',
+};
 
 function notificationSeenKey(email: string) {
   return `rjhub_customer_notifications_seen_v1_${email.trim().toLowerCase()}`;
@@ -39,6 +65,10 @@ export function PublicLayout() {
     && ['addresses', 'password'].includes(new URLSearchParams(location.search).get('tab') ?? '');
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   useEffect(() => {
+    const matchedTitle =
+      ROUTE_TITLES[location.pathname] ??
+      (location.pathname.startsWith('/services/') ? 'Service details — Print HUB' : 'Print HUB');
+    document.title = matchedTitle;
     if (
       typeof window !== 'undefined' &&
       typeof window.scrollTo === 'function' &&
@@ -96,9 +126,7 @@ export function PublicLayout() {
     services,
     inquiries,
     favoriteServiceIds,
-    favoriteQuantities,
     toggleFavoriteService,
-    setFavoriteQuantity,
     customerSession,
     session,
     signOutCustomer,
@@ -123,10 +151,6 @@ export function PublicLayout() {
   }, [customerSession?.email]);
 
   const favoriteServices = services.filter((service) => favoriteServiceIds.includes(service.id));
-  const totalFavoriteQty = favoriteServices.reduce(
-    (sum, item) => sum + (favoriteQuantities[item.id] ?? 1),
-    0,
-  );
 
   const notifications = useMemo(() => {
     if (!customerSession?.email) return [];
@@ -191,12 +215,8 @@ export function PublicLayout() {
     const primary = favoriteServices.find((s) => Boolean(s.imageSrc)) ?? favoriteServices[0];
     if (!primary) return;
 
-    const lines = favoriteServices.map((item) => {
-      const quantity = favoriteQuantities[item.id] ?? 1;
-      return `• ${item.serviceName} × ${quantity} (${item.pricePhp})`;
-    });
-    const quantityLabel = totalFavoriteQty === 1 ? 'pc' : 'pcs';
-    const text = `Favorites Inquiry (${totalFavoriteQty} ${quantityLabel}):\n${lines.join('\n')}`;
+    const lines = favoriteServices.map((item) => `• ${item.serviceName} (${item.pricePhp})`);
+    const text = `Favorites inquiry:\n${lines.join('\n')}`;
 
     setFavoritesOpen(false);
     openInquiryChat(primary.id, { text, imageDataUrl: primary.imageSrc });
@@ -216,37 +236,34 @@ export function PublicLayout() {
 
   return (
     <div className={`min-h-screen flex flex-col bg-[var(--paper)] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[var(--ink)] lg:pb-0 ${location.pathname === '/' ? 'home-ambient-shell' : ''}`}>
+      <GlobalClickEffect />
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className={`public-header-scroll printula-header-enter sticky top-0 z-40 border-b border-transparent bg-transparent${headerHidden ? ' is-hidden' : ''}`}>
-        <div className="public-header-content relative mx-auto flex max-w-[102rem] items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          {/* Left: Print HUB logo */}
-          <div className="flex items-center shrink-0">
+      <header className="relative z-40 bg-transparent py-3.5 lg:sticky lg:top-0">
+        <div className="public-header-content relative mx-auto flex max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
+          {/* Left floating glassmorphic pill: Brand logo + inline navigation (no blue underline indicator) */}
+          <div className="flex items-center gap-8 rounded-xl border border-white/70 bg-white/75 px-5 py-2.5 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
             <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
-              <BrandLogo size="lg" className="public-header-brand" />
+              <BrandLogo size="md" className="public-header-brand" />
             </Link>
+
+            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-2">
+              {NAV_LINKS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className="rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
+                >
+                  {t(item.label)}
+                </NavLink>
+              ))}
+            </nav>
           </div>
 
-          {/* Center: Printula 5-link Nav with hover underline */}
-          <nav aria-label="Primary navigation" className="primary-nav-glass hidden lg:flex items-center gap-9">
-            {NAV_LINKS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                className={({ isActive }) =>
-                  `nav-link-printula text-base font-medium transition-colors ${isActive ? 'text-black font-semibold' : 'text-[#151515] hover:text-black'
-                  }`
-                }
-              >
-                {t(item.label)}
-              </NavLink>
-            ))}
-          </nav>
-
-          {/* Right: Customer notifications + profile menu */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Right floating glassmorphic pill: Notifications + profile OR plain Log In + black Sign Up */}
+          <div className="flex items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-3 py-2 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl shrink-0">
             {isSignedIn ? (
               <>
             <div className="relative max-[360px]:hidden">
@@ -256,14 +273,11 @@ export function PublicLayout() {
                 aria-expanded={notificationsOpen}
                 aria-label={unreadNotifications ? `${t('Notifications')}, ${unreadNotifications} ${t('unread')}` : t('Notifications')}
                 title={t('Notifications')}
-                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-[10px] border transition-colors cursor-pointer ${notificationsOpen
-                  ? 'border-transparent bg-[#38BDF8] text-black'
-                  : 'border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-strong)] hover:border-transparent hover:bg-[#38BDF8]'
-                  }`}
+                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-black/5 cursor-pointer ${notificationsOpen ? 'bg-black/5' : ''}`}
               >
-                <Bell className="h-5 w-5" aria-hidden="true" />
+                <DuotoneBellIcon className="h-5 w-5" aria-hidden="true" />
                 {unreadNotifications > 0 && customerSession && (
-                  <span className="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-white bg-[#ec4899] px-1 text-[11px] font-bold leading-none text-white tabular-nums">
+                  <span className="absolute right-1.5 top-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#ec4899] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications > 9 ? '9+' : unreadNotifications}
                   </span>
                 )}
@@ -276,7 +290,7 @@ export function PublicLayout() {
                       <h2 className="text-sm font-bold text-[#17242b]">{t('Notifications')}</h2>
                       <p className="mt-0.5 text-xs text-[#71838b]">{t('Updates on your service requests')}</p>
                     </div>
-                    <CheckCheck size={18} className="text-[#1683a2]" aria-hidden="true" />
+                    <DuotoneCheckCheckIcon className="h-5 w-5 text-[#1683a2]" aria-hidden="true" />
                   </div>
                   {notifications.length ? (
                     <ul className="max-h-80 divide-y divide-[#edf1f3] overflow-y-auto">
@@ -301,7 +315,7 @@ export function PublicLayout() {
                     </ul>
                   ) : (
                     <div className="px-5 py-8 text-center">
-                      <Bell size={22} className="mx-auto text-[#9aabb2]" aria-hidden="true" />
+                      <DuotoneBellIcon className="mx-auto h-6 w-6 text-[#9aabb2]" aria-hidden="true" />
                       <p className="mt-2 text-sm font-semibold text-[#344952]">{t('You’re all caught up')}</p>
                       <p className="mt-1 text-xs text-[#71838b]">{t('Shop updates on your requests will appear here.')}</p>
                     </div>
@@ -394,7 +408,7 @@ export function PublicLayout() {
                         className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium text-[var(--ink-strong)] hover:bg-[var(--surface-soft)] hover:text-black cursor-pointer"
                       >
                         <span className="flex items-center gap-3">
-                          <Heart className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+                          <DuotoneHeartIcon className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
                           <span>{t('Favorite Services')}</span>
                         </span>
                         <span className="font-mono-code text-xs text-[var(--ink-muted)]">
@@ -520,16 +534,16 @@ export function PublicLayout() {
 
               </>
             ) : (
-              <div className="flex items-center gap-1 sm:gap-2">
+              <div className="flex items-center gap-3">
                 <Link
                   to="/login"
-                  className="btn-printula-soft inline-flex h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none"
+                  className="inline-flex h-10 items-center px-3 text-[15px] font-medium text-[#525252] transition-colors hover:text-black whitespace-nowrap"
                 >
                   {t('Log In')}
                 </Link>
                 <Link
                   to="/login?mode=signup"
-                  className="btn-printula-inverted hidden h-10 w-[5.5rem] shrink-0 !px-2 !py-0 !text-sm !leading-none sm:inline-flex"
+                  className="hidden h-10 items-center justify-center rounded-xl bg-[#0F172A] px-4 text-[15px] font-semibold text-white transition-colors hover:bg-black whitespace-nowrap sm:inline-flex"
                 >
                   {t('Sign Up')}
                 </Link>
@@ -537,109 +551,78 @@ export function PublicLayout() {
             )}
           </div>
 
-          {/* Webflow Half-Screen Right Favorites Drawer (Text & Quantity Focused) */}
+          {/* Favorites Modal (Large legible typography: thumbnail, name, category, remove, primary CTA) */}
           <StudioModal
             open={favoritesOpen}
             onClose={() => setFavoritesOpen(false)}
             title={`${t('Favorites')} (${favoriteServices.length})`}
-            variant="drawer"
-            widthClass="max-w-[34rem] sm:max-w-[38rem]"
+            variant="dialog"
             ariaLabel={t('Saved favorite services')}
             footer={
               favoriteServices.length > 0 ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-base">
-                    <span className="font-medium text-[var(--ink-muted)]">{t('Total Quantity')}</span>
-                    <span className="font-semibold text-black tabular-nums">
-                      {totalFavoriteQty} {totalFavoriteQty === 1 ? 'pc' : 'pcs'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleStartFavoritesChat}
-                    className="btn-lime-clean w-full font-semibold"
-                  >
-                  {t('Start Inquiry Chat')}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleStartFavoritesChat}
+                  className="btn-lime-clean w-full text-base font-semibold"
+                >
+                  {t('Start inquiry chat')}
+                </button>
               ) : (
                 <Link
                   to="/services"
                   onClick={() => setFavoritesOpen(false)}
-                  className="btn-lime-clean w-full font-semibold"
+                  className="btn-lime-clean w-full text-base font-semibold"
                 >
-                  {t('Browse Services')}
+                  {t('Browse services')}
                 </Link>
               )
             }
           >
             {favoriteServices.length === 0 ? (
-              <div className="py-14 text-center">
+              <div className="py-12 text-center">
                 <p className="text-base text-[var(--ink-muted)]">
                   {t('No favorite services saved yet.')}
                 </p>
               </div>
             ) : (
-              <ul className="space-y-3.5">
-                {favoriteServices.map((service) => {
-                  const qty = favoriteQuantities[service.id] ?? 1;
-                  return (
-                    <li
-                      key={service.id}
-                      className="flex items-center justify-between gap-4 rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-lg font-semibold leading-snug text-black">
-                          {t(service.serviceName)}
-                        </p>
-                        <p className="mt-1 text-base font-semibold text-[#151515] tabular-nums">
-                          {service.pricePhp}
-                        </p>
-                        <p className="mt-0.5 text-sm text-[var(--ink-muted)] tabular-nums">
-                          {service.reservationFeePhp}
-                          {service.sizeNote ? ` · ${service.sizeNote}` : ''}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => toggleFavoriteService(service.id)}
-                          aria-label={`${t('Remove')} ${t(service.serviceName)} ${t('from favorites')}`}
-                          className="mt-2.5 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-[#DC2626] cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          {t('Remove')}
-                        </button>
-                      </div>
-
-                      <div className="flex shrink-0 items-center rounded-lg border border-[#EAEAEA] bg-white">
-                        <button
-                          type="button"
-                          onClick={() => setFavoriteQuantity(service.id, qty - 1)}
-                          aria-label={`${t('Decrease quantity for')} ${t(service.serviceName)}`}
-                          className="flex h-11 w-11 items-center justify-center text-[#525252] hover:bg-[#FAFAFA] hover:text-black cursor-pointer"
-                        >
-                          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={999}
-                          value={qty}
-                          onChange={(e) => setFavoriteQuantity(service.id, Number(e.target.value))}
-                          aria-label={`${t('Quantity for')} ${t(service.serviceName)}`}
-                          className="h-11 w-12 border-x border-[#EAEAEA] bg-white text-center text-base font-semibold text-black tabular-nums focus:border-[#3898EC]"
+              <ul className="divide-y divide-[#EAEAEA]">
+                {favoriteServices.map((service) => (
+                  <li
+                    key={service.id}
+                    className="flex items-center gap-4 py-4 first:pt-0 last:pb-0"
+                  >
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FAFAFA]">
+                      {service.imageSrc ? (
+                        <img
+                          src={service.imageSrc}
+                          alt={t(service.serviceName)}
+                          className="h-full w-full object-cover"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setFavoriteQuantity(service.id, qty + 1)}
-                          aria-label={`${t('Increase quantity for')} ${t(service.serviceName)}`}
-                          className="flex h-11 w-11 items-center justify-center text-[#525252] hover:bg-[#FAFAFA] hover:text-black cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-xs font-medium text-[var(--ink-muted)]">
+                          Print
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xl font-semibold leading-snug text-black">
+                        {t(service.serviceName)}
+                      </p>
+                      <p className="mt-0.5 text-base text-[var(--ink-muted)]">
+                        {t(service.categoryLabel)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleFavoriteService(service.id)}
+                      aria-label={`${t('Remove')} ${t(service.serviceName)} ${t('from favorites')}`}
+                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-base font-medium text-[var(--ink-muted)] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      {t('Remove')}
+                    </button>
+                  </li>
+                ))}
               </ul>
             )}
           </StudioModal>
@@ -677,61 +660,18 @@ export function PublicLayout() {
 
       {location.pathname !== '/requests' && !isProductRequestPage && !isProfileUtilityTab && (
       <footer className="border-t border-[var(--line)] bg-[var(--paper)]">
-        <div className="mx-auto max-w-[102rem] px-4 py-12 sm:px-6 space-y-10">
-          {/* Printula-style 3 contact strip with lime square tiles */}
-          <div className="grid gap-6 sm:grid-cols-3">
-            <div className="printula-footer-item flex items-center gap-4">
-              <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-[#38BDF8] text-black">
-                <Mail className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-medium text-[var(--ink-muted)]">{t('Email')}</p>
-                <p className="text-sm font-semibold text-black">{SHOP_EMAIL}</p>
-              </div>
-            </div>
-
-            <div className="printula-footer-item flex items-center gap-4">
-              <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-[#38BDF8] text-black">
-                <Phone className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-medium text-[var(--ink-muted)]">{t('Phone')}</p>
-                <p className="text-sm font-semibold text-black">{SHOP_PHONE}</p>
-              </div>
-            </div>
-
-            <div className="printula-footer-item flex items-center gap-4">
-              <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-[#38BDF8] text-black">
-                <MapPin className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-xs font-medium text-[var(--ink-muted)]">{t('Location')}</p>
-                <p className="text-sm font-semibold text-black">{SHOP_LOCATION}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-8 border-t border-[var(--line)] pt-10 md:grid-cols-12">
-            <div className="md:col-span-5">
+        <div className="mx-auto max-w-[75rem] px-4 py-12 sm:px-6 space-y-10">
+          <div className="grid gap-8 md:grid-cols-12">
+            <div className="md:col-span-4">
               <BrandLogo size="md" />
               <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--ink-muted)]">
-                {t('Custom printing and personalization in ')}{SHOP_LOCATION}.
+                {t('Custom printing and personalization.')}
               </p>
             </div>
 
             <div className="md:col-span-2">
-              <p className="text-sm font-semibold text-black">{t('Pages')}</p>
+              <p className="text-sm font-semibold text-black">{t('Explore')}</p>
               <ul className="mt-3 space-y-2.5 text-sm text-[var(--ink-muted)]">
-                <li>
-                  <Link to="/" className="hover:text-black">
-                    {t('Home')}
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/about" className="hover:text-black">
-                    {t('About')}
-                  </Link>
-                </li>
                 <li>
                   <Link to="/services" className="hover:text-black">
                     {t('Services')}
@@ -743,56 +683,19 @@ export function PublicLayout() {
                   </Link>
                 </li>
                 <li>
-                  <Link to="/contact" className="hover:text-black">
-                    {t('Contact')}
+                  <Link to="/how-it-works" className="hover:text-black">
+                    {t('How it works')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/faq" className="hover:text-black">
+                    {t('FAQ')}
                   </Link>
                 </li>
               </ul>
             </div>
 
             <div className="md:col-span-3">
-              <p className="text-sm font-semibold text-black">{t('Services')}</p>
-              <ul className="mt-3 space-y-2.5 text-sm text-[var(--ink-muted)]">
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openInquiryChat('lamination')}
-                    className="hover:text-black cursor-pointer"
-                  >
-                    {t('Lamination')}
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openInquiryChat('souvenir-making')}
-                    className="hover:text-black cursor-pointer"
-                  >
-                    {t('Souvenir Making')}
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openInquiryChat('document-printing')}
-                    className="hover:text-black cursor-pointer"
-                  >
-                    {t('Document Printing')}
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openInquiryChat('mug-customization')}
-                    className="hover:text-black cursor-pointer"
-                  >
-                    {t('Quaff Mug - Customize')}
-                  </button>
-                </li>
-              </ul>
-            </div>
-
-            <div className="md:col-span-2">
               <p className="text-sm font-semibold text-black">{t('Direct Access')}</p>
               <ul className="mt-3 space-y-2.5 text-sm text-[var(--ink-muted)]">
                 <li>
@@ -801,26 +704,54 @@ export function PublicLayout() {
                     onClick={() => openInquiryChat()}
                     className="hover:text-black cursor-pointer"
                   >
-                    {t('Inquiry Chat')}
+                    {t('Inquiry chat')}
                   </button>
                 </li>
                 <li>
                   <Link to="/settings" className="hover:text-black">
-                    {t('Profile Settings')}
+                    {t('Profile settings')}
                   </Link>
                 </li>
                 <li>
                   <Link to="/login" className="hover:text-black">
-                    {t('Account Sign In')}
+                    {t('Account sign in')}
                   </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-3">
+              <p className="text-sm font-semibold text-black">{t('Contact')}</p>
+              <ul className="mt-3 space-y-2.5 text-sm text-[var(--ink-muted)]">
+                <li>
+                  <a href="mailto:rjprinthub05@gmail.com" className="hover:text-black">
+                    rjprinthub05@gmail.com
+                  </a>
+                </li>
+                <li>{t('For questions and support')}</li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => openInquiryChat()}
+                    className="hover:text-black cursor-pointer"
+                  >
+                    {t('Message us in chat')}
+                  </button>
                 </li>
               </ul>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] pt-6 text-xs text-[var(--ink-subtle)]">
-            <span>RJ Print HUB · Est. 2023</span>
-            <span>{t('Customer Inquiry & Records System')}</span>
+            <span>© 2026 Print HUB</span>
+            <div className="flex items-center gap-5">
+              <Link to="/terms" className="hover:text-black">
+                {t('Terms of Use')}
+              </Link>
+              <Link to="/privacy" className="hover:text-black">
+                {t('Privacy Policy')}
+              </Link>
+            </div>
           </div>
         </div>
       </footer>

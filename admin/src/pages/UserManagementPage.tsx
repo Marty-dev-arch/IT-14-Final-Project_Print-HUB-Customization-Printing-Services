@@ -51,11 +51,8 @@ export function UserManagementPage() {
 
   return (
     <div className="w-full space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#151515]">User Management</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#667982]">Every customer account registered on the website appears here, including users who have not placed an order.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="max-w-2xl text-sm text-[#667982]">Every customer account registered on the website appears here, including users who have not placed an order.</p>
         <div className="inline-flex items-center gap-2 rounded-full border border-[#DCE8ED] bg-white px-3.5 py-2 text-sm font-semibold text-[#536F79]">
           <UsersRound className="h-4 w-4 text-[#0799bf]" aria-hidden="true" />
           <span>{total.toLocaleString()} {total === 1 ? 'user' : 'users'}</span>
@@ -84,7 +81,7 @@ export function UserManagementPage() {
       <div className="overflow-hidden rounded-2xl border border-[#DCE8ED] bg-white">
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-xs font-semibold uppercase tracking-wide text-[#667982]">
+            <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-xs font-semibold text-[#667982]">
               <tr>
                 <th className="px-4 py-3.5">Customer</th>
                 <th className="px-4 py-3.5">Account</th>

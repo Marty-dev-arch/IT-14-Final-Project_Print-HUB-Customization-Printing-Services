@@ -51,7 +51,7 @@ export function ClientsPage() {
       <li key={inq.id} className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">
+            <p className="text-xs font-semibold text-[#667982]">
               {inq.referenceCode} · {serviceName}
             </p>
             {inq.orderItem && <p className="mt-1 font-semibold text-[#151515]">{inq.orderItem}</p>}
@@ -366,7 +366,7 @@ export function ClientsPage() {
             </div>
 
             <section aria-labelledby="client-order-history-heading">
-              <h3 id="client-order-history-heading" className="text-xs font-semibold uppercase tracking-wide text-[#858585]">
+              <h3 id="client-order-history-heading" className="text-xs font-semibold text-[#858585]">
                 Order History ({historyCount})
               </h3>
               {historyCount === 0 ? (
@@ -375,7 +375,7 @@ export function ClientsPage() {
                 <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto">
                   {hasLegacyCompletedOrder && selectedDetail && (
                     <li className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`} · {selectedDetail.client.orderItem || 'Completed order'}</p>
+                      <p className="text-xs font-semibold text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`} · {selectedDetail.client.orderItem || 'Completed order'}</p>
                       <span className="mt-2 inline-flex rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                         <div><dt className="text-[#667982]">Completed</dt><dd className="mt-0.5 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.statusUpdatedAt ?? selectedDetail.client.updatedAt)}</dd></div>

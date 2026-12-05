@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { MugPreviewCaptureRef } from './InteractiveMug';
 import { MugArtworkControls, type MugArtworkAdjustment } from './MugArtworkControls';
 import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
@@ -59,20 +59,15 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
         ) : (
           <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
-        <span className="mug-product-card__preview-label" aria-hidden="true">
-          <Sparkles size={13} aria-hidden="true" />
-          CUSTOM PRINT PREVIEW
-        </span>
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>
         <div className="mug-product-card__details">
           <div className="mug-product-card__heading-row">
             <div className="mug-product-card__title-wrap">
-              <p className="mug-product-card__eyebrow">CERAMIC · MADE PERSONAL</p>
               <h2>Quaff Mug - Customize</h2>
             </div>
-            <p className="mug-product-card__price"><span>From</span> ₱120</p>
+            <p className="mug-product-card__price"><span>Price</span> ₱120</p>
           </div>
 
           <div className="mug-product-card__specs">

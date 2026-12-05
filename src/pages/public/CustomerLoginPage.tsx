@@ -744,9 +744,9 @@ export function CustomerLoginPage() {
                           />
                           <p>
                             <label htmlFor="customer-terms-accepted">{t('I agree to the')}{' '}</label>
-                            <button type="button" onClick={() => setLegalModal('terms')} className="font-medium text-black underline underline-offset-2">{t('Terms of Service')}</button>
+                            <Link to="/terms" className="font-medium text-black underline underline-offset-2">{t('Terms of Service')}</Link>
                             {' '}{t('and')}{' '}
-                            <button type="button" onClick={() => setLegalModal('privacy')} className="font-medium text-black underline underline-offset-2">{t('Privacy Policy')}</button>.
+                            <Link to="/privacy" className="font-medium text-black underline underline-offset-2">{t('Privacy Policy')}</Link>.
                           </p>
                         </div>
                       </>

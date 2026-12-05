@@ -30,23 +30,23 @@ export function StudioModal({
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
+      if (event.key === 'Escape') onClose();
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
-  if (!open) {
-    return null;
-  }
+  if (!open) return null;
 
   const isDrawer = variant === 'drawer';
 
   const modalNode = (
     <div
-      className={`fixed inset-0 z-[70] ${isDrawer ? '' : 'flex items-center justify-center p-4'}`}
+      className={`fixed inset-0 z-[80] ${
+        isDrawer
+          ? 'flex items-end justify-end sm:items-stretch'
+          : 'flex items-end justify-center p-0 sm:items-center sm:p-4'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
@@ -61,15 +61,15 @@ export function StudioModal({
       <div
         className={
           isDrawer
-            ? `fixed inset-y-0 right-0 z-10 flex h-[100dvh] w-full ${widthClass ?? 'max-w-[28rem]'} flex-col bg-white shadow-2xl modal-drawer-enter`
-            : `relative z-10 flex max-h-[calc(100dvh-3rem)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl page-enter`
+            ? `relative z-10 flex max-h-[calc(100dvh-2rem)] sm:max-h-[100dvh] sm:h-[100dvh] w-full ${widthClass ?? 'sm:max-w-[28rem]'} flex-col overflow-hidden rounded-t-2xl sm:rounded-none bg-white shadow-2xl modal-drawer-enter`
+            : `relative z-10 flex max-h-[calc(100dvh-2rem)] w-full sm:w-[min(34rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl page-enter`
         }
       >
-        <div className="flex items-center justify-between gap-4 border-b border-[#EAEAEA] px-6 py-5">
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-4 border-b border-[#EAEAEA] bg-white px-5 py-4 sm:px-6 sm:py-5">
           {titleNode ?? (
             <h2
               id={headingId}
-              className="text-2xl font-semibold tracking-[-0.02em] text-black"
+              className="text-xl font-semibold tracking-[-0.02em] text-black sm:text-2xl"
             >
               {title}
             </h2>
@@ -84,10 +84,10 @@ export function StudioModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">{children}</div>
 
         {footer && (
-          <div className="shrink-0 border-t border-[#EAEAEA] bg-white px-6 py-5">
+          <div className="sticky bottom-0 z-10 shrink-0 border-t border-[#EAEAEA] bg-white px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
             {footer}
           </div>
         )}

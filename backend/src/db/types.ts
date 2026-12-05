@@ -248,6 +248,7 @@ export interface ServiceReviewRecord {
   customerAccountId: string;
   serviceId: string;
   authorName: string;
+  authorAvatarUrl?: string;
   rating: number;
   reviewText: string;
   photoUrls: string[];

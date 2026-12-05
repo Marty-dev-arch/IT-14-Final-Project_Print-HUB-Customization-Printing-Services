@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { BoardOrientation, BoardPreviewCaptureRef } from './InteractiveSintraBoard';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { SintraArtworkControls } from './SintraArtworkControls';
@@ -69,10 +69,6 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
         ) : (
           <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
-        <span className="mug-product-card__preview-label" aria-hidden="true">
-          <Sparkles size={13} aria-hidden="true" />
-          CUSTOM PRINT PREVIEW
-        </span>
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>
@@ -80,7 +76,6 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
         <div className="sintra-product-card__details mug-product-card__details">
           <div className="mug-product-card__heading-row">
             <div className="mug-product-card__title-wrap">
-              <p className="mug-product-card__eyebrow">RIGID PVC · MADE TO DISPLAY</p>
               <h2>A4 Sintra board.</h2>
             </div>
             <p className="mug-product-card__price"><span>Price</span> ₱200</p>

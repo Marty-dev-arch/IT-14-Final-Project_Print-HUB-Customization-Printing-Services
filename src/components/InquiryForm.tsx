@@ -766,6 +766,10 @@ export function InquiryForm({
     }
     if (hasValidationErrors(validation)) {
       setErrors(validation);
+      window.requestAnimationFrame(() => {
+        const firstInvalid = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+        firstInvalid?.focus();
+      });
       return;
     }
 
@@ -1096,7 +1100,7 @@ export function InquiryForm({
             <div className="space-y-4">
               <div className={`${mugOrderCardClass} space-y-3`}>
                 <div>
-                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</p>
+                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
                   <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
                 </div>
@@ -1229,12 +1233,12 @@ export function InquiryForm({
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
                     {field.kind !== 'checkbox' && <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
-                      {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                      {t(field.label)}{!fieldRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}
                     </label>}
                     {field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
                         <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
-                        <span>{t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}</span>
+                        <span>{t(field.label)}</span>
                       </label>
                     ) : field.kind === 'select' ? (
                       <>
@@ -1297,7 +1301,7 @@ export function InquiryForm({
         {showServiceOrderFields && !isMugOrder && selectedService && (
           <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
             <header>
-              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</h3>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
               <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
             </header>
@@ -1356,7 +1360,7 @@ export function InquiryForm({
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
-                  {t(documentPrintDetailsField.label)}{isServiceOrderFieldRequired(documentPrintDetailsField, activeServiceFieldValues) && !(documentPrintDetailsField.requiredWithoutArtwork && hasAttachedArtwork) && <span className="ml-1 text-[#087fa1]">*</span>}
+                  {t(documentPrintDetailsField.label)}
                 </label>
                 <textarea
                   id={`service-order-${mode}-${documentPrintDetailsField.key}`}

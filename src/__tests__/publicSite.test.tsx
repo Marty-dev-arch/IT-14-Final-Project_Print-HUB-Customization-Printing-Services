@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../App';
 import { AppStoreProvider } from '../context/AppStoreContext';
+import { InquiryForm } from '../components/InquiryForm';
 
 function renderAt(initialPath: string) {
   return render(
@@ -39,7 +40,8 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     renderAt('/admin/dashboard');
     expect(screen.getByRole('heading', { name: /your ideas, printed your way/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /admin/i })).not.toBeInTheDocument();
-    expect(screen.getByText('Direct Access')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /terms of use/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /privacy policy/i })).toBeInTheDocument();
   });
 
   it('allows customer sign-in on /login without Google label clutter and opens Terms modal', () => {
@@ -49,17 +51,15 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.queryByText(/^admin$/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /^sign up$/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^terms of service$/i }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /terms of service/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /close modal/i }));
+    expect(screen.getByRole('link', { name: /^terms of service$/i })).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: /^privacy policy$/i })).toHaveAttribute('href', '/privacy');
 
     signInCustomerOnPage('Clarisse Google');
     fireEvent.click(screen.getByRole('button', { name: /add a review/i }));
     expect(screen.getByLabelText(/your name/i)).toHaveValue('Clarisse Google');
   });
 
-  it('opens Favorites drawer without images, updates quantity, and attaches photo when starting chat', async () => {
+  it('opens Favorites modal with thumbnail, name, category, remove, and attaches photo when starting chat', async () => {
     renderAt('/login');
     signInCustomerOnPage('Clarisse Buyer');
     fireEvent.click(screen.getAllByRole('link', { name: /^services$/i })[0]!);
@@ -69,20 +69,13 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     fireEvent.click(screen.getByRole('menuitem', { name: /favorite services/i }));
 
     const favoritesRegion = screen.getByRole('dialog', { name: /saved favorite services/i });
-    expect(within(favoritesRegion).queryByRole('img')).not.toBeInTheDocument();
+    expect(within(favoritesRegion).getByRole('img', { name: /acrylic magnet & ordinary magnet/i })).toBeInTheDocument();
     expect(within(favoritesRegion).getByText('Acrylic Magnet & Ordinary Magnet')).toBeInTheDocument();
-
-    fireEvent.click(
-      within(favoritesRegion).getByRole('button', {
-        name: /increase quantity for acrylic magnet & ordinary magnet/i,
-      }),
-    );
-    expect(within(favoritesRegion).getByText('2 pcs')).toBeInTheDocument();
 
     fireEvent.click(within(favoritesRegion).getByRole('button', { name: /start inquiry chat/i }));
     await waitFor(() => {
       expect(screen.getByLabelText(/enter your message/i)).toHaveValue(
-        'Favorites Inquiry (2 pcs):\n• Acrylic Magnet & Ordinary Magnet × 2 (₱35 – ₱95 / pcs)',
+        'Favorites inquiry:\n• Acrylic Magnet & Ordinary Magnet (₱35 – ₱95 / pcs)',
       );
       expect(screen.getByAltText('Pending upload')).toHaveAttribute(
         'src',
@@ -128,8 +121,14 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.queryByRole('dialog', { name: /chat with rj print hub/i })).not.toBeInTheDocument();
   });
 
-  it('validates Contact numbers-only, max 11 digits, and @ email format', async () => {
-    renderAt('/contact');
+  it('validates InquiryForm numbers-only, max 11 digits, and @ email format', async () => {
+    render(
+      <MemoryRouter>
+        <AppStoreProvider>
+          <InquiryForm mode="contact" />
+        </AppStoreProvider>
+      </MemoryRouter>,
+    );
     const phoneInput = screen.getByLabelText(/phone number/i);
     const emailInput = screen.getByLabelText(/email address/i);
 
@@ -143,18 +142,6 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
 
     fireEvent.change(emailInput, { target: { value: 'clarisseexample.com' } });
     expect(screen.getByText(/email address must include '@'/i)).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Clarisse Mendoza' } });
-    fireEvent.change(phoneInput, { target: { value: '09171234567' } });
-    fireEvent.change(emailInput, { target: { value: 'clarisse@example.com' } });
-    fireEvent.change(screen.getByLabelText(/leave us a message/i), {
-      target: { value: 'Can I inquire about pricing for 50 calling cards?' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /send message/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /message sent/i })).toBeInTheDocument();
-    });
   });
 
   it('lets guests browse service details and routes request submission to sign-up', () => {

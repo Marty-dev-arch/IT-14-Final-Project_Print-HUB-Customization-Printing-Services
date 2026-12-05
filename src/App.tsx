@@ -11,6 +11,7 @@ import { MyRequestsPage } from './pages/public/MyRequestsPage';
 import { ProfileSettingsPage } from './pages/public/ProfileSettingsPage';
 import { ServicesPage } from './pages/public/ServicesPage';
 import { ServiceRequestPage } from './pages/public/ServiceRequestPage';
+import { FaqPage, HowItWorksPage, PrivacyPage, TermsPage } from './pages/public/LegalAndInfoPages';
 
 export function AppRoutes() {
   return (
@@ -27,6 +28,10 @@ export function AppRoutes() {
         <Route path="/request" element={<ServiceRequestPage />} />
         <Route path="/requests" element={<MyRequestsPage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/faq" element={<FaqPage />} />
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
       </Route>
 
       <Route path="/login" element={<CustomerLoginPage />} />

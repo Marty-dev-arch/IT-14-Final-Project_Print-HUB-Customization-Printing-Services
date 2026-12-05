@@ -79,6 +79,7 @@ export interface ServiceReview {
   id: string;
   serviceId: string;
   authorName: string;
+  authorAvatarUrl?: string;
   rating: number;
   reviewText: string;
   photoUrls: string[];

@@ -92,7 +92,7 @@ export function ReviewSlider() {
       return;
     }
 
-    const roleLabel = 'Verified Customer';
+    const roleLabel = 'Verified customer';
     let created: CustomerReview = {
       id: `rev-${Date.now()}`,
       author: cleanAuthor,
@@ -295,31 +295,22 @@ export function ReviewSlider() {
 
                       <span className="mt-8 flex w-full items-end justify-between gap-3">
                         <span className="flex items-center gap-3">
-                          {(() => {
-                            const displayAvatar =
-                              review.avatarUrl ||
-                              (customerSession?.avatarDataUrl &&
-                              review.author.trim().toLowerCase() ===
-                                customerSession.fullName.trim().toLowerCase()
-                                ? customerSession.avatarDataUrl
-                                : undefined);
-                            return displayAvatar ? (
-                              <img
-                                src={displayAvatar}
-                                alt={review.author}
-                                className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
-                              />
-                            ) : (
-                              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
-                                {review.initials}
-                              </span>
-                            );
-                          })()}
+                          {review.avatarUrl ? (
+                            <img
+                              src={review.avatarUrl}
+                              alt={review.author}
+                              className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
+                            />
+                          ) : (
+                            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
+                              {review.initials}
+                            </span>
+                          )}
                           <span className="block">
                             <span className="heading-style-h6 block">{review.author}</span>
-                            <span className="block text-[11px] text-[var(--ink-subtle)]">
-                              {review.role === 'Google Signed-In Client'
-                                ? 'Verified Customer'
+                            <span className="block text-xs text-[var(--ink-subtle)]">
+                              {review.role === 'Google Signed-In Client' || review.role === 'Verified Customer'
+                                ? 'Verified customer'
                                 : review.role}
                             </span>
                           </span>

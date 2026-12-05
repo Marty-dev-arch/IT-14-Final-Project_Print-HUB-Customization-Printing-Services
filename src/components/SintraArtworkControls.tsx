@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { ImagePlus, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import { Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 
 interface SintraArtworkControlsProps {
@@ -93,7 +93,6 @@ export function SintraArtworkControls({
           disabled={!active}
           aria-label="Upload Sintra board artwork"
         >
-          <ImagePlus size={17} aria-hidden="true" />
           <span>Upload artwork</span>
           <small>PNG, JPG, WEBP · up to 5 MB</small>
         </button>

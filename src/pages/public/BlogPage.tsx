@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
+import { FilterTabs, type FilterTabItem } from '../../components/FilterTabs';
 import { ScrollReveal } from '../../components/ScrollReveal';
 import { ServiceArtwork } from '../../components/ServiceArtwork';
 import { StudioModal } from '../../components/StudioModal';
@@ -12,7 +13,12 @@ import { apiUrl } from '../../lib/api';
 
 type FilterTab = 'All Blog' | GuideCategory;
 
-const BLOG_TABS: readonly FilterTab[] = ['All Blog', 'Design', 'Printing', 'Keepsakes'];
+const BLOG_TABS: readonly FilterTabItem<FilterTab>[] = [
+  { id: 'All Blog', label: 'All blog' },
+  { id: 'Design', label: 'Design' },
+  { id: 'Printing', label: 'Printing' },
+  { id: 'Keepsakes', label: 'Keepsakes' },
+];
 
 type BlogPhoto = { id: string; imageUrl: string; caption: string; altText: string };
 
@@ -66,31 +72,13 @@ export function BlogPage() {
               {t('Insights from the print studio')}
             </h1>
 
-            <div
-              className="printula-rise printula-delay-1 mt-7 flex flex-wrap items-center justify-center gap-2"
-              role="tablist"
-              aria-label={t('Filter print guides by topic')}
-            >
-              {BLOG_TABS.map((tab) => {
-                const active = activeTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveTab(tab)}
-                    className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'border-transparent bg-[#38BDF8] text-black'
-                        : 'border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-muted)] hover:border-[#BAE6FD] hover:text-black'
-                    }`}
-                  >
-                    {t(tab)}
-                  </button>
-                );
-              })}
-            </div>
+            <FilterTabs
+              tabs={BLOG_TABS}
+              active={activeTab}
+              onChange={setActiveTab}
+              ariaLabel={t('Filter print guides by topic')}
+              className="printula-rise printula-delay-1 mt-7 justify-center"
+            />
           </div>
 
           {studioPhotos.length > 0 && (
@@ -143,11 +131,10 @@ export function BlogPage() {
                           )}
                         </div>
 
-                        <div className="mt-4 flex items-center justify-between gap-2 text-xs">
+                        <div className="mt-4 flex items-center gap-2 text-xs">
                           <span className="rounded-md border border-[var(--line)] bg-[var(--surface-soft)] px-2.5 py-1 font-medium text-[var(--ink-muted)] transition-colors group-hover:border-[#BAE6FD] group-hover:bg-[#38BDF8] group-hover:text-black">
                             {guide.category}
                           </span>
-                          <span className="text-[var(--ink-muted)]">{t(guide.readTime)}</span>
                         </div>
 
                         <h2 className="heading-style-h6 mt-3 group-hover:underline">
@@ -172,29 +159,10 @@ export function BlogPage() {
         open={Boolean(selectedGuide)}
         onClose={closeGuide}
         title={selectedGuide?.title ? t(selectedGuide.title) : t('Print Guide')}
-        variant="drawer"
-        widthClass="max-w-[32rem]"
-      >
-        {selectedGuide && (
-          <div className="space-y-5">
-            <span className="inline-block text-xs font-medium text-[var(--ink-muted)]">
-              {t(selectedGuide.category)} · {t(selectedGuide.readTime)}
-            </span>
-
-            <p className="text-sm leading-6 text-[var(--ink-muted)]">
-              {t(selectedGuide.summary)}
-            </p>
-
-            <ul className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 text-sm text-black">
-              {selectedGuide.points.map((point) => (
-                <li key={point} className="flex items-start gap-2.5 leading-6">
-                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#38BDF8]" aria-hidden="true" />
-                  <span>{t(point)}</span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="pt-2 flex flex-wrap items-center gap-3">
+        variant="dialog"
+        footer={
+          selectedGuide && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -211,6 +179,44 @@ export function BlogPage() {
                 {t('Close')}
               </button>
             </div>
+          )
+        }
+      >
+        {selectedGuide && (
+          <div className="space-y-4">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-soft)]">
+              {selectedGuide.photoSrc ? (
+                <img
+                  src={selectedGuide.photoSrc}
+                  alt={t(selectedGuide.photoAlt ?? selectedGuide.title)}
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center p-4">
+                  <ServiceArtwork
+                    serviceId={selectedGuide.serviceId}
+                    pastelHex={SERVICE_BY_ID[selectedGuide.serviceId]?.pastelHex}
+                  />
+                </div>
+              )}
+            </div>
+
+            <span className="inline-block rounded-md border border-[var(--line)] bg-[var(--surface-soft)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)]">
+              {t(selectedGuide.category)}
+            </span>
+
+            <p className="text-base leading-6 text-[var(--ink-muted)]">
+              {t(selectedGuide.summary)}
+            </p>
+
+            <ul className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 text-sm text-black">
+              {selectedGuide.points.map((point) => (
+                <li key={point} className="flex items-start gap-2.5 leading-6">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#38BDF8]" aria-hidden="true" />
+                  <span>{t(point)}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </StudioModal>
