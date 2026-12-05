@@ -767,16 +767,12 @@ export function CustomerLoginPage() {
                     </button>
                   </form>
 
-                  {!isSignUp && (
-                    <>
-                      <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
-                        <span className="h-px flex-1 bg-[#EAEAEA]" />
-                        <span>{t('or')}</span>
-                        <span className="h-px flex-1 bg-[#EAEAEA]" />
-                      </div>
-                      {googleAuthOption}
-                    </>
-                  )}
+                  <div className="my-5 flex items-center gap-3 text-xs text-[var(--ink-subtle)]">
+                    <span className="h-px flex-1 bg-[#EAEAEA]" />
+                    <span>{t('or')}</span>
+                    <span className="h-px flex-1 bg-[#EAEAEA]" />
+                  </div>
+                  {googleAuthOption}
                 </>
               ) : authStep === 'forgot-email' ? (
                 <div>
