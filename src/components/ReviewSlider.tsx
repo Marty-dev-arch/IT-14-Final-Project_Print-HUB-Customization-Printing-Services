@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star } from 'lucide-react';
-import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SERVICE_BY_ID } from '../data/services';
 import { apiUrl } from '../lib/api';
@@ -26,9 +24,7 @@ function getServiceName(serviceId: string): string {
 }
 
 export function ReviewSlider() {
-  const { customerSession, openSignInPrompt } = useAppStore();
   const { language, t } = useLanguage();
-  const navigate = useNavigate();
   const [reviews, setReviews] = useState<ServiceReview[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
@@ -76,14 +72,6 @@ export function ReviewSlider() {
     setActiveIndex((previous) => (previous + 1) % total);
   }
 
-  function handleAddReview() {
-    if (!customerSession) {
-      openSignInPrompt();
-      return;
-    }
-    navigate('/requests');
-  }
-
   const defaultLeadId = reviews[activeIndex]?.id ?? '';
   const highlightedId = hoveredId ?? selectedReviewId ?? defaultLeadId;
   const selectedIndex = selectedReviewId ? reviews.findIndex((item) => item.id === selectedReviewId) : -1;
@@ -98,9 +86,6 @@ export function ReviewSlider() {
             <h2 className="heading-style-h2 max-w-lg text-center sm:text-left">
               {t('Customer reviews and success stories')}
             </h2>
-            <button type="button" onClick={handleAddReview} className="btn-printula shrink-0">
-              {t('Add a Review')}
-            </button>
           </div>
 
           {loading ? (

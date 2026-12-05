@@ -153,7 +153,8 @@ export function BlogPage() {
         open={Boolean(selectedGuide)}
         onClose={closeGuide}
         title={selectedGuide?.title ? t(selectedGuide.title) : t('Print Guide')}
-        variant="dialog"
+        variant="drawer"
+        widthClass="max-w-[32rem]"
         footer={
           selectedGuide && (
             <div className="flex flex-wrap items-center gap-3">

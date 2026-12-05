@@ -243,8 +243,8 @@ export function PublicLayout() {
       </a>
       <header className="relative z-40 bg-transparent py-3.5 lg:sticky lg:top-0">
         <div className="public-header-content relative mx-auto flex max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Left floating glassmorphic pill: Brand logo + inline navigation (no blue underline indicator) */}
-          <div className="flex items-center gap-8 rounded-xl border border-white/70 bg-white/75 px-5 py-2.5 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
+          {/* Left floating glassmorphic pill on desktop; clean transparent on mobile */}
+          <div className="flex items-center gap-8 lg:rounded-xl lg:border lg:border-white/70 lg:bg-white/75 lg:px-5 lg:py-2.5 lg:shadow-[0_8px_28px_rgba(15,23,42,0.08)] lg:backdrop-blur-xl">
             <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
               <BrandLogo size="md" className="public-header-brand" />
             </Link>
@@ -278,9 +278,9 @@ export function PublicLayout() {
                 aria-expanded={notificationsOpen}
                 aria-label={unreadNotifications ? `${t('Notifications')}, ${unreadNotifications} ${t('unread')}` : t('Notifications')}
                 title={t('Notifications')}
-                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-black/5 cursor-pointer ${notificationsOpen ? 'bg-black/5' : ''}`}
+                className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-opacity hover:opacity-75 cursor-pointer"
               >
-                <DuotoneBellIcon className="h-5 w-5" aria-hidden="true" />
+                <DuotoneBellIcon className="h-6 w-6" aria-hidden="true" />
                 {unreadNotifications > 0 && customerSession && (
                   <span className="absolute right-1.5 top-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#ec4899] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications > 9 ? '9+' : unreadNotifications}
@@ -561,7 +561,8 @@ export function PublicLayout() {
             open={favoritesOpen}
             onClose={() => setFavoritesOpen(false)}
             title={`${t('Favorites')} (${favoriteServices.length})`}
-            variant="dialog"
+            variant="drawer"
+            widthClass="max-w-[32rem]"
             ariaLabel={t('Saved favorite services')}
             footer={
               favoriteServices.length > 0 ? (
