@@ -53,9 +53,6 @@ export function DashboardPage() {
     );
   }
 
-  const todayFormatted = new Date().toLocaleDateString('en-US', {
-    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
-  });
   const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, cancelled: 0, clients: 0 };
   const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({ label: d.label, incoming: d.count, resolved: 0 }));
   const activeSeries = data?.chartSeries?.[period] ?? fallbackDaily;
@@ -109,7 +106,6 @@ export function DashboardPage() {
     <div className="w-full space-y-6 pb-2">
       <section>
         <h1 className="text-[34px] font-bold leading-tight tracking-[-0.035em] text-[#151515]">Stats</h1>
-        <p className="mt-1 text-xs text-[#667982]">{todayFormatted}</p>
       </section>
 
       {error && data && (

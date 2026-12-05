@@ -228,6 +228,11 @@ export function AdminShell() {
 
   const visibleNavItems = NAV_ITEMS.filter((item) => !('ownerOnly' in item) || admin.role === 'owner');
   const currentPage = visibleNavItems.find((item) => item.to === location.pathname);
+  const dashboardDateValue = new Date();
+  const dashboardDate = dashboardDateValue.toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+  });
+  const dashboardDateTime = `${dashboardDateValue.getFullYear()}-${String(dashboardDateValue.getMonth() + 1).padStart(2, '0')}-${String(dashboardDateValue.getDate()).padStart(2, '0')}`;
   const filteredNavItems = visibleNavItems.filter((item) =>
     item.label.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
@@ -437,8 +442,16 @@ export function AdminShell() {
       {/* Warm, open dashboard workspace */}
       <main id="admin-main-content" tabIndex={-1} className={`admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9 ${location.pathname === '/messages' ? 'min-h-0 overflow-hidden' : ''}`}>
         <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
-          <div className="flex items-center text-sm text-[#667982]">
+          <div className="flex min-w-0 flex-col text-sm text-[#667982]">
             <span className="font-semibold text-[#151515]">{currentPage?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Dashboard')}</span>
+            {location.pathname === '/dashboard' && (
+              <time
+                dateTime={dashboardDateTime}
+                className="mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.035em] text-[#151515]"
+              >
+                {dashboardDate}
+              </time>
+            )}
           </div>
           <div className="flex items-center gap-3 sm:gap-5">
             <button
