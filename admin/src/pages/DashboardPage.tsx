@@ -103,7 +103,7 @@ export function DashboardPage() {
   ] as const;
 
   return (
-    <div className="w-full space-y-6 pb-2">
+    <div className="w-full space-y-6 pb-2 pt-3">
       {error && data && (
         <div role="status" className="rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
           Dashboard refresh failed: {error}. Showing the last successfully loaded data.
