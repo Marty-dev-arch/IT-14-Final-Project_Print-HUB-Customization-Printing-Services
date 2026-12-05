@@ -1416,28 +1416,47 @@ export function createPublicRouter(store: BackendStore): Router {
   }
 
   router.get('/service-reviews/mine', async (req, res) => {
-    const account = await getCustomerAccount(req, res);
-    if (!account) {
-      res.status(401).json({ error: 'Customer sign-in required to review completed orders.' });
-      return;
+    // Eligibility is account-specific. Keep intermediaries and browser caches from
+    // reusing one customer's review options for another signed-in account.
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+      const account = await getCustomerAccount(req, res);
+      if (!account) {
+        res.status(401).json({ error: 'Customer sign-in required to review completed orders.' });
+        return;
+      }
+
+      // Review eligibility only needs order identity and status. Loading the full
+      // customer inquiry list also reads every uploaded artwork data URL, which can
+      // add megabytes and cause this otherwise small request to time out.
+      const completedOrders = (await store.listInquirySummaries())
+        .filter((inquiry) =>
+          !inquiry.isCustomerArchived &&
+          inquiry.serviceId !== 'General Inquiry' &&
+          inquiry.status === 'Completed' &&
+          customerOwnsInquiry(account, inquiry),
+        );
+      const existingReviews = await store.listCustomerServiceReviews(account.id);
+      const reviewsByOrderId = new Map(existingReviews.map((review) => [review.inquiryId, review]));
+      res.json({
+        eligibleOrders: completedOrders.map((inquiry) => {
+          const review = reviewsByOrderId.get(inquiry.id);
+          return {
+            inquiryId: inquiry.id,
+            serviceId: inquiry.serviceId,
+            referenceCode: inquiry.referenceCode,
+            reviewSubmitted: Boolean(review),
+            reviewSubmittedAt: review?.createdAt ?? null,
+          };
+        }),
+      });
+    } catch (error) {
+      console.error('[backend] Customer review eligibility could not be loaded.', {
+        name: error instanceof Error ? error.name : 'UnknownError',
+        message: error instanceof Error ? error.message : 'Unknown review eligibility error',
+      });
+      res.status(503).json({ error: 'Review options are temporarily unavailable. Please try again.' });
     }
-    const completedOrders = (await listCustomerInquiries(account)).filter((inquiry) =>
-      inquiry.serviceId !== 'General Inquiry' && inquiry.status === 'Completed',
-    );
-    const existingReviews = await store.listCustomerServiceReviews(account.id);
-    const reviewsByOrderId = new Map(existingReviews.map((review) => [review.inquiryId, review]));
-    res.json({
-      eligibleOrders: completedOrders.map((inquiry) => {
-        const review = reviewsByOrderId.get(inquiry.id);
-        return {
-          inquiryId: inquiry.id,
-          serviceId: inquiry.serviceId,
-          referenceCode: inquiry.referenceCode,
-          reviewSubmitted: Boolean(review),
-          reviewSubmittedAt: review?.createdAt ?? null,
-        };
-      }),
-    });
   });
 
   router.get('/inquiries/mine', async (req, res) => {
