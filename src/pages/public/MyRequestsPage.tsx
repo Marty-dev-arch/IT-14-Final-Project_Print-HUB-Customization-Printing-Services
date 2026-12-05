@@ -16,6 +16,10 @@ type ReviewOrderEligibility = {
   reviewSubmittedAt: string | null;
 };
 
+type RequestStatusFilter = 'All' | 'Pending' | 'Processing' | 'Complete' | 'Cancelled';
+
+const REQUEST_STATUS_FILTERS: RequestStatusFilter[] = ['All', 'Pending', 'Processing', 'Complete', 'Cancelled'];
+
 function belongsToEmail(inquiry: Inquiry, email: string) {
   return inquiry.customerContactSnapshot
     .split('·')
@@ -35,6 +39,7 @@ export function MyRequestsPage() {
   const [reviewEligibility, setReviewEligibility] = useState<Record<string, ReviewOrderEligibility>>({});
   const [reviewEligibilityError, setReviewEligibilityError] = useState('');
   const [reviewEligibilityReload, setReviewEligibilityReload] = useState(0);
+  const [selectedStatus, setSelectedStatus] = useState<RequestStatusFilter>('All');
   const email = customerSession?.email.trim().toLowerCase() ?? '';
   const completedOrderIds = useMemo(() => inquiries
     .filter((inquiry) => inquiry.status === 'Completed')
@@ -76,8 +81,20 @@ export function MyRequestsPage() {
       .sort((first, second) => new Date(second.updatedAt).getTime() - new Date(first.updatedAt).getTime());
   }, [email, inquiries]);
 
-  const pendingRequests = myRequests.filter((inquiry) => inquiry.status === 'Pending');
-  const previousRequests = myRequests.filter((inquiry) => inquiry.status !== 'Pending');
+  const requestCounts: Record<RequestStatusFilter, number> = {
+    All: myRequests.length,
+    Pending: myRequests.filter((inquiry) => inquiry.status === 'Pending').length,
+    Processing: myRequests.filter((inquiry) => inquiry.status === 'Answered').length,
+    Complete: myRequests.filter((inquiry) => inquiry.status === 'Completed').length,
+    Cancelled: myRequests.filter((inquiry) => inquiry.status === 'Cancelled').length,
+  };
+  const visibleRequests = selectedStatus === 'All'
+    ? myRequests
+    : myRequests.filter((inquiry) => {
+      if (selectedStatus === 'Processing') return inquiry.status === 'Answered';
+      if (selectedStatus === 'Complete') return inquiry.status === 'Completed';
+      return inquiry.status === selectedStatus;
+    });
 
   return (
     <main className="mx-auto w-full max-w-[75rem] flex-1 px-4 py-12 sm:px-6 sm:py-16">
@@ -123,38 +140,35 @@ export function MyRequestsPage() {
             <span>{reviewEligibilityError}</span>
             <button type="button" onClick={() => setReviewEligibilityReload((value) => value + 1)} className="min-h-9 rounded-lg border border-[#e7b4a9] bg-white px-3 text-xs font-semibold">Try again</button>
           </p>}
-          <section aria-labelledby="pending-requests-title">
-            <div className="mb-4 flex items-center gap-2">
-              <Clock3 size={18} className="text-[#1683a2]" aria-hidden="true" />
-              <h2 id="pending-requests-title" className="text-xl font-bold text-[#17242b]">{t('Pending requests')}</h2>
-              <span className="rounded-full bg-[#e7f7fc] px-2.5 py-1 text-xs font-semibold text-[#167d99]">{pendingRequests.length}</span>
+          <section aria-label={t('Filter requests by status')}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              {REQUEST_STATUS_FILTERS.map((status) => {
+                const isSelected = selectedStatus === status;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedStatus(status)}
+                    className={`flex min-h-12 items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-left text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] ${isSelected ? 'border-[#8dd9eb] bg-[#e7f7fc] text-[#116d86]' : 'border-[#dce7eb] bg-white/85 text-[#536b75] hover:border-[#b9d7e0] hover:bg-white'}`}
+                  >
+                    <span>{t(status)}</span>
+                    <span className={`min-w-7 rounded-full px-2 py-0.5 text-center text-xs tabular-nums ${isSelected ? 'bg-white/80 text-[#167d99]' : 'bg-[#f0f6f8] text-[#71838b]'}`}>{requestCounts[status]}</span>
+                  </button>
+                );
+              })}
             </div>
-            {pendingRequests.length ? (
-              <div className="grid gap-4">
-                {pendingRequests.map((inquiry) => (
-                  <RequestCard key={inquiry.id} inquiry={inquiry} serviceName={services.find((service) => service.id === inquiry.serviceId)?.serviceName} />
-                ))}
-              </div>
-            ) : customerRequestSyncStatus === 'loading' && myRequests.length === 0 ? (
-              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Loading your requests…')}</p>
-            ) : customerRequestSyncStatus === 'offline' && myRequests.length === 0 ? (
-              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Your requests are temporarily unavailable. We’ll retry automatically.')}</p>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center">
-                <p className="font-semibold text-[#263942]">{t('No pending requests right now')}</p>
-                <p className="mt-1 text-sm text-[#71838b]">{t('New order requests you submit will appear here.')}</p>
-                <Link to="/services" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#137e9c] hover:text-[#095c73]">
-                  {t('Browse services')} <ArrowRight size={15} aria-hidden="true" />
-                </Link>
-              </div>
-            )}
           </section>
 
-          {previousRequests.length > 0 && (
-            <section className="mt-10" aria-labelledby="request-history-title">
-              <h2 id="request-history-title" className="mb-4 text-xl font-bold text-[#17242b]">{t('Request history')}</h2>
+          <section className="mt-7" aria-labelledby="filtered-requests-title" aria-live="polite">
+            <div className="mb-4 flex items-center gap-2">
+              <Clock3 size={18} className="text-[#1683a2]" aria-hidden="true" />
+              <h2 id="filtered-requests-title" className="text-xl font-bold text-[#17242b]">{t(selectedStatus === 'All' ? 'All requests' : selectedStatus)}</h2>
+              <span className="rounded-full bg-[#e7f7fc] px-2.5 py-1 text-xs font-semibold text-[#167d99]">{visibleRequests.length}</span>
+            </div>
+            {visibleRequests.length ? (
               <div className="grid gap-4">
-                {previousRequests.map((inquiry) => (
+                {visibleRequests.map((inquiry) => (
                   <RequestCard
                     key={inquiry.id}
                     inquiry={inquiry}
@@ -168,8 +182,20 @@ export function MyRequestsPage() {
                   />
                 ))}
               </div>
-            </section>
-          )}
+            ) : customerRequestSyncStatus === 'loading' && myRequests.length === 0 ? (
+              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Loading your requests…')}</p>
+            ) : customerRequestSyncStatus === 'offline' && myRequests.length === 0 ? (
+              <p role="status" className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center text-sm text-[#71838b]">{t('Your requests are temporarily unavailable. We’ll retry automatically.')}</p>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center">
+                <p className="font-semibold text-[#263942]">{t(selectedStatus === 'All' ? 'No requests yet' : 'No requests match this status.')}</p>
+                <p className="mt-1 text-sm text-[#71838b]">{t('New order requests you submit will appear here.')}</p>
+                <Link to="/services" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#137e9c] hover:text-[#095c73]">
+                  {t('Browse services')} <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+            )}
+          </section>
         </>
       )}
     </main>
