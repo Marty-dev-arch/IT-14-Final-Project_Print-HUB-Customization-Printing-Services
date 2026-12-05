@@ -191,7 +191,7 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getByRole('button', { name: /view no box mug image/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /view with box mug image/i }));
     expect(screen.getAllByText('₱150 per mug').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(/preferred date/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/preferred date/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^request now$/i })).toBeInTheDocument();
   });
 

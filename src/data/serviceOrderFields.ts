@@ -32,6 +32,10 @@ const artworkNotes = (label: string, placeholder: string): ServiceOrderField => 
   helperText: 'Enter these details or attach a file or image.',
 });
 
+function isPreferredDateField(field: Pick<ServiceOrderField, 'key' | 'label'>) {
+  return field.key === 'preferredDate' || field.label.trim().toLowerCase().startsWith('preferred date');
+}
+
 const customColorDetailsField: ServiceOrderField = {
   key: 'customColorDetails',
   label: 'How many pages have color?',
@@ -40,14 +44,6 @@ const customColorDetailsField: ServiceOrderField = {
   min: 1,
   validation: 'positive-whole-number',
   condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true },
-};
-
-const preferredDateField: ServiceOrderField = {
-  key: 'preferredDate',
-  label: 'Preferred Date',
-  kind: 'date',
-  required: true,
-  validation: 'today-or-future',
 };
 
 const mugPackagingField: ServiceOrderField = {
@@ -89,15 +85,7 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
   if (service.id === 'mug-customization' && !normalized.some((field) => field.key === mugPackagingField.key)) {
     normalized = [mugPackagingField, ...normalized];
   }
-  return withArtworkUpload(withPreferredDate(normalized), service);
-}
-
-function withPreferredDate(fields: ServiceOrderField[]): ServiceOrderField[] {
-  const existingDateIndex = fields.findIndex((field) => field.key === preferredDateField.key);
-  if (existingDateIndex < 0) return [...fields, preferredDateField];
-  return fields.map((field, index) => index === existingDateIndex
-    ? { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' }
-    : field);
+  return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
 }
 
 function withDocumentPrintColorOptions(fields: ServiceOrderField[]): ServiceOrderField[] {
@@ -124,7 +112,7 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
-  if (service.orderFormConfigured) return withPreferredDate([...(service.orderFields ?? [])]);
+  if (service.orderFormConfigured) return (service.orderFields ?? []).filter((field) => !isPreferredDateField(field));
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
   }

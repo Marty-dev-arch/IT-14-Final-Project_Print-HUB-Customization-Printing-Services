@@ -1214,32 +1214,29 @@ export function createPublicRouter(store: BackendStore): Router {
           ? { ...field, options: [...(field.options ?? []), 'Custom'] }
           : field,
       );
-    if (selectedService) {
-      const dateFieldIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'preferredDate');
-      const preferredDateField = {
-        key: 'preferredDate',
-        label: 'Preferred Date',
-        kind: 'date' as const,
-        required: true,
-        validation: 'today-or-future' as const,
-      };
-      if (dateFieldIndex < 0) selectedServiceOrderFields.push(preferredDateField);
-      else selectedServiceOrderFields[dateFieldIndex] = {
-        ...selectedServiceOrderFields[dateFieldIndex]!,
-        ...preferredDateField,
-      };
+    for (let index = selectedServiceOrderFields.length - 1; index >= 0; index -= 1) {
+      const field = selectedServiceOrderFields[index];
+      if (field?.key === 'preferredDate' || field?.label.trim().toLowerCase().startsWith('preferred date')) {
+        selectedServiceOrderFields.splice(index, 1);
+      }
     }
     if (!selectedService?.orderFormConfigured && hasLegacyServiceFields) {
       for (let index = 0; index < selectedServiceOrderFields.length; index += 1) {
         const field = selectedServiceOrderFields[index]!;
-        if (field.key === 'preferredDate') {
-          selectedServiceOrderFields[index] = { ...field, kind: 'date', required: true, validation: field.validation ?? 'today-or-future' };
-        } else if (field.key === 'calendarYear') {
+        if (field.key === 'calendarYear') {
           selectedServiceOrderFields[index] = { ...field, validation: field.validation ?? 'calendar-year', maxLength: field.maxLength ?? 4 };
         }
       }
     }
-    const rawOrderAnswers = Array.isArray(body.orderFieldAnswers) ? body.orderFieldAnswers : [];
+    const rawOrderAnswers = Array.isArray(body.orderFieldAnswers)
+      ? body.orderFieldAnswers.filter((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+        const answer = raw as Record<string, unknown>;
+        const key = typeof answer.key === 'string' ? answer.key : '';
+        const label = typeof answer.label === 'string' ? answer.label.trim().toLowerCase() : '';
+        return key !== 'preferredDate' && !label.startsWith('preferred date');
+      })
+      : [];
     const submittedOrderValues = new Map(rawOrderAnswers.flatMap((raw) => {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
       const answer = raw as Record<string, unknown>;
@@ -1319,22 +1316,6 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
-    const preferredDate = submittedOrderAnswers.get('preferredDate')?.trim() ?? '';
-    if (selectedService && !preferredDate) {
-      res.status(400).json({ error: 'Preferred Date is required.' });
-      return;
-    }
-    if (preferredDate) {
-      const date = new Date(`${preferredDate}T00:00:00.000Z`);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== preferredDate) {
-        res.status(400).json({ error: 'Enter a valid preferred date.' });
-        return;
-      }
-      if (selectedService && preferredDate < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
-        res.status(400).json({ error: 'Choose today or a future preferred date.' });
-        return;
-      }
-    }
     if (!selectedService?.orderFormConfigured && selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
       const colorPageCount = submittedOrderAnswers.get('customColorDetails')?.trim() ?? '';
       if (!/^\d+$/.test(colorPageCount) || Number(colorPageCount) < 1) {
