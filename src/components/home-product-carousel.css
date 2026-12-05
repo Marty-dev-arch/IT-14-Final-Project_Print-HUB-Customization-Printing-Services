@@ -1996,17 +1996,3 @@
     transition-duration: .01ms;
   }
 }
-
-/* Keep inactive carousel products from showing through the active 3D preview. */
-.home-product-carousel__slide[aria-hidden='true'] {
-  display: none;
-}
-
-/* Restore layered previews only for the second-to-last 3D product card. */
-.home-product-carousel__slide--flexible-sheet[aria-hidden='true'] {
-  display: grid;
-}
-
-.home-product-carousel__slide[aria-hidden='false'] {
-  display: grid;
-}
