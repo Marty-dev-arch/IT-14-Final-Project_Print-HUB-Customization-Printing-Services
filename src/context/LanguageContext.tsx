@@ -494,6 +494,8 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Board size': 'Laki ng board',
   'Select board size': 'Pumili ng laki ng board',
   'Choose a board size and orientation, then describe or attach your artwork.': 'Pumili ng laki at oryentasyon ng board, pagkatapos ay ilarawan o ilakip ang iyong artwork.',
+  'Upload a photo or file to submit this request.': 'Mag-upload ng larawan o file para maisumite ang request na ito.',
+  'Upload a photo or file before submitting this request.': 'Mag-upload ng larawan o file bago isumite ang request na ito.',
   'Laser Engraving': 'Laser Engraving',
   'Mug Printing': 'Paglimbag sa Mug',
   'Quaff Mug - Customize': 'I-customize ang Quaff Mug',

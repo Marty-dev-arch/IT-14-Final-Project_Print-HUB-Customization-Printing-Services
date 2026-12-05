@@ -48,13 +48,20 @@ const mugPackagingField: ServiceOrderField = {
 function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): ServiceOrderField[] {
   const isDocumentPrint = service.id === 'document-printing';
   if (fields.some((field) => field.kind === 'artwork')) return fields.map((field) => field.kind === 'artwork'
-    ? { ...field, ...(isDocumentPrint ? { key: 'artworkUpload', label: 'Upload File or Image', artworkAccept: 'documents-and-images' as const } : { artworkAccept: field.artworkAccept ?? 'images' }), maxFileSizeMb: field.maxFileSizeMb ?? 5 }
+    ? {
+        ...field,
+        ...(isDocumentPrint ? { key: 'artworkUpload', label: 'Upload File or Image', artworkAccept: 'documents-and-images' as const } : { artworkAccept: field.artworkAccept ?? 'images' }),
+        required: true,
+        requiredWithoutArtwork: false,
+        condition: undefined,
+        maxFileSizeMb: field.maxFileSizeMb ?? 5,
+      }
     : field);
   return [...fields, {
     key: 'artworkUpload',
     label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
     kind: 'artwork',
-    required: false,
+    required: true,
     artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
     maxFileSizeMb: 5,
     helperText: isDocumentPrint
@@ -145,7 +152,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
   if (!service) return [];
   if (service.id === 'document-printing') return withDocumentPrintFields(service);
   if (service.id === 'sintra-board') return withSintraBoardFields(service);
-  if (service.orderFormConfigured) return (service.orderFields ?? []).filter((field) => !isPreferredDateField(field));
+  if (service.orderFormConfigured) return completeLegacyFields(service, service.orderFields ?? []);
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
   }

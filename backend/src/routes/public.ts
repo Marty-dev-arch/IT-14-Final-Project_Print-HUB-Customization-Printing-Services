@@ -1248,7 +1248,7 @@ export function createPublicRouter(store: BackendStore): Router {
       ...(sintraRemainingFields.length ? sintraRemainingFields : sintraFallbackFields),
     ];
     if (!sintraFields.some((field) => field.kind === 'artwork')) {
-      sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: false, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
+      sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
     }
     const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
       ? [
@@ -1270,7 +1270,7 @@ export function createPublicRouter(store: BackendStore): Router {
             key: 'artworkUpload',
             label: 'Upload File or Image',
             kind: 'artwork' as const,
-            required: false,
+            required: true,
             condition: undefined,
             artworkAccept: 'documents-and-images' as const,
             maxFileSizeMb: configuredDocumentPrintArtwork?.maxFileSizeMb ?? 5,
@@ -1331,19 +1331,34 @@ export function createPublicRouter(store: BackendStore): Router {
         required: true,
       });
     }
-    if (selectedService && hasLegacyServiceFields && !selectedService.orderFormConfigured && !selectedServiceOrderFields.some((field) => field.kind === 'artwork')) {
-      const isDocumentPrint = selectedServiceId === 'document-printing';
-      selectedServiceOrderFields.push({
-        key: 'artworkUpload',
-        label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
-        kind: 'artwork',
-        required: false,
-        artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
-        maxFileSizeMb: 5,
-        helperText: isDocumentPrint
-          ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
-          : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
-      });
+    if (selectedService) {
+      const artworkFields = selectedServiceOrderFields
+        .map((field, index) => ({ field, index }))
+        .filter(({ field }) => field.kind === 'artwork');
+      if (artworkFields.length === 0) {
+        const isDocumentPrint = selectedServiceId === 'document-printing';
+        selectedServiceOrderFields.push({
+          key: 'artworkUpload',
+          label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
+          kind: 'artwork',
+          required: true,
+          artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
+          maxFileSizeMb: 5,
+          helperText: isDocumentPrint
+            ? 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.'
+            : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+        });
+      } else {
+        for (const { field, index } of artworkFields) {
+          selectedServiceOrderFields[index] = {
+            ...field,
+            required: true,
+            requiredWithoutArtwork: false,
+            condition: undefined,
+            maxFileSizeMb: field.maxFileSizeMb ?? 5,
+          };
+        }
+      }
     }
     const visibleArtworkField = selectedServiceOrderFields.find((field) => {
       if (field.kind !== 'artwork') return false;
@@ -1373,9 +1388,14 @@ export function createPublicRouter(store: BackendStore): Router {
       });
       return;
     }
+    const hasUploadedArtworkAnswer = Boolean(visibleArtworkField && submittedOrderValues.get(visibleArtworkField.key)?.trim());
+    if (selectedService && (!visibleArtworkField || !sanitizedAttachment || !hasUploadedArtworkAnswer)) {
+      res.status(400).json({ error: 'Upload a photo or file before submitting this request.' });
+      return;
+    }
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
-      selectedServiceId === 'sintra-board' ? rawOrderAnswers : body.orderFieldAnswers,
+      rawOrderAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
       Boolean(selectedService && !['document-printing', 'sintra-board'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );

@@ -351,6 +351,7 @@ export function InquiryForm({
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
   const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
     .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
+  const hasCustomerUpload = Boolean(uploadedDesign?.dataUrl);
   const artworkUploadIsRequired = Boolean(
     artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues)
       && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
@@ -773,8 +774,10 @@ export function InquiryForm({
           ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
           : activeServiceFieldValues[field.key] ?? '').trim();
         const isRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
-        if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasAttachedArtwork : field.kind === 'checkbox' ? value !== 'true' : !value)) {
-          nextFieldErrors[field.key] = 'This field is required.';
+        if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasCustomerUpload : field.kind === 'checkbox' ? value !== 'true' : !value)) {
+          nextFieldErrors[field.key] = field.kind === 'artwork'
+            ? 'Upload a photo or file before submitting this request.'
+            : 'This field is required.';
         } else if (value && field.kind === 'number' && !Number.isFinite(Number(value))) {
           nextFieldErrors[field.key] = 'Enter a valid number.';
         } else if (value && field.kind === 'number' && ((field.min !== undefined && Number(value) < field.min) || (field.max !== undefined && Number(value) > field.max))) {
@@ -1399,7 +1402,7 @@ export function InquiryForm({
                 ) : null}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign?.name ?? (draft.imageDataUrl ? t('Product preview attached to request') : t('No file or image selected'))}</p>
-                  <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t('Attach a print-ready file or an image.')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t('Upload a photo or file to submit this request.')}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
@@ -1424,7 +1427,7 @@ export function InquiryForm({
                 <img src={draft.imageDataUrl} alt={t('Product preview attached to request')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-[#333333]">{t('Product preview attached to request')}</p>
-                  <p className="mt-1 text-xs text-[#6b7280]">{t('You can attach your original artwork too.')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{t('Upload a photo or file to submit this request.')}</p>
                 </div>
                 <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
               </div>
