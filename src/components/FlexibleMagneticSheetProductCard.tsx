@@ -1,12 +1,15 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import {
-  InteractiveFlexibleMagneticSheet,
-  type KeychainPreviewCaptureRef,
-} from './InteractiveFlexibleMagneticSheet';
+import type { KeychainPreviewCaptureRef } from './InteractiveFlexibleMagneticSheet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
 import type { ChatDraftPayload } from '../types/domain';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+
+const InteractiveFlexibleMagneticSheet = lazy(() =>
+  import('./InteractiveFlexibleMagneticSheet').then((module) => ({ default: module.InteractiveFlexibleMagneticSheet })),
+);
 
 interface FlexibleMagneticSheetProductCardProps {
   active: boolean;
@@ -28,6 +31,7 @@ export function FlexibleMagneticSheetProductCard({
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const requestMagneticSheet = () => {
     const artworkNote = artwork
@@ -43,14 +47,18 @@ export function FlexibleMagneticSheetProductCard({
   return (
     <article className="keychain-product-card flexible-magnetic-sheet-product-card" aria-label="Flexible magnetic sheet product card">
       <div className="keychain-product-card__preview-wrap flexible-magnetic-sheet-product-card__preview-wrap">
-        <InteractiveFlexibleMagneticSheet
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/refrigerator-magnets.jpg" loading />}>
+            <InteractiveFlexibleMagneticSheet
+              active={active}
+              renderPreview={loadPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : <ThreePreviewPlaceholder imageSrc="/services/refrigerator-magnets.jpg" loading={false} />}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           FLEXIBLE MAGNETIC SHEET

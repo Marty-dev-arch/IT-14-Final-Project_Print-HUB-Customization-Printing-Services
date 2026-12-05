@@ -1,12 +1,15 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import {
-  InteractiveAcrylicMagnet,
-  type KeychainPreviewCaptureRef,
-} from './InteractiveAcrylicMagnet';
+import type { KeychainPreviewCaptureRef } from './InteractiveAcrylicMagnet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
 import type { ChatDraftPayload } from '../types/domain';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+
+const InteractiveAcrylicMagnet = lazy(() =>
+  import('./InteractiveAcrylicMagnet').then((module) => ({ default: module.InteractiveAcrylicMagnet })),
+);
 
 interface AcrylicMagnetProductCardProps {
   active: boolean;
@@ -22,6 +25,7 @@ export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChan
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const requestMagnet = () => {
     const preview = previewCaptureRef.current?.();
@@ -40,14 +44,18 @@ export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChan
   return (
     <article className="keychain-product-card acrylic-magnet-product-card" aria-label="Custom acrylic magnet product card">
       <div className="keychain-product-card__preview-wrap acrylic-magnet-product-card__preview-wrap">
-        <InteractiveAcrylicMagnet
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/refrigerator-magnets.jpg" loading />}>
+            <InteractiveAcrylicMagnet
+              active={active}
+              renderPreview={loadPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : <ThreePreviewPlaceholder imageSrc="/services/refrigerator-magnets.jpg" loading={false} />}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CUSTOM MAGNET PREVIEW

@@ -1,12 +1,15 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import {
-  InteractiveClearAcrylicKeychain,
-  type KeychainPreviewCaptureRef,
-} from './InteractiveClearAcrylicKeychain';
+import type { KeychainPreviewCaptureRef } from './InteractiveClearAcrylicKeychain';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
 import type { ChatDraftPayload } from '../types/domain';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+
+const InteractiveClearAcrylicKeychain = lazy(() =>
+  import('./InteractiveClearAcrylicKeychain').then((module) => ({ default: module.InteractiveClearAcrylicKeychain })),
+);
 
 interface ClearAcrylicKeychainProductCardProps {
   active: boolean;
@@ -28,6 +31,7 @@ export function ClearAcrylicKeychainProductCard({
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const requestKeychain = () => {
     const preview = previewCaptureRef.current?.();
@@ -46,14 +50,18 @@ export function ClearAcrylicKeychainProductCard({
   return (
     <article className="keychain-product-card clear-acrylic-keychain-product-card" aria-label="Clear acrylic photo keychain product card">
       <div className="keychain-product-card__preview-wrap clear-acrylic-keychain-product-card__preview-wrap">
-        <InteractiveClearAcrylicKeychain
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading />}>
+            <InteractiveClearAcrylicKeychain
+              active={active}
+              renderPreview={loadPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : <ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading={false} />}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CLEAR ACRYLIC PREVIEW

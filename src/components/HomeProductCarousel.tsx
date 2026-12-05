@@ -99,7 +99,6 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  const shouldRenderPreview = (index: number) => Math.abs(index - activeSlide) <= 1;
   const shouldRenderThreePreview = (index: number) => index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
@@ -179,7 +178,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the clear acrylic keychain preview…</div>}>
             <ClearAcrylicKeychainProductCard
               active={activeSlide === 3}
-              renderPreview={shouldRenderPreview(3)}
+              renderPreview={shouldRenderThreePreview(3)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleClearAcrylicKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -198,7 +197,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the acrylic magnet preview…</div>}>
             <AcrylicMagnetProductCard
               active={activeSlide === 4}
-              renderPreview={shouldRenderPreview(4)}
+              renderPreview={shouldRenderThreePreview(4)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleAcrylicMagnetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -217,7 +216,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the flexible magnetic sheet preview…</div>}>
             <FlexibleMagneticSheetProductCard
               active={activeSlide === 5}
-              renderPreview={shouldRenderPreview(5)}
+              renderPreview={shouldRenderThreePreview(5)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleFlexibleMagneticSheetRequest}
               requestButtonLabel={requestButtonLabel}
