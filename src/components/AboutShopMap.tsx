@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { LoaderCircle, MapPin, MapPinned } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
+import { DuotoneMapPinIcon } from './DuotoneIcons';
 import { useLanguage } from '../context/LanguageContext';
 import { SHOP_DELIVERY_ORIGIN, SHOP_LOCATION } from '../data/services';
 import { ShopRouteMap, type RouteCoordinate } from './ShopRouteMap';
@@ -126,8 +127,8 @@ export function AboutShopMap() {
     <section className="min-w-0 overflow-hidden rounded-[24px] border border-[var(--line)] bg-white shadow-[0_18px_50px_rgba(27,54,68,0.10)]">
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#087fa1]">
-            <MapPinned className="h-4 w-4" aria-hidden="true" />
+          <p className="flex items-center gap-2 text-sm font-semibold text-[#087fa1]">
+            <DuotoneMapPinIcon className="h-4 w-4" aria-hidden="true" />
             {t('Find our shop')}
           </p>
           <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-[var(--ink-strong)]">
@@ -145,7 +146,7 @@ export function AboutShopMap() {
           {loadingDirections ? t('Finding route…') : t('Show directions')}
           {loadingDirections
             ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            : <MapPin className="h-4 w-4" aria-hidden="true" />}
+            : <DuotoneMapPinIcon className="h-4 w-4" aria-hidden="true" />}
         </button>
       </div>
 
@@ -187,7 +188,7 @@ export function AboutShopMap() {
                 {t('RJ Print HUB')}
               </span>
               <span className="grid h-11 w-11 place-items-center rounded-full border-[3px] border-white bg-[#0799bf] text-white shadow-[0_4px_14px_rgba(8,127,161,0.35)]">
-                <MapPin className="h-6 w-6 fill-current" aria-hidden="true" />
+                <DuotoneMapPinIcon className="h-6 w-6" aria-hidden="true" />
               </span>
             </div>
           </div>
@@ -195,7 +196,7 @@ export function AboutShopMap() {
 
         <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--surface-soft)] px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2 text-xs leading-5 text-[var(--ink-muted)]">
-            <MapPin className="h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
+            <DuotoneMapPinIcon className="h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
             <span>{t('Located in Andili, Mawab, Davao de Oro.')}</span>
           </div>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="shrink-0 text-[10px] text-[#52636B] underline decoration-[#9AAAB0] underline-offset-2">

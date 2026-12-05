@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { KeychainPreviewCaptureRef } from './InteractiveFlexibleMagneticSheet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
@@ -62,10 +62,6 @@ export function FlexibleMagneticSheetProductCard({
             />
           </Suspense>
         ) : <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />}
-        <span className="mug-product-card__preview-label" aria-hidden="true">
-          <Sparkles size={13} aria-hidden="true" />
-          FLEXIBLE MAGNETIC SHEET
-        </span>
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>
@@ -73,7 +69,6 @@ export function FlexibleMagneticSheetProductCard({
         <div className="keychain-product-card__details mug-product-card__details">
           <div className="mug-product-card__heading-row">
             <div className="mug-product-card__title-wrap">
-              <p className="mug-product-card__eyebrow">FLEXIBLE MAGNET · MADE PERSONAL</p>
               <h2>Flexible magnetic sheet.</h2>
             </div>
             <p className="mug-product-card__price"><span>Price</span> ₱35</p>

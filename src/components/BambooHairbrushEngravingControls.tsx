@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { Pencil, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
 
 interface BambooHairbrushEngravingControlsProps {
@@ -47,14 +47,13 @@ export function BambooHairbrushEngravingControls({
         aria-expanded={isOpen}
         aria-controls="bamboo-hairbrush-engraving-panel"
       >
-        <Pencil size={15} aria-hidden="true" />
         <span>{isOpen ? 'Engraving options' : 'Customize engraving'}</span>
       </button>
 
       {isOpen && (
         <section className="bamboo-hairbrush-engraving-controls__panel" id="bamboo-hairbrush-engraving-panel" aria-label="Customize bamboo hairbrush engraving">
           <div className="bamboo-hairbrush-engraving-controls__panel-heading">
-            <p className="mug-product-card__eyebrow">LIVE ENGRAVING PREVIEW</p>
+            <span className="text-xs font-semibold text-[#536F79]">Live engraving preview</span>
             <button
               type="button"
               className="bamboo-hairbrush-engraving-controls__close"

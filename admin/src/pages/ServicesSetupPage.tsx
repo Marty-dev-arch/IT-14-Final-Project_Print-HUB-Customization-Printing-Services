@@ -229,13 +229,9 @@ export function ServicesSetupPage() {
 
   return (
     <div className="w-full space-y-6 pb-4">
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Owner controls</p>
-          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Services Setup</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#667982]">Manage service details, pricing, reservation fees, and availability shown to customers.</p>
-        </div>
-        <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
+      <section className="flex flex-wrap items-center justify-between gap-4">
+        <p className="max-w-2xl text-sm text-[#667982]">Manage service details, pricing, reservation fees, and availability shown to customers.</p>
+        <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-2.5 text-sm text-[#667982]">
           <span className="font-semibold text-[#151515]">{services.length}</span> services · <span className="font-semibold text-[#28785D]">{services.filter((service) => service.isActive).length}</span> active
         </div>
       </section>
@@ -296,11 +292,11 @@ export function ServicesSetupPage() {
               <p className="mt-4 line-clamp-2 min-h-10 text-sm leading-relaxed text-[#536F79]">{service.description}</p>
               <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DCE8ED] pt-3">
                 <div className="min-w-0 flex-1 basis-[calc(50%-0.5rem)] sm:basis-auto">
-                  <p className="text-[11px] uppercase tracking-wide text-[#858585]">Price</p>
+                  <p className="text-xs text-[#858585]">Price</p>
                   <p className="truncate text-sm font-semibold text-[#152127]">{service.pricePhp}</p>
                 </div>
                 <div className="min-w-0 flex-1 basis-[calc(50%-0.5rem)] text-right sm:basis-auto">
-                  <p className="text-[11px] uppercase tracking-wide text-[#858585]">Reservation</p>
+                  <p className="text-xs text-[#858585]">Reservation</p>
                   <p className="truncate text-sm font-medium text-[#536F79]">{service.reservationFeePhp}</p>
                 </div>
                 <button
@@ -391,7 +387,7 @@ export function ServicesSetupPage() {
                 <Field label="Card color">
                   <div className="flex h-11 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-white px-3">
                     <input type="color" value={editing.pastelHex} onChange={(event) => updateEditing('pastelHex', event.target.value.toUpperCase())} className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0" />
-                    <span className="text-sm font-medium uppercase text-[#536F79]">{editing.pastelHex}</span>
+                    <span className="text-sm font-medium text-[#536F79]">{editing.pastelHex}</span>
                   </div>
                 </Field>
               </div>

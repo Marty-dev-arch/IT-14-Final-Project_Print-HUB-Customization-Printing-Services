@@ -84,9 +84,11 @@ export function ReviewSlider() {
     navigate('/requests');
   }
 
-  const highlightedId = hoveredId ?? selectedReviewId ?? reviews[activeIndex]?.id ?? '';
-  const currentNumber = total ? activeIndex + 1 : 0;
-  const progressWidth = total ? `${(currentNumber / total) * 100}%` : '0%';
+  const defaultLeadId = reviews[activeIndex]?.id ?? '';
+  const highlightedId = hoveredId ?? selectedReviewId ?? defaultLeadId;
+  const selectedIndex = selectedReviewId ? reviews.findIndex((item) => item.id === selectedReviewId) : -1;
+  const currentNumber = total > 0 ? Math.max(1, (selectedIndex >= 0 ? selectedIndex : activeIndex) + 1) : 0;
+  const progressWidth = total > 0 ? `${(currentNumber / total) * 100}%` : '0%';
 
   return (
     <section className="bg-[var(--paper)] py-14 sm:py-16 lg:py-[4.375rem]">
@@ -152,14 +154,24 @@ export function ReviewSlider() {
                         {review.photoUrls[0] && <span className="mt-4 block h-24 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:h-28"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
                       </span>
 
-                      <span className="mt-6 flex w-full items-end justify-between gap-3">
-                        <span className="flex min-w-0 items-center gap-3">
-                          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black" aria-hidden="true">
-                            {review.authorName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'RJ'}
-                          </span>
-                          <span className="block min-w-0">
-                            <span className="block truncate text-sm font-semibold text-black">{review.authorName}</span>
-                            {review.verifiedPurchase && <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--ink-subtle)]"><BadgeCheck className="h-3.5 w-3.5 text-[#1683a2]" aria-hidden="true" />{t('Verified Customer')}</span>}
+                      <span className="mt-8 flex w-full items-end justify-between gap-3">
+                        <span className="flex items-center gap-3">
+                          {review.authorAvatarUrl ? (
+                            <img
+                              src={review.authorAvatarUrl}
+                              alt={review.authorName}
+                              className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
+                            />
+                          ) : (
+                            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
+                              {review.authorName.trim().slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                          <span className="block">
+                            <span className="heading-style-h6 block">{review.authorName}</span>
+                            <span className="block text-xs text-[var(--ink-subtle)]">
+                              Verified customer
+                            </span>
                           </span>
                         </span>
                         <Quote className="printula-review-quote h-7 w-7 shrink-0" aria-hidden="true" />

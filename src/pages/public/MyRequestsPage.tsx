@@ -99,8 +99,7 @@ export function MyRequestsPage() {
   return (
     <main className="mx-auto w-full max-w-[75rem] flex-1 px-4 py-12 sm:px-6 sm:py-16">
       <header className="mb-9 max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#568298]">{t('REQUEST TRACKING')}</p>
-        <h1 className="mt-3 text-4xl font-bold tracking-[-0.045em] text-[#17242b] sm:text-5xl">{t('Your requests')}</h1>
+        <h1 className="text-4xl font-bold tracking-[-0.045em] text-[#17242b] sm:text-5xl">{t('Your requests')}</h1>
         <p className="mt-4 text-base leading-7 text-[#687b84]">
           {t('Check the status of your print and customization requests.')}
         </p>

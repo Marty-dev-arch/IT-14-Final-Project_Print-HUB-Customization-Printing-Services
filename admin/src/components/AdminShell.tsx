@@ -3,27 +3,26 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react
 import { createPortal } from 'react-dom';
 import { AdminModal } from './AdminModal';
 import {
-  Bell,
-  CheckCheck,
-  ClipboardCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  HelpCircle,
-  Images,
-  LogOut,
-  Settings,
   Menu,
-  Printer,
-  Search,
-  UserRound,
-  Wrench,
   X,
 } from 'lucide-react';
 import {
+  DuotoneBellIcon,
+  DuotoneCheckCheckIcon,
   DuotoneClientsIcon,
+  DuotoneClipboardCheckIcon,
+  DuotoneHelpCircleIcon,
   DuotoneHomeIcon,
+  DuotoneImagesIcon,
+  DuotoneLogOutIcon,
   DuotoneMessageIcon,
+  DuotoneSearchIcon,
+  DuotoneSettingsIcon,
+  DuotoneUsersIcon,
+  DuotoneWrenchIcon,
 } from './DuotoneIcons';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { apiRequest, clearAdminApiCache, formatDateTime, prefetchAdminPageData, SERVICE_NAMES } from '../lib/api';
@@ -33,12 +32,12 @@ import type { InquiryItem } from '../types';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: DuotoneHomeIcon },
-  { to: '/order-request', label: 'Order Requests', icon: ClipboardCheck },
-  { to: '/messages', label: 'Messages / Chat', icon: DuotoneMessageIcon },
-  { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
-  { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
-  { to: '/blog-photos', label: 'Blog Photos', icon: Images },
-  { to: '/users', label: 'User Management', icon: UserRound },
+  { to: '/order-request', label: 'Order requests', icon: DuotoneClipboardCheckIcon },
+  { to: '/messages', label: 'Messages & chat', icon: DuotoneMessageIcon },
+  { to: '/clients', label: 'Customer records', icon: DuotoneClientsIcon },
+  { to: '/services-setup', label: 'Services setup', icon: DuotoneWrenchIcon, ownerOnly: true },
+  { to: '/blog-photos', label: 'Blog photos', icon: DuotoneImagesIcon },
+  { to: '/users', label: 'User management', icon: DuotoneUsersIcon },
 ] as const;
 
 function adminNavHref(path: string): string {
@@ -327,24 +326,12 @@ export function AdminShell() {
             >
               {({ isActive }) => (
                 <>
-                  {item.to === '/services-setup' ? (
-                    <span
-                      className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center ${isActive ? 'text-[#0799bf]' : 'text-[#858585] group-hover:text-[#0799bf]'}`}
-                      aria-hidden="true"
-                    >
-                      <Printer className="relative z-0 h-5 w-5 stroke-[1.8]" />
-                      <span className="absolute bottom-0 right-0 z-10 flex h-3 w-3 items-center justify-center">
-                        <Wrench className="h-3 w-3 stroke-[2]" />
-                      </span>
-                    </span>
-                  ) : (
-                    <Icon
-                      className={`h-5 w-5 shrink-0 stroke-[1.8] ${
-                        isActive ? 'text-[#0799bf]' : 'text-[#858585] group-hover:text-[#0799bf]'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  )}
+                  <Icon
+                    className={`h-5 w-5 shrink-0 stroke-[1.8] ${
+                      isActive ? 'text-[#0799bf]' : 'text-[#858585] group-hover:text-[#0799bf]'
+                    }`}
+                    aria-hidden="true"
+                  />
                   {!iconOnly && <span>{item.label}</span>}
                   {badgeCount > 0 && (
                     <span
@@ -394,7 +381,7 @@ export function AdminShell() {
           }}
           className={`flex w-full items-center gap-3 rounded-2xl py-3 text-[14px] font-normal tracking-tight text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] transition-colors cursor-pointer ${iconOnly ? 'mx-auto h-12 w-12 justify-center px-0' : 'px-3.5'}`}
         >
-          <HelpCircle className="h-5 w-5 shrink-0 stroke-[1.8]" aria-hidden="true" />
+          <DuotoneHelpCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
           {!iconOnly && <span>User guide</span>}
         </button>
 
@@ -480,10 +467,10 @@ export function AdminShell() {
               aria-controls="admin-mobile-search"
               className="flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:hidden"
             >
-              {mobileSearchOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
+              {mobileSearchOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <DuotoneSearchIcon className="h-5 w-5" aria-hidden="true" />}
             </button>
             <div className="relative hidden sm:block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
+              <DuotoneSearchIcon className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -520,7 +507,7 @@ export function AdminShell() {
                 title="Notifications"
                 className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-colors hover:bg-white ${notificationsOpen ? 'bg-white' : ''}`}
               >
-                <Bell className="h-[21px] w-[21px] stroke-[1.7]" aria-hidden="true" />
+                <DuotoneBellIcon className="h-[21px] w-[21px]" aria-hidden="true" />
                 {unreadNotifications.length > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#F5FAFC] bg-[#D95C48] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications.length > 9 ? '9+' : unreadNotifications.length}
@@ -539,7 +526,7 @@ export function AdminShell() {
                       <h2 className="text-sm font-bold text-[#151515]">Notifications</h2>
                       <p className="mt-0.5 text-xs text-[#667982]">New requests and customer messages</p>
                     </div>
-                    <CheckCheck size={18} className="shrink-0 text-[#0799bf]" aria-hidden="true" />
+                    <DuotoneCheckCheckIcon className="h-5 w-5 shrink-0 text-[#0799bf]" aria-hidden="true" />
                   </div>
 
                   {notificationItems.length > 0 ? (
@@ -574,7 +561,7 @@ export function AdminShell() {
                     </ul>
                   ) : (
                     <div className="px-5 py-8 text-center">
-                      <Bell size={22} className="mx-auto text-[#858585]" aria-hidden="true" />
+                      <DuotoneBellIcon className="mx-auto h-6 w-6 text-[#858585]" aria-hidden="true" />
                       <p className="mt-2 text-sm font-semibold text-[#151515]">You’re all caught up</p>
                       <p className="mt-1 text-xs text-[#667982]">New requests and messages will appear here.</p>
                     </div>
@@ -602,7 +589,7 @@ export function AdminShell() {
           </div>
           {mobileSearchOpen && (
             <div id="admin-mobile-search" className="relative order-last basis-full sm:hidden">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
+              <DuotoneSearchIcon className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#667982]" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -672,7 +659,7 @@ export function AdminShell() {
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
             >
-              <Settings className="h-4 w-4" aria-hidden="true" />
+              <DuotoneSettingsIcon className="h-4 w-4" aria-hidden="true" />
               <span>Settings</span>
             </button>
             <button
@@ -684,7 +671,7 @@ export function AdminShell() {
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
             >
-              <UserRound className="h-4 w-4" aria-hidden="true" />
+              <DuotoneUsersIcon className="h-4 w-4" aria-hidden="true" />
               <span>Profile</span>
             </button>
             <button
@@ -697,7 +684,7 @@ export function AdminShell() {
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
             >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <DuotoneLogOutIcon className="h-4 w-4" aria-hidden="true" />
               <span>Log out</span>
             </button>
           </div>
@@ -712,8 +699,7 @@ export function AdminShell() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Account</p>
-                <h2 id="admin-profile-title" className="mt-1 text-xl font-bold">Profile</h2>
+                <h2 id="admin-profile-title" className="text-xl font-bold">Profile</h2>
               </div>
               <button
                 type="button"
@@ -742,13 +728,13 @@ export function AdminShell() {
         </AdminModal>
       )}
 
-      {/* Left Slide-Over User Guide Modal */}
+      {/* User Guide Modal: fits screen, internal scroll, bottom sheet on mobile */}
       {guideOpen && (
-        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-stretch justify-start p-0">
+        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-end justify-center p-0 sm:items-center sm:p-4">
           <div
-            className="flex h-[100dvh] w-full max-w-xl flex-col bg-white border-r border-[#DCE8ED] shadow-2xl"
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE8ED] bg-white shadow-2xl sm:rounded-2xl"
           >
-            <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-6 py-5">
+            <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-6 sm:py-5">
               <div>
                 <h2 id="guide-modal-title" className="text-2xl font-bold tracking-tight text-[#151515]">
                   User guide

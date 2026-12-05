@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { KeychainPreviewCaptureRef } from './InteractiveAcrylicMagnet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
@@ -58,10 +58,6 @@ export function AcrylicMagnetProductCard({ active, renderPreview, preloadPreview
             />
           </Suspense>
         ) : <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />}
-        <span className="mug-product-card__preview-label" aria-hidden="true">
-          <Sparkles size={13} aria-hidden="true" />
-          CUSTOM MAGNET PREVIEW
-        </span>
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>
@@ -69,7 +65,6 @@ export function AcrylicMagnetProductCard({ active, renderPreview, preloadPreview
         <div className="keychain-product-card__details mug-product-card__details">
           <div className="mug-product-card__heading-row">
             <div className="mug-product-card__title-wrap">
-              <p className="mug-product-card__eyebrow">CLEAR ACRYLIC · FULL COLOR</p>
               <h2>Personalized acrylic magnet.</h2>
             </div>
             <p className="mug-product-card__price"><span>Price</span> ₱54</p>

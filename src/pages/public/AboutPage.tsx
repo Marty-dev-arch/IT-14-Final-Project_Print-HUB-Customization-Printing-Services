@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Eye, Gem, Target } from 'lucide-react';
+import { Eye, Gem, Target } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
 import { AboutShopMap } from '../../components/AboutShopMap';
 import { ScrollReveal } from '../../components/ScrollReveal';
@@ -106,12 +106,6 @@ export function AboutPage() {
             <p className="text-size-regular mt-4 max-w-lg">
               {t('Founded as a neighborhood startup in 2023, our 3-family member shop handles everyday document printing, lamination, souvenirs, magnets, laser engraving, and custom mugs with personal care.')}
             </p>
-            <div className="mt-7">
-              <Link to="/services" className="btn-printula">
-                {t('Explore Services')}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
           </div>
         </div>
         </section>

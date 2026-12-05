@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ClipboardCheck,
   Coffee,
-  Clock3,
   FileText,
   Gift,
   Layers,
@@ -14,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
+import { DuotoneClockIcon } from '../../components/DuotoneIcons';
 import { HomeProductCarousel } from '../../components/HomeProductCarousel';
 import { ReviewSlider } from '../../components/ReviewSlider';
 import { ScrollReveal } from '../../components/ScrollReveal';
@@ -91,22 +91,19 @@ export function HomePage() {
   return (
     <div>
       {/* Hero */}
-      <section className="home-hero-section pt-7 pb-14 sm:pt-10 sm:pb-16 lg:pt-12 lg:pb-[4.375rem]">
-        <div className="home-hero-layout mx-auto grid max-w-[102rem] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10">
+      <section className="home-hero-section pt-7 pb-12 sm:pt-10 sm:pb-14 lg:pt-12 lg:pb-16">
+        <div className="home-hero-layout mx-auto grid max-w-[75rem] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10">
           <div className="max-w-[44rem] lg:col-span-6">
             <div
-              className="mb-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[#d7e8ed] bg-white/75 px-3.5 py-2 text-xs text-[#536d77] shadow-[0_6px_18px_rgba(24,55,69,0.06)] backdrop-blur-sm sm:text-sm"
+              className="mb-5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-[#d7e8ed] bg-white/85 px-4 py-2 text-xs text-[#536d77] shadow-[0_6px_18px_rgba(24,55,69,0.06)] sm:text-sm"
               aria-label={`Shop is ${shopOpen ? 'open' : 'closed'}. Hours: Monday to Sunday, 7 AM to 8 PM.`}
             >
-              <Clock3 size={15} className="text-[#078eaf]" aria-hidden="true" />
-              <span className="font-semibold uppercase tracking-[0.08em] text-[#54727d]">Shop hours</span>
-              <span className="text-[#a2b3b9]" aria-hidden="true">·</span>
-              <span className={`inline-flex items-center gap-1.5 font-semibold ${shopOpen ? 'text-[#16834a]' : 'text-[#a34444]'}`}>
-                <span className={`h-2 w-2 rounded-full ${shopOpen ? 'bg-[#22a45a]' : 'bg-[#d45656]'}`} aria-hidden="true" />
+              <DuotoneClockIcon className="h-4 w-4 text-[#078eaf]" aria-hidden="true" />
+              <span className="font-medium text-[#54727d]">Shop hours</span>
+              <span className={`font-semibold ${shopOpen ? 'text-[#15803d]' : 'text-[#b91c1c]'}`}>
                 {shopOpen ? 'Open now' : 'Closed'}
               </span>
-              <span className="text-[#a2b3b9]" aria-hidden="true">·</span>
-              <strong className="font-semibold text-[#17242b]">Mon–Sun, 7:00 AM–8:00 PM</strong>
+              <span className="font-medium text-[#17242b]">Mon–Sun, 7:00 AM–8:00 PM</span>
             </div>
             <h1 className="heading-style-h1 home-hero-title printula-rise">
               {t('Your ideas, ')}<span className="home-hero-title__cyan">{t('printed')}</span>{' '}
@@ -152,11 +149,10 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Printula 2-row opposing big-text & icon marquee */}
-      <ScrollReveal>
-        <section aria-label="Available printing services" className="home-services-marquee-surrounding px-4 py-8 sm:px-6 sm:py-12">
-        <div className="home-services-marquee-section mx-auto max-w-[75rem] px-4 py-5 sm:px-7 sm:py-6">
-          <div className="printula-marquee printula-marquee-mask space-y-6">
+      {/* Full-bleed light-blue 2-row opposing marquee */}
+      <section aria-label="Available printing services" className="home-services-marquee-surrounding py-8 sm:py-10">
+        <div className="mx-auto max-w-[75rem] px-4 sm:px-6">
+          <div className="printula-marquee printula-marquee-mask space-y-5">
             {/* Row 1: left scroll */}
             <div className="printula-marquee-track">
               <div className="flex items-center gap-14 sm:gap-20 pr-14 sm:pr-20">
@@ -167,26 +163,23 @@ export function HomePage() {
                       key={`r1a-${service.id}`}
                       type="button"
                       onClick={() => openServiceRequest(service.id)}
-                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555] transition-colors hover:text-black cursor-pointer"
+                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#334155] transition-colors hover:text-black cursor-pointer"
                     >
-                      <Icon className="h-6 w-6 shrink-0 text-[#444444]" aria-hidden="true" />
+                      <Icon className="h-6 w-6 shrink-0 text-[#475569]" aria-hidden="true" />
                       {t(service.serviceName)}
                     </button>
                   );
                 })}
               </div>
-              <div
-                className="flex items-center gap-14 sm:gap-20 pr-14 sm:pr-20"
-                aria-hidden="true"
-              >
+              <div className="flex items-center gap-14 sm:gap-20 pr-14 sm:pr-20" aria-hidden="true">
                 {services.map((service) => {
                   const Icon = MARQUEE_ICONS[service.id as keyof typeof MARQUEE_ICONS] ?? Layers;
                   return (
                     <span
                       key={`r1b-${service.id}`}
-                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555]"
+                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#334155]"
                     >
-                      <Icon className="h-6 w-6 shrink-0 text-[#444444]" />
+                      <Icon className="h-6 w-6 shrink-0 text-[#475569]" />
                       {t(service.serviceName)}
                     </span>
                   );
@@ -204,26 +197,23 @@ export function HomePage() {
                       key={`r2a-${service.id}`}
                       type="button"
                       onClick={() => openServiceRequest(service.id)}
-                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555] transition-colors hover:text-black cursor-pointer"
+                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#334155] transition-colors hover:text-black cursor-pointer"
                     >
-                      <Icon className="h-6 w-6 shrink-0 text-[#444444]" aria-hidden="true" />
+                      <Icon className="h-6 w-6 shrink-0 text-[#475569]" aria-hidden="true" />
                       {t(service.serviceName)}
                     </button>
                   );
                 })}
               </div>
-              <div
-                className="flex items-center gap-14 sm:gap-20 pr-14 sm:pr-20"
-                aria-hidden="true"
-              >
+              <div className="flex items-center gap-14 sm:gap-20 pr-14 sm:pr-20" aria-hidden="true">
                 {reversedServices.map((service) => {
                   const Icon = MARQUEE_ICONS[service.id as keyof typeof MARQUEE_ICONS] ?? Layers;
                   return (
                     <span
                       key={`r2b-${service.id}`}
-                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#555555]"
+                      className="inline-flex items-center gap-3 whitespace-nowrap text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[#334155]"
                     >
-                      <Icon className="h-6 w-6 shrink-0 text-[#444444]" />
+                      <Icon className="h-6 w-6 shrink-0 text-[#475569]" />
                       {t(service.serviceName)}
                     </span>
                   );
@@ -232,8 +222,7 @@ export function HomePage() {
             </div>
           </div>
         </div>
-        </section>
-      </ScrollReveal>
+      </section>
 
       {/* Featured catalog services */}
       <ScrollReveal delayMs={60}>
@@ -241,16 +230,12 @@ export function HomePage() {
         <div className="what-we-print-container px-4 sm:px-6">
           <header className="what-we-print-header">
             <div className="what-we-print-intro">
-            <p className="what-we-print-eyebrow">{t('WHAT WE PRINT')}</p>
+              <p className="what-we-print-eyebrow">{t('What we print')}</p>
               <h2 id="home-what-we-print-title">{t('A good idea, in any format.')}</h2>
               <p className="what-we-print-description">
                 {t('From the page to the perfect little gift, find the print that fits what you have in mind.')}
               </p>
             </div>
-            <Link to="/services" className="home-services-showcase__view-all">
-              {t('View all services')}
-              <ArrowRight size={17} aria-hidden="true" />
-            </Link>
           </header>
 
           <div className="what-we-print-grid">

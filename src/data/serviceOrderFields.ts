@@ -154,7 +154,7 @@ function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
     label: 'Keychain size',
     kind: 'select',
     options: sizeOptions,
-    defaultValue: configuredSize?.defaultValue && sizeOptions.includes(configuredSize.defaultValue)
+    defaultValue: configuredSize?.defaultValue && sizeOptions.includes(configuredSize.defaultValue as (typeof sizeOptions)[number])
       ? configuredSize.defaultValue
       : sizeOptions[0],
     required: true,

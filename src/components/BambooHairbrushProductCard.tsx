@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { BambooHairbrushEngravingControls } from './BambooHairbrushEngravingControls';
 import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
 import { useDeferredPreview } from '../hooks/useDeferredPreview';
@@ -73,16 +73,11 @@ export function BambooHairbrushProductCard({
         ) : (
           <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
-        <span className="mug-product-card__preview-label" aria-hidden="true">
-          <Sparkles size={13} aria-hidden="true" />
-          PERSONALIZED BAMBOO PREVIEW
-        </span>
         <span className="mug-product-card__drag-hint" aria-hidden="true">Drag to rotate</span>
 
         <div className="keychain-product-card__details bamboo-hairbrush-product-card__details mug-product-card__details">
           <div className="mug-product-card__heading-row">
             <div className="mug-product-card__title-wrap">
-              <p className="mug-product-card__eyebrow">BAMBOO · MADE PERSONAL</p>
               <h2>Custom bamboo hairbrush.</h2>
             </div>
             <p className="mug-product-card__price"><span>Price</span> ₱150</p>

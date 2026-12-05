@@ -564,7 +564,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label htmlFor="customer-address-label" className="block text-sm font-semibold text-[var(--ink-strong)]">
-                {t('Save as')} <span className="text-[#087da5]" aria-hidden="true">*</span>
+                {t('Save as')}
               </label>
               <input
                 id="customer-address-label"
@@ -579,8 +579,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
             </div>
             <div className="space-y-1.5">
               <label htmlFor="customer-address-phone" className="block text-sm font-semibold text-[var(--ink-strong)]">
-                {t('Phone number')} <span className="text-[#087da5]" aria-hidden="true">*</span>
-                <span className="sr-only">{t('Required')}</span>
+                {t('Phone number')}
               </label>
               <input
                 id="customer-address-phone"

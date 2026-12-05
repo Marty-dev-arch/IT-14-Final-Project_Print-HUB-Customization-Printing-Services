@@ -135,8 +135,7 @@ export function ContactPage() {
                     <MessageCircle className="h-6 w-6" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#087fa1]">{t('Direct chat')}</p>
-                    <h2 className="mt-1 text-xl font-semibold leading-snug text-[#151515] sm:text-2xl">{t('Need help with a print request?')}</h2>
+                    <h2 className="text-xl font-semibold leading-snug text-[#151515] sm:text-2xl">{t('Need help with a print request?')}</h2>
                   </div>
                 </div>
                 <p className="mt-5 text-sm leading-6 text-[#667982] sm:text-base">

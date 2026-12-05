@@ -236,9 +236,11 @@ export function InquiryForm({
   const [serviceFieldValues, setServiceFieldValues] = useState<Record<string, Record<string, string>>>(() => {
     const existingAnswers = existingInquiry?.orderFieldAnswers?.[resolvedInitialService ?? ''];
     return resolvedInitialService
-      ? { [resolvedInitialService]: existingAnswers
+      ? {
+        [resolvedInitialService]: existingAnswers
           ? Object.fromEntries(existingAnswers.map((answer) => [answer.key, answer.value]))
-          : getInitialServiceOrderValues(getServiceOrderFields(services.find((service) => service.id === resolvedInitialService))) }
+          : getInitialServiceOrderValues(getServiceOrderFields(services.find((service) => service.id === resolvedInitialService)))
+      }
       : {};
   });
   const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
@@ -384,12 +386,12 @@ export function InquiryForm({
   const hasCustomerUpload = Boolean(uploadedDesign?.dataUrl);
   const artworkUploadIsRequired = Boolean(
     artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues)
-      && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
+    && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
   );
   const canUploadDocuments = Boolean(
     selectedService && showServiceOrderFields
-      && (artworkField?.artworkAccept === 'documents-and-images'
-        || (!selectedService.orderFormConfigured && isDocumentPrintingOrder)),
+    && (artworkField?.artworkAccept === 'documents-and-images'
+      || (!selectedService.orderFormConfigured && isDocumentPrintingOrder)),
   );
   const maxArtworkFileSizeMb = artworkField?.maxFileSizeMb ?? 5;
   const maxDocumentFileSizeMb = Math.min(maxArtworkFileSizeMb, 3);
@@ -490,9 +492,9 @@ export function InquiryForm({
     setServiceFieldValues((current) => current[serviceId]
       ? current
       : {
-          ...current,
-          [serviceId]: getInitialServiceOrderValues(getServiceOrderFields(nextService)),
-        });
+        ...current,
+        [serviceId]: getInitialServiceOrderValues(getServiceOrderFields(nextService)),
+      });
     setServiceFieldErrors({});
     setErrors({});
     setDraft((current) => ({
@@ -773,7 +775,7 @@ export function InquiryForm({
           ? laserEngravingPlacement
         : field.key === 'keychainDimensions'
           ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
-        : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
+          : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
     const serviceDetails = visibleServiceOrderFields
       .map((field) => {
@@ -798,38 +800,38 @@ export function InquiryForm({
       : '';
     const orderDetails = isMugOrder
       ? [
-          'Product: Quaff Mug - Customize',
-          'Mug specifications: 8 cm diameter · 9.5 cm tall; 20 × 8 cm curved wrap print area',
-          `Mug packaging: ${t(getMugPackagingOption(mugPackaging).title)} (₱${mugPricePerUnit} per mug)`,
-          `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
-          `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
-          `Estimated product total: ₱${mugEstimatedTotal}`,
-          ...(effectiveFulfillmentMethod === 'delivery'
-            ? [
-                `Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`,
-                `Estimated total including delivery: ₱${mugEstimatedTotalWithDelivery}`,
-              ]
-            : []),
-        ].join('\n')
+        'Product: Quaff Mug - Customize',
+        'Mug specifications: 8 cm diameter · 9.5 cm tall; 20 × 8 cm curved wrap print area',
+        `Mug packaging: ${t(getMugPackagingOption(mugPackaging).title)} (₱${mugPricePerUnit} per mug)`,
+        `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
+        `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
+        `Estimated product total: ₱${mugEstimatedTotal}`,
+        ...(effectiveFulfillmentMethod === 'delivery'
+          ? [
+            `Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`,
+            `Estimated total including delivery: ₱${mugEstimatedTotalWithDelivery}`,
+          ]
+          : []),
+      ].join('\n')
       : showServiceOrderFields ? [
-          serviceDetailsText,
-          ...(isDocumentPrintingOrder && hasDocumentPrintEstimate
-            ? [
-                `Black-and-white pages: ${documentPrintBlackAndWhitePages} × ₱5 per page`,
-                `Colored pages: ${documentPrintColoredPages} × ₱10 per page`,
-                `Estimated price per copy: ₱${documentPrintPricePerCopy}`,
-                `Estimated print total: ₱${documentPrintPricePerCopy} × ${documentPrintCopies} copies = ₱${documentPrintEstimatedTotal}`,
-              ]
-            : []),
-          ...(isDocumentPrintingOrder && uploadedDesign && /^(data:application\/|data:text\/plain;)/i.test(uploadedDesign.dataUrl)
-            ? [`${t('Attached print file:')} ${uploadedDesign.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)}`]
-            : []),
-          `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
-          `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
-          ...(effectiveFulfillmentMethod === 'delivery'
-            ? [`Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`]
-            : []),
-        ].filter(Boolean).join('\n') : '';
+        serviceDetailsText,
+        ...(isDocumentPrintingOrder && hasDocumentPrintEstimate
+          ? [
+            `Black-and-white pages: ${documentPrintBlackAndWhitePages} × ₱5 per page`,
+            `Colored pages: ${documentPrintColoredPages} × ₱10 per page`,
+            `Estimated price per copy: ₱${documentPrintPricePerCopy}`,
+            `Estimated print total: ₱${documentPrintPricePerCopy} × ${documentPrintCopies} copies = ₱${documentPrintEstimatedTotal}`,
+          ]
+          : []),
+        ...(isDocumentPrintingOrder && uploadedDesign && /^(data:application\/|data:text\/plain;)/i.test(uploadedDesign.dataUrl)
+          ? [`${t('Attached print file:')} ${uploadedDesign.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)}`]
+          : []),
+        `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
+        `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
+        ...(effectiveFulfillmentMethod === 'delivery'
+          ? [`Shipping fee estimate: ₱${mugDeliveryFee}${deliveryBilledKilometers === null ? ' (minimum fee)' : ` (${deliveryBilledKilometers} km × ₱5)`}`]
+          : []),
+      ].filter(Boolean).join('\n') : '';
     const payload: InquiryDraft = {
       ...draft,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
@@ -860,7 +862,7 @@ export function InquiryForm({
             ? laserEngravingPlacement
           : field.key === 'keychainDimensions'
             ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
-          : activeServiceFieldValues[field.key] ?? '').trim();
+            : activeServiceFieldValues[field.key] ?? '').trim();
         const isRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
         if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasCustomerUpload : field.kind === 'checkbox' ? value !== 'true' : !value)) {
           nextFieldErrors[field.key] = field.kind === 'artwork'
@@ -907,6 +909,10 @@ export function InquiryForm({
     }
     if (hasValidationErrors(validation)) {
       setErrors(validation);
+      window.requestAnimationFrame(() => {
+        const firstInvalid = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+        firstInvalid?.focus();
+      });
       return;
     }
 
@@ -1053,8 +1059,7 @@ export function InquiryForm({
   }
 
   const inputClass = (hasErr: boolean) =>
-    `h-11 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-2 text-sm text-black placeholder:text-[#9CA3AF] ${
-      hasErr ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
+    `h-11 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-2 text-sm text-black placeholder:text-[#9CA3AF] ${hasErr ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
     }`;
 
   return (
@@ -1072,7 +1077,7 @@ export function InquiryForm({
           role="alert"
           className="mb-4 rounded-[10px] border border-[#C8004B] bg-[#FFF5F8] px-4 py-2.5 text-sm font-medium text-[#A3003D]"
         >
-                {t(submitError)}
+          {t(submitError)}
         </div>
       )}
 
@@ -1133,9 +1138,8 @@ export function InquiryForm({
           </label>
           <div
             data-invalid={errors.contactInfo ? 'true' : 'false'}
-            className={`ph-phone-field flex h-11 w-full items-center overflow-hidden rounded-[10px] border bg-[#FEFEFE] ${
-              errors.contactInfo ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
-            }`}
+            className={`ph-phone-field flex h-11 w-full items-center overflow-hidden rounded-[10px] border bg-[#FEFEFE] ${errors.contactInfo ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
+              }`}
           >
             <div className="flex h-full items-center gap-1.5 border-r border-[#DCDCDC] bg-[#FAFAFA] px-3 text-xs font-medium text-[#444444] shrink-0">
               <PhilippinesFlagIcon />
@@ -1234,7 +1238,7 @@ export function InquiryForm({
             <div className="space-y-4">
               <div className={`${mugOrderCardClass} space-y-3`}>
                 <div>
-                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</p>
+                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
                   <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
                 </div>
@@ -1483,7 +1487,7 @@ export function InquiryForm({
                     ) : field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
                         <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
-                        <span>{t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}</span>
+                        <span>{t(field.label)}</span>
                       </label>
                     ) : field.kind === 'select' ? (
                       <>
@@ -1514,18 +1518,18 @@ export function InquiryForm({
                         className={`min-h-24 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}
                       />
                     ) : (
-                        <input
+                      <input
                         id={fieldId}
                         name={field.key}
-                          type={field.validation === 'calendar-year' ? 'text' : field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'}
-                          inputMode={field.validation === 'calendar-year' || (field.kind === 'number' && field.validation) ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
-                          pattern={field.validation === 'calendar-year' ? '[0-9]{4}' : undefined}
-                          maxLength={field.kind === 'date' || field.kind === 'number' ? undefined : field.maxLength ?? 160}
-                          min={field.kind === 'date' && field.validation === 'today-or-future' ? getLocalDateInputValue() : field.min}
-                          max={field.key === 'coloredPageCount' && Number.isInteger(documentPrintPages) ? documentPrintPages : field.max}
-                          step={field.kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? '') ? 1 : field.kind === 'number' ? 'any' : undefined}
+                        type={field.validation === 'calendar-year' ? 'text' : field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'}
+                        inputMode={field.validation === 'calendar-year' || (field.kind === 'number' && field.validation) ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
+                        pattern={field.validation === 'calendar-year' ? '[0-9]{4}' : undefined}
+                        maxLength={field.kind === 'date' || field.kind === 'number' ? undefined : field.maxLength ?? 160}
+                        min={field.kind === 'date' && field.validation === 'today-or-future' ? getLocalDateInputValue() : field.min}
+                        max={field.key === 'coloredPageCount' && Number.isInteger(documentPrintPages) ? documentPrintPages : field.max}
+                        step={field.kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? '') ? 1 : field.kind === 'number' ? 'any' : undefined}
                         value={fieldValue}
-                          onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
+                        onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
                         aria-invalid={Boolean(fieldError)}
                         aria-required={fieldRequired}
                         placeholder={field.placeholder ? t(field.placeholder) : undefined}
@@ -1546,7 +1550,7 @@ export function InquiryForm({
         {showServiceOrderFields && !isMugOrder && selectedService && (
           <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
             <header>
-              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</h3>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
               <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
             </header>
@@ -1605,7 +1609,7 @@ export function InquiryForm({
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
-                  {t(documentPrintDetailsField.label)}{isServiceOrderFieldRequired(documentPrintDetailsField, activeServiceFieldValues) && !(documentPrintDetailsField.requiredWithoutArtwork && hasAttachedArtwork) && <span className="ml-1 text-[#087fa1]">*</span>}
+                  {t(documentPrintDetailsField.label)}
                 </label>
                 <textarea
                   id={`service-order-${mode}-${documentPrintDetailsField.key}`}
@@ -1684,9 +1688,8 @@ export function InquiryForm({
             onBlur={handleMessageBlur}
             aria-invalid={Boolean(errors.message)}
             placeholder={t('Write Your Message here...')}
-            className={`h-[7.5rem] w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] ${
-              errors.message ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
-            }`}
+            className={`h-[7.5rem] w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] ${errors.message ? 'border-[#C8004B]' : 'border-[#DCDCDC]'
+              }`}
           />
           {errors.message && (
             <p className="text-xs font-medium text-[#A3003D]">{t(errors.message)}</p>

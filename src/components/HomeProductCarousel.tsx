@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowRight, Layers, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import type { ChatDraftPayload } from '../types/domain';
@@ -297,12 +297,11 @@ export function HomeProductCarousel() {
         >
           <div className="home-product-carousel__more-services-card">
             <div className="home-product-carousel__more-services-brand" aria-hidden="true">
-              <span><Sparkles size={21} strokeWidth={2.1} /></span>
-              <strong>RJ Print HUB</strong>
+              <span><Layers size={21} strokeWidth={2.1} /></span>
+              <strong>Print HUB</strong>
             </div>
             <div className="home-product-carousel__more-services-content">
-              <p className="home-product-carousel__more-services-eyebrow">More ways to make it yours</p>
-              <h2>More Services</h2>
+              <h2>More services</h2>
               <p className="home-product-carousel__more-services-description">
                 Explore print, keepsake, and finishing options for your next custom project.
               </p>

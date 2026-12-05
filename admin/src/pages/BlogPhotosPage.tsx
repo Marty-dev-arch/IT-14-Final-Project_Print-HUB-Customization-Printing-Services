@@ -122,12 +122,8 @@ export function BlogPhotosPage() {
 
   return (
     <main className="w-full space-y-6 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Content management</p>
-          <h1 className="mt-1 text-[30px] font-bold tracking-tight text-[#151515] sm:text-[32px]">Blog Photos</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-[#667982]">Share photos from the print studio on the customer Blog page.</p>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <p className="max-w-2xl text-sm leading-6 text-[#667982]">Share photos from the print studio on the customer Blog page.</p>
         <button type="button" onClick={() => void loadPhotos()} disabled={loading} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-60">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Refresh
         </button>

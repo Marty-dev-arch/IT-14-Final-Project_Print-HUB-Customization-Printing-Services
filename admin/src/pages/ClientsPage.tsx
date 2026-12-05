@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Banknote, CalendarDays, Eye, LockKeyhole, Mail, MapPin, PackageCheck, Pencil, Phone, Search, ShoppingBag, X } from 'lucide-react';
+import { Eye, LockKeyhole, Pencil, Search, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -62,13 +62,6 @@ export function ClientsPage() {
   ) ?? [];
   const hasLegacyCompletedOrder = completedHistory.length === 0 && selectedDetail?.client.orderStatus === 'Done';
   const historyCount = completedHistory.length || (hasLegacyCompletedOrder ? 1 : 0);
-  const totalItemsOrdered = completedHistory.length
-    ? completedHistory.reduce((sum, inquiry) => sum + (inquiry.quantity ?? 1), 0)
-    : hasLegacyCompletedOrder ? selectedDetail?.client.quantity ?? 1 : 0;
-  const totalSpent = completedHistory.length
-    ? completedHistory.reduce((sum, inquiry) => sum + (inquiry.totalPrice ?? 0), 0)
-    : hasLegacyCompletedOrder ? selectedDetail?.client.totalPrice ?? 0 : 0;
-  const mostRecentOrder = completedHistory[0] ?? null;
   const detailProfile = selectedDetail?.profile;
   const detailStatus = detailLoading && !detailProfile
     ? 'Loading'
@@ -77,12 +70,13 @@ export function ClientsPage() {
   function renderCompletedOrder(inquiry: InquiryItem) {
     const serviceName = SERVICE_NAMES[inquiry.serviceId] || inquiry.serviceId;
     return (
-      <li key={inquiry.id} className="rounded-xl border border-[#DCE8ED] bg-white p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">{inquiry.referenceCode}</p>
-            <h4 className="mt-1 break-words font-semibold text-[#151515]">{inquiry.orderItem || serviceName}</h4>
-            <p className="mt-1 text-sm text-[#667982]">{serviceName}</p>
+      <li key={inquiry.id} className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-[#667982]">
+              {inquiry.referenceCode} · {serviceName}
+            </p>
+            {inquiry.orderItem && <p className="mt-1 font-semibold text-[#151515]">{inquiry.orderItem}</p>}
           </div>
           <span className="inline-flex shrink-0 rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
         </div>
@@ -178,7 +172,7 @@ export function ClientsPage() {
       await apiRequest(`/api/admin/clients/${encodeURIComponent(editing.id)}`, {
         method: 'PATCH',
         body: {
-        fullName: fullName.trim(),
+          fullName: fullName.trim(),
           contactInfo: contactInfo.trim(),
           notes: notes.trim(),
         },
@@ -368,77 +362,31 @@ export function ClientsPage() {
               >Order History ({historyCount})</button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              {detailLoading ? (
-                <p role="status" className="rounded-xl border border-[#DCE8ED] bg-white px-4 py-8 text-center text-sm text-[#667982]">Loading customer details…</p>
-              ) : detailError ? (
-                <div role="alert" className="rounded-xl border border-[#FECACA] bg-white p-4">
-                  <p className="text-sm text-[#B91C1C]">{detailError}</p>
-                  <button type="button" onClick={() => void inspectClient(selectedDetail.client.id)} className="mt-3 min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-sm font-semibold text-[#087fa1] hover:bg-[#F5FAFC]">Retry</button>
-                </div>
-              ) : detailTab === 'overview' ? (
-                <section id="customer-overview-panel" role="tabpanel" aria-labelledby="customer-overview-tab" className="space-y-4">
-                  <section aria-labelledby="customer-contact-title" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <h3 id="customer-contact-title" className="font-semibold text-[#151515]">Contact details</h3>
-                    <dl className="mt-3 grid gap-x-5 gap-y-4 sm:grid-cols-2">
-                      <div className="flex min-w-0 gap-2.5">
-                        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
-                        <div className="min-w-0"><dt className="text-xs text-[#667982]">Email</dt><dd className="mt-0.5 break-all text-sm font-medium text-[#25353C]">{detailProfile?.email || 'Not provided'}</dd></div>
-                      </div>
-                      <div className="flex min-w-0 gap-2.5">
-                        <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
-                        <div className="min-w-0"><dt className="text-xs text-[#667982]">Phone</dt><dd className="mt-0.5 break-words text-sm font-medium text-[#25353C]">{detailProfile?.phoneNumber || 'Not provided'}</dd></div>
-                      </div>
-                      <div className="flex min-w-0 gap-2.5 sm:col-span-2">
-                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
-                        <div className="min-w-0"><dt className="text-xs text-[#667982]">Address</dt><dd className="mt-0.5 space-y-1 text-sm font-medium text-[#25353C]">{detailProfile?.addresses.length ? detailProfile.addresses.map((address, index) => <p key={`${address.label}-${index}`} className="break-words">{address.label ? <span className="mr-1 text-[#667982]">{address.label}:</span> : null}{address.address}</p>) : <span className="text-[#667982]">No saved address</span>}</dd></div>
-                      </div>
-                      <div className="flex min-w-0 gap-2.5">
-                        <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#087fa1]" aria-hidden="true" />
-                        <div><dt className="text-xs text-[#667982]">Date added</dt><dd className="mt-0.5 text-sm font-medium text-[#25353C]">{formatRecordDate(selectedDetail.client.createdAt)}</dd></div>
-                      </div>
-                    </dl>
-                  </section>
-
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-2xl border border-[#DCE8ED] bg-white p-4"><PackageCheck className="h-5 w-5 text-[#087fa1]" aria-hidden="true" /><p className="mt-3 text-xl font-bold text-[#151515]">{historyCount}</p><p className="text-xs text-[#667982]">Completed orders</p></div>
-                    <div className="rounded-2xl border border-[#DCE8ED] bg-white p-4"><ShoppingBag className="h-5 w-5 text-[#087fa1]" aria-hidden="true" /><p className="mt-3 text-xl font-bold text-[#151515]">{totalItemsOrdered.toLocaleString('en-PH')}</p><p className="text-xs text-[#667982]">Total items ordered</p></div>
-                    <div className="rounded-2xl border border-[#DCE8ED] bg-white p-4"><Banknote className="h-5 w-5 text-[#087fa1]" aria-hidden="true" /><p className="mt-3 text-xl font-bold text-[#151515]">{formatRecordAmount(totalSpent)}</p><p className="text-xs text-[#667982]">Total spent</p></div>
-                  </div>
-
-                  <section aria-labelledby="customer-latest-order-title" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
-                    <h3 id="customer-latest-order-title" className="font-semibold text-[#151515]">Most recent order</h3>
-                    {mostRecentOrder ? (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5FAFC] p-3">
-                        <div className="min-w-0"><p className="break-words font-semibold text-[#151515]">{mostRecentOrder.orderItem || SERVICE_NAMES[mostRecentOrder.serviceId] || mostRecentOrder.serviceId}</p><p className="mt-1 text-sm text-[#667982]">{formatRecordDate(mostRecentOrder.submittedAt)} · Qty {mostRecentOrder.quantity ?? 1}</p></div>
-                        <span className="font-bold text-[#087fa1]">{formatRecordAmount(mostRecentOrder.totalPrice)}</span>
-                      </div>
-                    ) : hasLegacyCompletedOrder ? (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5FAFC] p-3">
-                        <div className="min-w-0"><p className="break-words font-semibold text-[#151515]">{selectedDetail.client.orderItem || 'Completed order'}</p><p className="mt-1 text-sm text-[#667982]">{formatRecordDate(selectedDetail.client.orderDate ?? selectedDetail.client.statusUpdatedAt)} · Qty {selectedDetail.client.quantity ?? 1}</p></div>
-                        <span className="font-bold text-[#087fa1]">{formatRecordAmount(selectedDetail.client.totalPrice)}</span>
-                      </div>
-                    ) : <p className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] p-3 text-sm text-[#667982]">No completed orders yet.</p>}
-                  </section>
-                </section>
+            <section aria-labelledby="client-order-history-heading">
+              <h3 id="client-order-history-heading" className="text-xs font-semibold uppercase tracking-wide text-[#858585]">
+                Order History ({historyCount})
+              </h3>
+              {historyCount === 0 ? (
+                <p className="mt-2 rounded-xl border border-dashed border-[#DCE8ED] p-3 text-sm text-[#667982]">No completed orders yet.</p>
               ) : (
-                <section id="customer-history-panel" role="tabpanel" aria-labelledby="customer-history-tab">
-                  {historyCount === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#DCE8ED] bg-white p-5 text-center text-sm text-[#667982]">No completed orders yet.</p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {completedHistory.map(renderCompletedOrder)}
-                      {hasLegacyCompletedOrder && (
-                        <li className="rounded-xl border border-[#DCE8ED] bg-white p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`}</p><h4 className="mt-1 break-words font-semibold text-[#151515]">{selectedDetail.client.orderItem || 'Completed order'}</h4></div><span className="rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">Completed</span></div>
-                          <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#F0F5F7] pt-3 text-sm sm:grid-cols-4"><div><dt className="text-xs text-[#667982]">Order date</dt><dd className="mt-1 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.orderDate ?? selectedDetail.client.statusUpdatedAt)}</dd></div><div><dt className="text-xs text-[#667982]">Service</dt><dd className="mt-1 font-medium text-[#151515]">{selectedDetail.client.orderItem || 'Completed order'}</dd></div><div><dt className="text-xs text-[#667982]">Quantity</dt><dd className="mt-1 font-medium text-[#151515]">{selectedDetail.client.quantity ?? 1}</dd></div><div><dt className="text-xs text-[#667982]">Amount</dt><dd className="mt-1 font-semibold text-[#087fa1]">{formatRecordAmount(selectedDetail.client.totalPrice)}</dd></div></dl>
-                        </li>
-                      )}
-                    </ul>
+                <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto">
+                  {hasLegacyCompletedOrder && selectedDetail && (
+                    <li className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`} · {selectedDetail.client.orderItem || 'Completed order'}</p>
+                      <span className="mt-2 inline-flex rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
+                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                        <div><dt className="text-[#667982]">Completed</dt><dd className="mt-0.5 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.statusUpdatedAt ?? selectedDetail.client.updatedAt)}</dd></div>
+                        {typeof selectedDetail.client.quantity === 'number' && <div><dt className="text-[#667982]">Quantity</dt><dd className="mt-0.5 font-medium text-[#151515]">{selectedDetail.client.quantity}</dd></div>}
+                        {typeof selectedDetail.client.totalPrice === 'number' && <div><dt className="text-[#667982]">Final price</dt><dd className="mt-0.5 font-semibold text-[#087fa1]">₱{selectedDetail.client.totalPrice.toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</dd></div>}
+                      </dl>
+                      {selectedDetail.client.notes && <p className="mt-3 border-t border-[#F0F5F7] pt-3 text-xs text-[#667982]">{selectedDetail.client.notes}</p>}
+                    </li>
                   )}
-                </section>
+                  {completedHistory.map((inq) => renderCompletedOrder(inq))}
+                </ul>
               )}
-            </div>
+            </section>
+
           </div>
         </AdminModal>
       )}
