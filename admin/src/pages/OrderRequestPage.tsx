@@ -144,9 +144,11 @@ export function OrderRequestPage() {
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' } | null>(null);
+  const [pendingDecision, setPendingDecision] = useState<{ request: InquiryItem; action: 'approve' | 'decline' | 'complete' | 'cancel' } | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionReason, setDecisionReason] = useState('');
+  const [decisionResponseId, setDecisionResponseId] = useState('');
   const prefetchedRequestRef = useRef<InquiryItem | null>(null);
 
   useEffect(() => {
@@ -247,18 +249,36 @@ export function OrderRequestPage() {
   async function confirmListDecision() {
     if (!pendingDecision || decisionBusy) return;
     const { request, action } = pendingDecision;
+    const reason = decisionReason.trim();
+    if ((action === 'decline' || action === 'cancel') && !reason) {
+      setDecisionError('Enter a reason before canceling this request.');
+      return;
+    }
     setDecisionBusy(true);
     setDecisionError(null);
     try {
       if (action === 'approve') {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/accept`, { method: 'POST' });
-      } else {
+      } else if (action === 'complete') {
         await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/status`, {
           method: 'PATCH',
-          body: { status: 'Cancelled' },
+          body: { status: 'Completed' },
         });
+      } else if (action === 'decline' || action === 'cancel') {
+        await apiRequest(`/api/admin/inquiries/${encodeURIComponent(request.id)}/responses`, {
+          method: 'POST',
+          body: {
+            responseText: `Your order request was canceled. Reason: ${reason}`,
+            nextStatus: 'Cancelled',
+            clientMessageId: decisionResponseId || crypto.randomUUID(),
+          },
+        });
+      } else {
+        return;
       }
       setPendingDecision(null);
+      setDecisionReason('');
+      setDecisionResponseId('');
       await loadRequests(true);
       notifyAdminNotificationCountsChanged();
       if (selectedRequest?.id === request.id) await loadRequestDetail(request.id, true);
@@ -267,6 +287,13 @@ export function OrderRequestPage() {
     } finally {
       setDecisionBusy(false);
     }
+  }
+
+  function openRequestDecision(request: InquiryItem, action: 'approve' | 'decline' | 'complete' | 'cancel') {
+    setDecisionError(null);
+    setDecisionReason('');
+    setDecisionResponseId(action === 'decline' || action === 'cancel' ? crypto.randomUUID() : '');
+    setPendingDecision({ request, action });
   }
 
   const counts = useMemo(() => ({
@@ -426,8 +453,12 @@ export function OrderRequestPage() {
                     <td className="px-5 py-4 text-right">
                       <div className="inline-flex items-center justify-end gap-2">
                         {request.status === 'Pending' && <>
-                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'approve' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
-                          <button type="button" onClick={() => { setDecisionError(null); setPendingDecision({ request, action: 'decline' }); }} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
+                          <button type="button" onClick={() => openRequestDecision(request, 'approve')} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><Check className="h-3.5 w-3.5" aria-hidden="true" />Approve</button>
+                          <button type="button" onClick={() => openRequestDecision(request, 'decline')} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Decline</button>
+                        </>}
+                        {request.status === 'Answered' && <>
+                          <button type="button" onClick={() => openRequestDecision(request, 'complete')} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#BDDCC6] bg-[#F0F7EF] px-3 py-2 text-xs font-semibold text-[#356348] transition-colors hover:bg-[#E5F1E3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356348]"><ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />Complete</button>
+                          <button type="button" onClick={() => openRequestDecision(request, 'cancel')} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-xs font-semibold text-[#A63A27] transition-colors hover:bg-[#FFE5DB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A63A27]"><X className="h-3.5 w-3.5" aria-hidden="true" />Cancel</button>
                         </>}
                         <button type="button" onClick={() => {
                           prefetchedRequestRef.current = request;
@@ -503,17 +534,26 @@ export function OrderRequestPage() {
       {pendingDecision && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#152127]/45 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !decisionBusy) setPendingDecision(null); }}>
           <section role="alertdialog" aria-modal="true" aria-labelledby="request-decision-title" aria-describedby="request-decision-description" className="w-full max-w-md rounded-2xl border border-[#DCE8ED] bg-white p-5 shadow-[0_24px_80px_rgba(21,33,39,0.22)] sm:p-6">
-            <h2 id="request-decision-title" className="text-lg font-bold text-[#151515]">{pendingDecision.action === 'approve' ? 'Approve this request?' : 'Decline this request?'}</h2>
+            <h2 id="request-decision-title" className="text-lg font-bold text-[#151515]">
+              {pendingDecision.action === 'approve' ? 'Approve this request?' : pendingDecision.action === 'complete' ? 'Complete this request?' : pendingDecision.action === 'decline' ? 'Decline this request?' : 'Cancel this order?'}
+            </h2>
             <p id="request-decision-description" className="mt-2 text-sm leading-6 text-[#536F79]">
               {pendingDecision.action === 'approve'
                 ? <>Approve <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will move to <strong>To Create</strong>.</>
-                : <>Decline <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will remain in Order Requests with a <strong>Canceled</strong> status.</>}
+                : pendingDecision.action === 'complete'
+                  ? <>Mark <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong> as completed? It will move to <strong>Completed</strong> and be added to Customer Records.</>
+                  : <>Cancel <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? The reason will be saved in the request updates and shared with the customer.</>}
             </p>
+            {(pendingDecision.action === 'decline' || pendingDecision.action === 'cancel') && <div className="mt-4">
+              <label htmlFor="request-cancellation-reason" className="mb-1.5 block text-sm font-semibold text-[#152127]">Reason for cancellation <span className="text-[#A63A27]">*</span></label>
+              <textarea id="request-cancellation-reason" required maxLength={1000} rows={3} value={decisionReason} onChange={(event) => { setDecisionReason(event.target.value); if (event.target.value.trim()) setDecisionError(null); }} placeholder="Explain why this request is being canceled…" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
+              <p className="mt-1 text-xs text-[#667982]">Required. This note will be included in the customer’s request updates.</p>
+            </div>}
             {decisionError && <p role="alert" className="mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2.5 text-sm text-[#A63A27]">{decisionError}</p>}
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" disabled={decisionBusy} onClick={() => setPendingDecision(null)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] transition-colors hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-60">Cancel</button>
-              <button type="button" disabled={decisionBusy} onClick={() => void confirmListDecision()} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-colors disabled:cursor-wait disabled:opacity-60 ${pendingDecision.action === 'approve' ? 'bg-[#356348] hover:bg-[#294f39]' : 'bg-[#A63A27] hover:bg-[#8f3020]'}`}>
-                {decisionBusy ? 'Saving…' : pendingDecision.action === 'approve' ? <><Check className="h-4 w-4" aria-hidden="true" />Approve request</> : <><X className="h-4 w-4" aria-hidden="true" />Decline request</>}
+              <button type="button" disabled={decisionBusy} onClick={() => { setPendingDecision(null); setDecisionReason(''); setDecisionResponseId(''); }} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#DCE8ED] bg-white px-4 py-2 text-sm font-semibold text-[#536F79] transition-colors hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-60">Back</button>
+              <button type="button" disabled={decisionBusy || ((pendingDecision.action === 'decline' || pendingDecision.action === 'cancel') && !decisionReason.trim())} onClick={() => void confirmListDecision()} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${pendingDecision.action === 'approve' || pendingDecision.action === 'complete' ? 'bg-[#356348] hover:bg-[#294f39]' : 'bg-[#A63A27] hover:bg-[#8f3020]'}`}>
+                {decisionBusy ? 'Saving…' : pendingDecision.action === 'approve' ? <><Check className="h-4 w-4" aria-hidden="true" />Approve request</> : pendingDecision.action === 'complete' ? <><ClipboardCheck className="h-4 w-4" aria-hidden="true" />Mark completed</> : pendingDecision.action === 'decline' ? <><X className="h-4 w-4" aria-hidden="true" />Decline request</> : <><X className="h-4 w-4" aria-hidden="true" />Cancel order</>}
               </button>
             </div>
           </section>
