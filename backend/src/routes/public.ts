@@ -1429,7 +1429,7 @@ export function createPublicRouter(store: BackendStore): Router {
       // Review eligibility only needs order identity and status. Loading the full
       // customer inquiry list also reads every uploaded artwork data URL, which can
       // add megabytes and cause this otherwise small request to time out.
-      const completedOrders = (await store.listInquirySummaries())
+      const completedOrders = (await store.listInquirySummaries({ status: 'Completed' }))
         .filter((inquiry) =>
           !inquiry.isCustomerArchived &&
           inquiry.serviceId !== 'General Inquiry' &&
