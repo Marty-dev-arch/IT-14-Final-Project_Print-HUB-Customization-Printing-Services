@@ -27,7 +27,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, preloadPreview
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractivePhotoKeychain);
+  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractivePhotoKeychain);
 
   const requestKeychain = () => {
     const preview = previewCaptureRef.current?.();
@@ -46,7 +46,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, preloadPreview
   return (
     <article className="keychain-product-card" aria-label="Custom photo keychain product card">
       <div className="keychain-product-card__preview-wrap">
-        {loadPreview ? (
+        {previewStatus === 'ready' ? (
           <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractivePhotoKeychain
               active={active}
@@ -58,7 +58,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, preloadPreview
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

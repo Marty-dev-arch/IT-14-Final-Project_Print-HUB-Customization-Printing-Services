@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Pencil, Search, Trash2, X } from 'lucide-react';
+import { AdminModal } from '../components/AdminModal';
 import { ALL_SERVICES } from '../../../src/data/services';
 import { getServiceOrderFields } from '../../../src/data/serviceOrderFields';
 import { ServiceArtwork } from '../../../src/components/ServiceArtwork';
 import type { ServiceItem, ServiceOrderField, ServiceOrderFieldKind } from '../../../src/types/domain';
-import { apiRequest, SERVICE_NAMES } from '../lib/api';
+import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 
 const CATEGORIES = [
   { id: 'print-paper', label: 'Print & Paper' },
@@ -30,6 +31,24 @@ function prepareService(service: ServiceItem): ServiceItem {
         ? firstAmount(service.reservationFeePhp)
         : service.reservationFeeAmount,
   };
+}
+
+type ServicesPayload = { overrides: ServiceItem[]; services?: ServiceItem[] };
+
+function mergeServices({ overrides, services: currentServices = [] }: ServicesPayload): ServiceItem[] {
+  const byId = new Map(overrides.map((service) => [service.id, service]));
+  const currentById = new Map(currentServices.map((service) => [service.id, service]));
+  return ALL_SERVICES
+    .map((base) => {
+      const override = byId.get(base.id);
+      return prepareService({
+        ...base,
+        ...currentById.get(base.id),
+        ...override,
+        orderFormConfigured: Boolean(override && Object.prototype.hasOwnProperty.call(override, 'orderFields')),
+      });
+    })
+    .filter((service) => !service.isDeleted);
 }
 
 const ORDER_FIELD_KINDS: Array<{ value: ServiceOrderFieldKind; label: string }> = [
@@ -58,41 +77,39 @@ function newOrderField(kind: ServiceOrderFieldKind, index: number): ServiceOrder
 }
 
 export function ServicesSetupPage() {
-  const [services, setServices] = useState<ServiceItem[]>(ALL_SERVICES.map(prepareService));
+  const [services, setServices] = useState<ServiceItem[]>(() => {
+    const cached = getCachedApiResponse<ServicesPayload>('/api/admin/services');
+    return cached ? mergeServices(cached) : [];
+  });
   const [editing, setEditing] = useState<ServiceItem | null>(null);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/services'));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    void apiRequest<{ overrides: ServiceItem[]; services?: ServiceItem[] }>('/api/admin/services')
-      .then(({ overrides, services: currentServices = [] }) => {
-        if (!active) return;
-        const byId = new Map(overrides.map((service) => [service.id, service]));
-        const currentById = new Map(currentServices.map((service) => [service.id, service]));
-        setServices(ALL_SERVICES
-          .map((base) => {
-            const override = byId.get(base.id);
-            return prepareService({
-              ...base,
-              ...currentById.get(base.id),
-              ...override,
-              orderFormConfigured: Boolean(override && Object.prototype.hasOwnProperty.call(override, 'orderFields')),
-            });
-          })
-          .filter((service) => !service.isDeleted));
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to load service settings.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
+  const loadServices = useCallback(async (silent = false) => {
+    const cached = getCachedApiResponse<ServicesPayload>('/api/admin/services');
+    if (!silent && cached) {
+      setServices(mergeServices(cached));
+      setLoading(false);
+    } else if (!silent) setLoading(true);
+    try {
+      const payload = await apiRequest<ServicesPayload>('/api/admin/services');
+      setServices(mergeServices(payload));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load service settings.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadServices();
+    const stopPolling = startVisiblePolling(() => loadServices(true), 30_000);
+    return stopPolling;
+  }, [loadServices]);
 
   const visibleServices = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -208,7 +225,10 @@ export function ServicesSetupPage() {
       </section>
 
       {error && !editing && (
-        <div role="alert" className="rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">{error}</div>
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">
+          <span>{services.length ? `Refresh failed: ${error}. Showing the last loaded services.` : error}</span>
+          <button type="button" onClick={() => void loadServices(false)} className="min-h-10 rounded-xl border border-[#E7B4A9] bg-white px-3 font-semibold">Retry</button>
+        </div>
       )}
       {notice && <div role="status" className="rounded-2xl border border-[#CBE2D1] bg-[#EFF7F0] px-4 py-3 text-sm text-[#286047]">{notice}</div>}
 
@@ -226,6 +246,8 @@ export function ServicesSetupPage() {
 
       {loading ? (
         <p className="py-10 text-center text-sm text-[#667982]">Loading services...</p>
+      ) : error && services.length === 0 ? (
+        <p className="py-10 text-center text-sm text-[#667982]">Service settings could not be loaded. Use Retry above.</p>
       ) : visibleServices.length === 0 ? (
         <div className="rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF]/85 p-8 text-center text-sm text-[#667982]">No services match that search.</div>
       ) : (
@@ -278,9 +300,9 @@ export function ServicesSetupPage() {
         </section>
       )}
 
-      {editing && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="service-editor-title" onClick={() => setEditing(null)}>
-          <form onSubmit={(event) => void saveService(event)} onClick={(event) => event.stopPropagation()} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl">
+      {editing && (
+        <AdminModal ariaLabelledBy="service-editor-title" onBackdropClick={() => setEditing(null)}>
+          <form onSubmit={(event) => void saveService(event)} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
                 <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit {editing.serviceName}</h2>
@@ -420,8 +442,7 @@ export function ServicesSetupPage() {
               </div>
             </div>
           </form>
-        </div>,
-        document.body,
+        </AdminModal>
       )}
 
     </div>

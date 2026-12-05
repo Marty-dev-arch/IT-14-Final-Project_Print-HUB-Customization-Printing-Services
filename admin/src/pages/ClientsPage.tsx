@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Eye, LockKeyhole, Pencil, Search, X } from 'lucide-react';
-import { apiRequest, SERVICE_NAMES } from '../lib/api';
+import { AdminModal } from '../components/AdminModal';
+import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientItem, InquiryItem } from '../types';
 
 function formatRecordDate(value?: string | null): string {
@@ -12,11 +14,11 @@ function formatRecordDate(value?: string | null): string {
 }
 
 export function ClientsPage() {
-  const [clients, setClients] = useState<ClientItem[]>([]);
-  const [total, setTotal] = useState(0);
+  const [clients, setClients] = useState<ClientItem[]>(() => getCachedApiResponse<{ clients: ClientItem[]; total: number }>('/api/admin/clients?scope=customer-records&search=&sort=newest&page=1&pageSize=15')?.clients ?? []);
+  const [total, setTotal] = useState(() => getCachedApiResponse<{ clients: ClientItem[]; total: number }>('/api/admin/clients?scope=customer-records&search=&sort=newest&page=1&pageSize=15')?.total ?? 0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/clients?scope=customer-records&search=&sort=newest&page=1&pageSize=15'));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -128,9 +130,7 @@ export function ClientsPage() {
     );
   }
 
-  const loadClients = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadClients = useCallback(async (silent = false) => {
     const qs = new URLSearchParams({
       scope: 'customer-records',
       search: search.trim(),
@@ -138,21 +138,32 @@ export function ClientsPage() {
       page: String(page),
       pageSize: '15',
     });
+    const path = `/api/admin/clients?${qs.toString()}`;
+    const cached = getCachedApiResponse<{ clients: ClientItem[]; total: number }>(path);
+    if (!silent && cached) {
+      setClients(cached.clients);
+      setTotal(cached.total);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
     try {
       const data = await apiRequest<{ clients: ClientItem[]; total: number }>(
-        `/api/admin/clients?${qs.toString()}`,
+        path,
       );
       setClients(data.clients);
       setTotal(data.total);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load completed customer records.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [search, page]);
 
   useEffect(() => {
     void loadClients();
+    return startVisiblePolling(() => loadClients(true), 15_000);
   }, [loadClients]);
 
   async function inspectClient(id: string) {
@@ -335,17 +346,13 @@ export function ClientsPage() {
 
       {/* Customer History Detail Modal */}
       {selectedDetail && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
-          onClick={() => setSelectedDetail(null)}
-        >
+        <AdminModal ariaLabelledBy="client-history-title" onBackdropClick={() => setSelectedDetail(null)}>
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2 border-b border-[#F5FAFC] pb-3">
               <div>
-                <h2 className="text-lg font-bold text-[#151515]">{selectedDetail.client.fullName}</h2>
+                <h2 id="client-history-title" className="text-lg font-bold text-[#151515]">{selectedDetail.client.fullName}</h2>
                 <p className="text-sm text-[#667982]">{selectedDetail.client.contactInfo}</p>
               </div>
               <button
@@ -384,24 +391,18 @@ export function ClientsPage() {
             </section>
 
           </div>
-        </div>
+        </AdminModal>
       )}
 
       {/* Right Slide-Over Add/Edit Customer Drawer */}
       {formOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end overflow-y-auto bg-black/30 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setFormOpen(false)}
-        >
+        <AdminModal ariaLabelledBy="client-editor-title" onBackdropClick={() => setFormOpen(false)} className="items-stretch justify-end p-0">
           <form
             onSubmit={handleSaveClient}
-            onClick={(e) => e.stopPropagation()}
             className="flex h-[100dvh] w-full max-w-md flex-col border-l border-[#DCE8ED] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#F5FAFC] px-6 py-5">
-              <h2 className="text-xl font-bold tracking-tight text-[#151515]">
+              <h2 id="client-editor-title" className="text-xl font-bold tracking-tight text-[#151515]">
                 Edit customer profile
               </h2>
               <button
@@ -458,7 +459,7 @@ export function ClientsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </AdminModal>
       )}
 
     </div>

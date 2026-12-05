@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
+import { AdminModal } from './AdminModal';
 import {
   Bell,
   CheckCheck,
@@ -24,7 +25,7 @@ import {
   DuotoneMessageIcon,
 } from './DuotoneIcons';
 import { useAdminAuth } from '../context/AdminAuthContext';
-import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { apiRequest, clearAdminApiCache, formatDateTime, prefetchAdminPageData, SERVICE_NAMES } from '../lib/api';
 import { ADMIN_NOTIFICATION_COUNTS_CHANGED } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { InquiryItem } from '../types';
@@ -133,6 +134,10 @@ export function AdminShell() {
   );
 
   useEffect(() => {
+    if (stage !== 'authenticated' || !admin?.id) clearAdminApiCache();
+  }, [stage, admin?.id]);
+
+  useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setMobileOpen(false);
@@ -154,7 +159,7 @@ export function AdminShell() {
       try {
         const [messages, requests] = await Promise.all([
           apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=active'),
-          apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=order-requests'),
+          apiRequest<{ inquiries: InquiryItem[] }>('/api/admin/inquiries?folder=order-requests&status=All'),
         ]);
         if (active) {
           setNotificationInquiries([...messages.inquiries, ...requests.inquiries]);
@@ -301,6 +306,8 @@ export function AdminShell() {
               to={item.to}
               title={iconOnly ? accessibleLabel : undefined}
               aria-label={accessibleLabel}
+              onMouseEnter={() => prefetchAdminPageData(item.to, admin.role === 'owner')}
+              onFocus={() => prefetchAdminPageData(item.to, admin.role === 'owner')}
               onClick={() => {
                 setMobileOpen(false);
                 setProfileMenuOpen(false);
@@ -624,7 +631,7 @@ export function AdminShell() {
           <button
             type="button"
             aria-label="Close profile actions"
-            className="fixed inset-0 z-[60] cursor-default bg-transparent"
+            className="fixed inset-0 z-[60] cursor-default bg-[#152127]/45 backdrop-blur-sm"
             onClick={() => setProfileMenuOpen(false)}
           />
           <div
@@ -687,17 +694,10 @@ export function AdminShell() {
         document.body,
       )}
 
-      {profileDetailsOpen && createPortal(
-        <div
-              className="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="admin-profile-title"
-          onClick={() => setProfileDetailsOpen(false)}
-        >
+      {profileDetailsOpen && (
+        <AdminModal ariaLabelledBy="admin-profile-title" onBackdropClick={() => setProfileDetailsOpen(false)}>
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-[380px] overflow-y-auto rounded-[24px] border border-[#DCE8ED] bg-white p-4 text-[#151515] shadow-[0_20px_60px_rgba(21,33,39,0.18)] sm:p-6"
-            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -728,22 +728,14 @@ export function AdminShell() {
               </div>
             </div>
           </div>
-        </div>,
-        document.body,
+        </AdminModal>
       )}
 
       {/* Left Slide-Over User Guide Modal */}
       {guideOpen && (
-        <div
-          className="fixed inset-0 z-50 flex bg-black/30 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="guide-modal-title"
-          onClick={() => setGuideOpen(false)}
-        >
+        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-stretch justify-start p-0">
           <div
             className="flex h-[100dvh] w-full max-w-xl flex-col bg-white border-r border-[#DCE8ED] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-6 py-5">
               <div>
@@ -791,21 +783,14 @@ export function AdminShell() {
               </div>
             </div>
           </div>
-        </div>
+        </AdminModal>
       )}
 
       {/* Logout Confirmation Modal */}
       {logoutModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logout-modal-title"
-          onClick={() => setLogoutModalOpen(false)}
-        >
+        <AdminModal role="alertdialog" ariaLabelledBy="logout-modal-title" onBackdropClick={() => setLogoutModalOpen(false)}>
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-[24px] border border-[#DCE8ED] bg-white p-4 shadow-2xl sm:p-7"
-            onClick={(e) => e.stopPropagation()}
           >
             <h2 id="logout-modal-title" className="text-xl font-bold tracking-tight text-[#151515]">
               Confirm log out
@@ -830,7 +815,7 @@ export function AdminShell() {
               </button>
             </div>
           </div>
-        </div>
+        </AdminModal>
       )}
     </div>
   );

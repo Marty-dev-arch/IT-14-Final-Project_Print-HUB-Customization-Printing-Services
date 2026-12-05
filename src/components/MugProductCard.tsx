@@ -26,7 +26,7 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<MugPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveMug);
+  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveMug);
 
   const requestMug = () => {
     const preview = previewCaptureRef.current?.();
@@ -45,7 +45,7 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
   return (
     <article className="mug-product-card" aria-label="Quaff Mug - Customize product card">
       <div className="mug-product-card__preview-wrap">
-        {loadPreview ? (
+        {previewStatus === 'ready' ? (
           <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveMug
               active={active}
@@ -57,7 +57,7 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

@@ -1,8 +1,8 @@
-import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
-import { InquiryForm } from '../../components/InquiryForm';
+import { ArrowUpRight, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { ReviewSlider } from '../../components/ReviewSlider';
 import { ScrollReveal } from '../../components/ScrollReveal';
+import { useAppStore } from '../../context/AppStoreContext';
 import { SHOP_EMAIL, SHOP_LOCATION, SHOP_PHONE } from '../../data/services';
 
 const CONTACT_CARDS = [
@@ -28,6 +28,7 @@ const CONTACT_CARDS = [
 
 export function ContactPage() {
   const { t } = useLanguage();
+  const { openInquiryChat } = useAppStore();
   return (
     <div>
       <section className="py-14 sm:py-16 lg:py-[4.375rem]">
@@ -48,7 +49,7 @@ export function ContactPage() {
             <div className="lg:col-span-5">
               <h1 className="heading-style-h2 printula-rise">{t('Contact Us')}</h1>
               <p className="text-size-regular printula-rise printula-delay-1 mt-4 max-w-sm">
-                {t('Visit our print studio in Mawab or send your custom printing inquiry directly using the form.')}
+                {t('Visit our print studio in Mawab or message us directly.')}
               </p>
 
               <div className="mt-8 space-y-4">
@@ -81,8 +82,16 @@ export function ContactPage() {
               </div>
             </div>
 
-            <div className="printula-scale-in printula-delay-2 lg:col-span-7 lg:-mt-20 relative z-10">
-              <InquiryForm mode="contact" />
+            <div className="printula-scale-in printula-delay-2 relative z-10 flex items-center justify-center lg:col-span-7 lg:-mt-20">
+              <button
+                type="button"
+                onClick={() => openInquiryChat()}
+                className="btn-printula inline-flex min-h-12 items-center gap-2"
+              >
+                <MessageCircle className="h-5 w-5" aria-hidden="true" />
+                {t('Message Us')}
+                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>

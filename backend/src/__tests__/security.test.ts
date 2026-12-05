@@ -530,7 +530,13 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .get('/api/admin/inquiries')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(listRes.status).toBe(200);
-    expect(listRes.body.inquiries[0].customerAvatarUrl).toBe(samplePng);
+    expect(listRes.body.inquiries[0].customerAvatarUrl).toBeUndefined();
+    expect(JSON.stringify(listRes.body)).not.toContain(samplePng);
+    const detailRes = await request(ctx.app)
+      .get(`/api/admin/inquiries/${inquiryId}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(detailRes.body.inquiry.customerAvatarUrl).toBe(samplePng);
+    expect(detailRes.body.inquiry.responses[0].imageDataUrl).toBe(samplePng);
 
     const replyRes = await request(ctx.app)
       .post(`/api/admin/inquiries/${inquiryId}/responses`)
@@ -632,8 +638,15 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
 
     const aliceRow = separatedOrders.body.inquiries.find((i: { id: string }) => i.id === inqA.body.inquiry.id);
     const bobRow = separatedOrders.body.inquiries.find((i: { id: string }) => i.id === inqB.body.inquiry.id);
-    expect(aliceRow.customerAvatarUrl).toBe(avatarA);
-    expect(bobRow.customerAvatarUrl).toBe(avatarB);
+    expect(aliceRow.customerAvatarUrl).toBeUndefined();
+    expect(bobRow.customerAvatarUrl).toBeUndefined();
+    expect(JSON.stringify(separatedOrders.body)).not.toContain(avatarA);
+    expect(JSON.stringify(separatedOrders.body)).not.toContain(avatarB);
+    const aliceOrderDetail = await request(ctx.app)
+      .get(`/api/admin/inquiries/${inqA.body.inquiry.id}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(aliceOrderDetail.body.inquiry.customerAvatarUrl).toBe(avatarA);
+    expect(aliceOrderDetail.body.inquiry.responses[0].imageDataUrl).toBe(avatarA);
 
     // Marking seen removes from dashboard recentInquiries and unlocks customer Seen state
     await request(ctx.app)
@@ -1361,6 +1374,9 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(adminOrders.status).toBe(200);
     expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === noAttachment.body.inquiry.id)).toBe(true);
     expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === requiredAttachment.body.inquiry.id)).toBe(true);
+    expect(JSON.stringify(adminOrders.body)).not.toContain(image);
+    const requiredOrderSummary = adminOrders.body.inquiries.find((item: { id: string }) => item.id === requiredAttachment.body.inquiry.id);
+    expect(requiredOrderSummary.responses[0].imageDataUrl).toBeUndefined();
 
     const adminDetail = await request(ctx.app)
       .get(`/api/admin/inquiries/${requiredAttachment.body.inquiry.id}`)
@@ -1368,5 +1384,11 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(adminDetail.status).toBe(200);
     expect(adminDetail.body.inquiry.responses[0].imageDataUrl).toBe(image);
     expect(adminDetail.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
+    const lightweightDetail = await request(ctx.app)
+      .get(`/api/admin/inquiries/${requiredAttachment.body.inquiry.id}?includeAttachments=false`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(lightweightDetail.status).toBe(200);
+    expect(lightweightDetail.body.inquiry.responses[0].imageDataUrl).toBeUndefined();
+    expect(lightweightDetail.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
   }, 30_000);
 });

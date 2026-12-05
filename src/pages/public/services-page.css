@@ -838,20 +838,22 @@
 
   .what-we-print-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: 1fr;
+    grid-auto-rows: auto;
+    align-items: stretch;
     gap: 14px 12px;
   }
 
   .what-we-print-grid__item {
     display: flex;
     min-width: 0;
+    height: auto;
     align-self: stretch;
   }
 
   .service-catalog-card {
-    height: 284px;
-    min-height: 284px;
-    flex: 1;
+    height: auto;
+    min-height: 0;
+    flex: none;
     align-self: stretch;
     border-radius: 13px;
   }
@@ -865,13 +867,13 @@
     min-height: 0;
     flex: 1;
     flex-direction: column;
-    padding: 10px 10px 0;
+    padding: 10px 10px 9px;
   }
 
   .service-catalog-card__copy {
     display: block;
     min-height: 0;
-    flex: none;
+    flex: 1;
     overflow: hidden;
   }
 
@@ -886,7 +888,7 @@
 
   .service-catalog-card__footer {
     min-height: 54px;
-    margin-top: 5px;
+    margin-top: auto;
   }
 
   .service-catalog-card__arrow {
@@ -914,17 +916,12 @@
     gap: 12px;
   }
 
-  .service-catalog-card {
-    height: clamp(270px, 76vw, 292px);
-    min-height: 0;
-  }
-
   .service-catalog-card__photo {
-    height: clamp(102px, 30vw, 124px);
+    height: clamp(100px, 28vw, 118px);
   }
 
   .service-catalog-card__body {
-    padding: 9px 9px 0;
+    padding: 9px 9px 8px;
   }
 
   .service-catalog-card__name {
@@ -938,6 +935,7 @@
   .service-catalog-card__footer {
     min-height: 52px;
     gap: 5px;
+    margin-top: auto;
   }
 
   .service-catalog-card__arrow {
@@ -961,11 +959,6 @@
 @media (max-width: 360px) {
   .what-we-print-grid {
     gap: 9px;
-  }
-
-  .service-catalog-card {
-    height: 270px;
-    min-height: 0;
   }
 
   .service-catalog-card__body {

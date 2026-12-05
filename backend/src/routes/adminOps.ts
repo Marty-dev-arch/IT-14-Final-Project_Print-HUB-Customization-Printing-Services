@@ -349,7 +349,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
 
   // Dashboard Summary + Real-Data Charts
   router.get('/dashboard', async (_req, res) => {
-    const inquiries = await store.listInquiries();
+    const inquiries = await store.listInquirySummaries();
     const orderInquiries = inquiries.filter((inquiry) => inquiry.serviceId !== 'General Inquiry');
     const clients = await store.listClients();
     const services = await store.getServices();
@@ -358,20 +358,29 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     let answered = 0;
     let completed = 0;
     let cancelled = 0;
+    let totalRevenuePhp = 0;
     const linkedClientIds = new Set(
       inquiries.map((i) => i.customerId).filter((id): id is string => Boolean(id)),
     );
     for (const inq of orderInquiries) {
       if (inq.status === 'Pending') pending += 1;
       else if (inq.status === 'Answered') answered += 1;
-      else if (inq.status === 'Completed') completed += 1;
+      else if (inq.status === 'Completed') {
+        completed += 1;
+        const orderTotal = Number(inq.totalPrice);
+        if (Number.isFinite(orderTotal) && orderTotal > 0) totalRevenuePhp += orderTotal;
+      }
       else if (inq.status === 'Cancelled') cancelled += 1;
     }
     for (const client of clients) {
       if (linkedClientIds.has(client.id)) continue;
       const orderStatus = client.orderStatus ?? 'Pending';
       if (orderStatus === 'Pending') pending += 1;
-      else if (orderStatus === 'Done') completed += 1;
+      else if (orderStatus === 'Done') {
+        completed += 1;
+        const orderTotal = Number(client.totalPrice);
+        if (Number.isFinite(orderTotal) && orderTotal > 0) totalRevenuePhp += orderTotal;
+      }
       else if (orderStatus === 'Cancelled') cancelled += 1;
     }
 
@@ -401,6 +410,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         pending,
         answered,
         completed,
+        totalRevenuePhp,
         cancelled,
         clients: clients.length,
       },
@@ -420,7 +430,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       statusRaw === 'Pending' || statusRaw === 'Answered' || statusRaw === 'Completed'
         ? statusRaw
         : 'All';
-    let inquiries = await store.listInquiries({ search, status });
+    let inquiries = await store.listInquirySummaries({ search, status });
     if (folder === 'active') {
       inquiries = inquiries.filter(
         (i) => i.serviceId === 'General Inquiry' && !i.archivedToHistory && !i.isArchived && !i.isBlocked,
@@ -445,7 +455,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           (Boolean(i.archivedToHistory) ||
             Boolean(i.isBlocked) ||
             Boolean(i.acceptedAt) ||
-            i.responses.some((r) => r.senderRole === 'admin')),
+            Boolean(i.hasAdminResponse) || i.responses.some((r) => r.senderRole === 'admin')),
       );
     }
     res.json({ inquiries });
@@ -481,16 +491,14 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       res.status(400).json({ error: 'Invalid inquiry identifier.' });
       return;
     }
-    const inquiry = await store.getInquiryById(id);
+    const includeAttachments = cleanText(req.query.includeAttachments).toLowerCase() !== 'false';
+    const inquiry = await store.getInquiryById(id, { includeAttachments });
     if (!inquiry) {
       res.status(404).json({ error: 'Inquiry not found.' });
       return;
     }
-    const relatedInquiries = inquiry.customerId
-      ? (await store.getClientInquiries(inquiry.customerId)).filter((i) => i.id !== inquiry.id)
-      : [];
     const client = inquiry.customerId ? await store.getClientById(inquiry.customerId) : null;
-    res.json({ inquiry, client, relatedInquiries });
+    res.json({ inquiry, client });
   });
 
   router.post('/inquiries/:id/seen', async (req, res) => {
@@ -504,7 +512,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       res.status(404).json({ error: 'Inquiry not found.' });
       return;
     }
-    res.json({ inquiry: updated });
+    res.json({ inquiry: { id: updated.id, adminSeenAt: updated.adminSeenAt, updatedAt: updated.updatedAt } });
   });
 
   router.post('/inquiries/:id/accept', async (req: AuthenticatedAdminRequest, res) => {
@@ -650,7 +658,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       return;
     }
 
-    const previous = await store.getInquiryById(id);
+    const previous = await store.getInquiryById(id, { includeAttachments: false });
     const updated = await store.updateInquiryStatus(id, status);
     if (!updated) {
       res.status(404).json({ error: 'Inquiry not found.' });
@@ -686,7 +694,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     }
     const nextStatusRaw = cleanText(body.nextStatus) as InquiryStatus;
     const nextStatus = VALID_STATUSES.has(nextStatusRaw) ? nextStatusRaw : undefined;
-    const previous = await store.getInquiryById(id);
+    const previous = await store.getInquiryById(id, { includeAttachments: false });
     const clientMessageId = cleanText(body.clientMessageId);
     if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
       res.status(400).json({ error: 'Invalid message identifier.' });
@@ -786,11 +794,15 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 12) || 12));
 
     let items = await store.listClients();
-    const historyByClient = new Map<string, Awaited<ReturnType<typeof store.getClientInquiries>>>();
+    const historyByClient = new Map<string, Awaited<ReturnType<typeof store.listInquirySummaries>>>();
+    const inquirySummaries = await store.listInquirySummaries();
+    for (const inquiry of inquirySummaries) {
+      if (!inquiry.customerId) continue;
+      const history = historyByClient.get(inquiry.customerId) ?? [];
+      history.push(inquiry);
+      historyByClient.set(inquiry.customerId, history);
+    }
     if (scope === 'customer-records') {
-      await Promise.all(items.map(async (client) => {
-        historyByClient.set(client.id, await store.getClientInquiries(client.id));
-      }));
       items = items.filter((client) =>
         historyByClient.get(client.id)?.some((inquiry) =>
           (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
@@ -871,9 +883,8 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       });
     }
 
-    let enriched = await Promise.all(
-      items.map(async (c) => {
-        const linked = historyByClient.get(c.id) ?? await store.getClientInquiries(c.id);
+    let enriched = items.map((c) => {
+        const linked = historyByClient.get(c.id) ?? [];
         const completed = linked.filter((inquiry) =>
           (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
         );
@@ -889,8 +900,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           latestCompletedAt,
           referenceCode: linked[0]?.referenceCode ?? `CL-${c.id.slice(0, 6).toUpperCase()}`,
         };
-      }),
-    );
+      });
 
     if (search) {
       const q = search.toLowerCase();

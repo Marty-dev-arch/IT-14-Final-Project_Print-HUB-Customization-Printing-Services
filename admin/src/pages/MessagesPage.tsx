@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
+import { AdminModal } from '../components/AdminModal';
 import {
   ArrowLeft,
   FileText,
@@ -21,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ApiError, apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { ApiError, apiRequest, getCachedApiResponse, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import { createClientMessageId } from '../lib/clientMessageId';
@@ -63,6 +64,13 @@ function isUnreadForAdmin(inq: InquiryItem): boolean {
   return true;
 }
 
+function inboxListPath(tab: InboxTab, search: string): string {
+  const qs = new URLSearchParams();
+  qs.set('folder', tab === 'history' ? 'history' : 'active');
+  if (search.trim()) qs.set('search', search.trim());
+  return `/api/admin/inquiries?${qs.toString()}`;
+}
+
 function splitContactParts(rawSnapshot: string, clientContact?: string): { email: string; phone: string } {
   const source = clientContact ? `${clientContact} · ${rawSnapshot}` : rawSnapshot;
   const normalized = source.replace(/google\.customer@gmail\.com/gi, 'googlecustomer@gmail.com');
@@ -98,7 +106,7 @@ export function MessagesPage() {
 
   const tab: InboxTab = searchParams.get('folder') === 'history' ? 'history' : 'all';
   const [search, setSearch] = useState('');
-  const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+  const [inquiries, setInquiries] = useState<InquiryItem[]>(() => getCachedApiResponse<{ inquiries: InquiryItem[] }>(inboxListPath(tab, ''))?.inquiries ?? []);
   const [selectedId, setSelectedId] = useState<string>(initialId);
   const conversationLogRef = useRef<HTMLDivElement>(null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(Boolean(initialId));
@@ -106,12 +114,14 @@ export function MessagesPage() {
     inquiry: InquiryItem;
     client: ClientItem | null;
   } | null>(null);
+  const detailRef = useRef(detail);
+  detailRef.current = detail;
   const [replyText, setReplyText] = useState('');
   const [replyImageDataUrl, setReplyImageDataUrl] = useState<string | undefined>(undefined);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [pendingReplies, setPendingReplies] = useState<PendingAdminReply[]>([]);
   const activeSendIdsRef = useRef(new Set<string>());
-  const [listLoading, setListLoading] = useState(true);
+  const [listLoading, setListLoading] = useState(() => !getCachedApiResponse(inboxListPath(tab, '')));
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,12 +142,17 @@ export function MessagesPage() {
   }, [searchParams]);
 
   const loadList = useCallback(async (silent = false) => {
-    if (!silent) setListLoading(true);
+    const path = inboxListPath(tab, search);
+    const cached = getCachedApiResponse<{ inquiries: InquiryItem[] }>(path);
+    if (!silent && cached) {
+      setInquiries(cached.inquiries);
+      setListLoading(false);
+    } else if (!silent) {
+      setInquiries([]);
+      setListLoading(true);
+    }
     try {
-      const qs = new URLSearchParams();
-      qs.set('folder', tab === 'history' ? 'history' : 'active');
-      if (search.trim()) qs.set('search', search.trim());
-      const data = await apiRequest<{ inquiries: InquiryItem[] }>(`/api/admin/inquiries?${qs.toString()}`);
+      const data = await apiRequest<{ inquiries: InquiryItem[] }>(path);
       setInquiries(data.inquiries);
       setSelectedId((prev) => {
         if (prev && data.inquiries.some((i) => i.id === prev)) return prev;
@@ -168,7 +183,7 @@ export function MessagesPage() {
   }, []);
 
   const loadDetail = useCallback(
-    async (id: string, silent = false) => {
+    async (id: string, silent = false, lightweight = silent) => {
       if (!id) {
         setDetail(null);
         return;
@@ -178,14 +193,28 @@ export function MessagesPage() {
         const data = await apiRequest<{
           inquiry: InquiryItem;
           client: ClientItem | null;
-        }>(`/api/admin/inquiries/${encodeURIComponent(id)}`);
+        }>(lightweight
+          ? `/api/admin/inquiries/${encodeURIComponent(id)}?includeAttachments=false`
+          : `/api/admin/inquiries/${encodeURIComponent(id)}`);
         if (data.inquiry.serviceId !== 'General Inquiry') {
           setDetail(null);
           setError(null);
           navigate(`/order-request?id=${encodeURIComponent(data.inquiry.id)}`, { replace: true });
           return;
         }
-        setDetail(data);
+        const prior = detailRef.current?.inquiry.id === id ? detailRef.current : null;
+        const merged = prior ? {
+          ...data,
+          inquiry: {
+            ...prior.inquiry,
+            ...data.inquiry,
+            responses: data.inquiry.responses.map((response) => {
+              const old = prior.inquiry.responses.find((candidate) => candidate.id === response.id);
+              return old?.imageDataUrl ? { ...response, imageDataUrl: old.imageDataUrl } : response;
+            }),
+          },
+        } : data;
+        setDetail(merged);
         setError(null);
         if (isUnreadForAdmin(data.inquiry)) {
           void markSeen(data.inquiry.id);
@@ -201,13 +230,18 @@ export function MessagesPage() {
 
   useEffect(() => {
     void loadList();
-    return startVisiblePolling(() => loadList(true), 2000);
+    return startVisiblePolling(() => loadList(true), 5000);
   }, [loadList]);
 
   useEffect(() => {
-    void loadDetail(selectedId);
+    const cachedDetail = selectedId
+      ? getCachedApiResponse<{ inquiry: InquiryItem; client: ClientItem | null }>(`/api/admin/inquiries/${encodeURIComponent(selectedId)}`)
+      : undefined;
+    if (cachedDetail) setDetail(cachedDetail);
+    else if (!selectedId || detailRef.current?.inquiry.id !== selectedId) setDetail(null);
+    void loadDetail(selectedId, Boolean(cachedDetail), false);
     if (!selectedId) return;
-    return startVisiblePolling(() => loadDetail(selectedId, true), 1500);
+    return startVisiblePolling(() => loadDetail(selectedId, true, true), 5000);
   }, [selectedId, loadDetail]);
 
   useEffect(() => {
@@ -718,18 +752,12 @@ export function MessagesPage() {
       </div>
 
       {clearHistoryOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setClearHistoryOpen(false)}
-        >
+        <AdminModal role="alertdialog" ariaLabelledBy="clear-history-title" onBackdropClick={() => setClearHistoryOpen(false)}>
           <form
             onSubmit={handleClearMessageHistory}
-            onClick={(e) => e.stopPropagation()}
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white p-4 space-y-4 shadow-xl sm:p-6"
           >
-            <h2 className="text-lg font-bold text-[#151515]">Delete All Message History?</h2>
+            <h2 id="clear-history-title" className="text-lg font-bold text-[#151515]">Delete All Message History?</h2>
             <p className="text-sm leading-relaxed text-[#667982]">
               This permanently clears all archived and replied inquiry conversations from Message
               History.
@@ -764,7 +792,7 @@ export function MessagesPage() {
               </button>
             </div>
           </form>
-        </div>
+        </AdminModal>
       )}
     </div>
   );

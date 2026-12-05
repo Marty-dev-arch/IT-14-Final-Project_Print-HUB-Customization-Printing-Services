@@ -1148,11 +1148,42 @@ export class LocalFileStore implements BackendStore {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
 
-  async getInquiryById(id: string): Promise<InquiryRecord | null> {
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]> {
+    const inquiries = await this.listInquiries(filters);
+    return inquiries.map((inquiry) => {
+      const lastResponse = inquiry.responses[inquiry.responses.length - 1];
+      const hasAdminResponse = inquiry.responses.some((response) => response.senderRole === 'admin');
+      const avatarUrl = inquiry.customerAvatarUrl?.startsWith('data:') ? undefined : inquiry.customerAvatarUrl;
+      return {
+        ...inquiry,
+        ...(avatarUrl ? { customerAvatarUrl: avatarUrl } : { customerAvatarUrl: undefined }),
+        orderFieldAnswers: {},
+        hasAdminResponse,
+        responses: lastResponse
+          ? [{
+              id: lastResponse.id,
+              inquiryId: lastResponse.inquiryId,
+              adminId: lastResponse.adminId,
+              adminDisplayName: lastResponse.adminDisplayName,
+              senderRole: lastResponse.senderRole,
+              responseText: lastResponse.responseText.slice(0, 280),
+              ...(lastResponse.attachmentFileName ? { attachmentFileName: lastResponse.attachmentFileName } : {}),
+              respondedAt: lastResponse.respondedAt,
+            }]
+          : [],
+      };
+    });
+  }
+
+  async getInquiryById(id: string, options: { includeAttachments?: boolean } = {}): Promise<InquiryRecord | null> {
     const found = this.data.inquiries.find((i) => i.id === id);
     if (!found) return null;
+    const responses = options.includeAttachments === false
+      ? found.responses.map(({ imageDataUrl: _imageDataUrl, ...response }) => ({ ...response }))
+      : found.responses.map((response) => ({ ...response }));
     return {
       ...found,
+      responses,
       customerAvatarUrl: this.resolveLocalAvatar(
         found.customerNameSnapshot,
         found.customerContactSnapshot,
@@ -2840,9 +2871,115 @@ export class SupabaseStore implements BackendStore {
       );
   }
 
-  async getInquiryById(id: string): Promise<InquiryRecord | null> {
-    const all = await this.listInquiries();
-    return all.find((i) => i.id === id) ?? null;
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]> {
+    const summaryColumns = 'id,reference_code,customer_id,customer_name_snapshot,customer_contact_snapshot,is_customer_archived,service_id,order_item,message,quantity,total_price,reservation_fee,admin_seen_at,accepted_at,archived_to_history,is_archived,is_blocked,status,submitted_at,completed_at,updated_at';
+    let query = this.db.from('inquiries').select(summaryColumns).order('updated_at', { ascending: false });
+    if (filters?.status && filters.status !== 'All') query = query.eq('status', filters.status);
+    let { data: inquiries, error } = await query;
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      query = this.db.from('inquiries').select('*').order('updated_at', { ascending: false });
+      if (filters?.status && filters.status !== 'All') query = query.eq('status', filters.status);
+      ({ data: inquiries, error } = await query);
+    }
+    if (error) throw new Error(error.message || 'Unable to load customer request summaries.');
+    if (!inquiries?.length) return [];
+
+    const inquiryIds = inquiries.map((inquiry) => String(inquiry.id));
+    const { data: responseRows, error: responseError } = await this.db
+      .from('responses')
+      .select('id,inquiry_id,admin_id,sender_role,response_text,responded_at')
+      .in('inquiry_id', inquiryIds)
+      .order('responded_at', { ascending: true });
+    if (responseError) throw new Error(responseError.message || 'Unable to load request summaries.');
+
+    const latestResponseByInquiry = new Map<string, InquiryResponseRecord>();
+    const adminResponseInquiries = new Set<string>();
+    for (const row of responseRows ?? []) {
+      const inquiryId = String(row.inquiry_id);
+      const senderRole = (row.sender_role as 'admin' | 'customer') ?? 'admin';
+      if (senderRole === 'admin') adminResponseInquiries.add(inquiryId);
+      latestResponseByInquiry.set(inquiryId, {
+        id: String(row.id),
+        inquiryId,
+        adminId: (row.admin_id as string | null) ?? null,
+        adminDisplayName: senderRole === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
+        senderRole,
+        responseText: String(row.response_text).slice(0, 280),
+        respondedAt: String(row.responded_at),
+      });
+    }
+
+    const search = filters?.search?.trim().toLowerCase() ?? '';
+    return inquiries
+      .map((row) => {
+        const id = String(row.id);
+        const inquiry = mapInquiryRow(row, latestResponseByInquiry.has(id) ? [latestResponseByInquiry.get(id)!] : []);
+        inquiry.orderFieldAnswers = {};
+        inquiry.hasAdminResponse = adminResponseInquiries.has(id);
+        return inquiry;
+      })
+      .filter((inquiry) =>
+        !search || [inquiry.customerNameSnapshot, inquiry.referenceCode, inquiry.message, inquiry.serviceId]
+          .some((value) => value.toLowerCase().includes(search)),
+      );
+  }
+
+  async getInquiryById(id: string, options: { includeAttachments?: boolean } = {}): Promise<InquiryRecord | null> {
+    const { data: row, error } = await this.db.from('inquiries').select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message || 'Unable to load the request.');
+    if (!row) return null;
+
+    let responseRows: Array<Record<string, unknown>> = [];
+    if (options.includeAttachments === false) {
+      const responseResult = await this.db
+        .from('responses')
+        .select('id,inquiry_id,admin_id,sender_role,response_text,attachment_file_name,responded_at')
+        .eq('inquiry_id', id)
+        .order('responded_at', { ascending: true });
+      if (isMissingAttachmentFileNameColumn(responseResult.error)) {
+        const fallbackResult = await this.db
+          .from('responses')
+          .select('id,inquiry_id,admin_id,sender_role,response_text,responded_at')
+          .eq('inquiry_id', id)
+          .order('responded_at', { ascending: true });
+        if (fallbackResult.error) throw new Error(fallbackResult.error.message || 'Unable to load request responses.');
+        responseRows = (fallbackResult.data ?? []) as unknown as Array<Record<string, unknown>>;
+      } else {
+        if (responseResult.error) throw new Error(responseResult.error.message || 'Unable to load request responses.');
+        responseRows = (responseResult.data ?? []) as unknown as Array<Record<string, unknown>>;
+      }
+    } else {
+      const responseResult = await this.db
+        .from('responses')
+        .select('*')
+        .eq('inquiry_id', id)
+        .order('responded_at', { ascending: true });
+      if (responseResult.error) throw new Error(responseResult.error.message || 'Unable to load request responses.');
+      responseRows = (responseResult.data ?? []) as unknown as Array<Record<string, unknown>>;
+    }
+
+    const inquiry = mapInquiryRow(row, (responseRows ?? []).map((response) => ({
+      id: String(response.id),
+      inquiryId: String(response.inquiry_id),
+      adminId: (response.admin_id as string | null) ?? null,
+      adminDisplayName: response.sender_role === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
+      senderRole: (response.sender_role as 'admin' | 'customer') ?? 'admin',
+      responseText: String(response.response_text),
+      ...(typeof response.image_data_url === 'string' ? { imageDataUrl: response.image_data_url } : {}),
+      ...(typeof response.attachment_file_name === 'string' ? { attachmentFileName: response.attachment_file_name } : {}),
+      respondedAt: String(response.responded_at),
+    })));
+
+    const accountQuery = inquiry.customerId
+      ? this.db.from('customer_accounts').select('avatar_url').eq('customer_id', inquiry.customerId).maybeSingle()
+      : inquiry.customerEmail
+        ? this.db.from('customer_accounts').select('avatar_url').eq('email', inquiry.customerEmail).maybeSingle()
+        : null;
+    if (accountQuery) {
+      const { data: account } = await accountQuery;
+      if (typeof account?.avatar_url === 'string' && account.avatar_url) inquiry.customerAvatarUrl = account.avatar_url;
+    }
+    return inquiry;
   }
 
   async getInquiryByRef(ref: string): Promise<InquiryRecord | null> {
@@ -2889,7 +3026,7 @@ export class SupabaseStore implements BackendStore {
 
   async updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null> {
     const now = new Date().toISOString();
-    const current = await this.getInquiryById(id);
+    const current = await this.getInquiryById(id, { includeAttachments: false });
     if (!current) return null;
     const completedAt = current.completedAt ?? (status === 'Completed' ? now : null);
     const isGeneralInquiry = current.serviceId === 'General Inquiry';
@@ -2968,7 +3105,7 @@ export class SupabaseStore implements BackendStore {
         if (!updatedCustomer) throw new Error('Unable to add this completed order to Customer Records.');
         if (current.customerEmail) await this.linkCustomerAccountToCustomer(current.customerEmail, linkedCustomer.id);
       }
-      const linkedOrders = await this.getClientInquiries(linkedCustomer.id);
+      const linkedOrders = (await this.listInquirySummaries()).filter((inquiry) => inquiry.customerId === linkedCustomer!.id);
       const hasOpenOrder = linkedOrders.some((inquiry) => inquiry.status === 'Pending' || inquiry.status === 'Answered');
       const hasCompletedOrder = linkedOrders.some((inquiry) => inquiry.status === 'Completed' || Boolean(inquiry.completedAt));
       orderStatus = hasOpenOrder
@@ -2984,7 +3121,7 @@ export class SupabaseStore implements BackendStore {
         if (!updatedCustomer) throw new Error('Unable to update the customer order summary.');
       }
     }
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async markInquirySeen(id: string): Promise<InquiryRecord | null> {
@@ -2993,13 +3130,13 @@ export class SupabaseStore implements BackendStore {
       .update({ admin_seen_at: new Date().toISOString() })
       .eq('id', id);
     if (error) return null;
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async acceptInquiry(
     id: string,
   ): Promise<{ inquiry: InquiryRecord; client: CustomerRecord | null } | null> {
-    const current = await this.getInquiryById(id);
+    const current = await this.getInquiryById(id, { includeAttachments: false });
     if (!current) return null;
     const now = new Date().toISOString();
     const isGeneralInquiry = current.serviceId === 'General Inquiry';
@@ -3030,7 +3167,7 @@ export class SupabaseStore implements BackendStore {
       .eq('id', id);
     if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to save the accepted request.');
 
-    const updated = await this.getInquiryById(id);
+    const updated = await this.getInquiryById(id, { includeAttachments: false });
     return updated ? { inquiry: updated, client } : null;
   }
 
@@ -3041,7 +3178,7 @@ export class SupabaseStore implements BackendStore {
       .update({ admin_seen_at: now, archived_to_history: true, updated_at: now })
       .eq('id', id);
     if (error) return null;
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async setInquiryArchive(id: string, archived: boolean): Promise<InquiryRecord | null> {
@@ -3057,7 +3194,7 @@ export class SupabaseStore implements BackendStore {
         .eq('id', id);
     }
     if (res.error) return null;
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async setInquiryBlock(id: string, blocked: boolean): Promise<InquiryRecord | null> {
@@ -3073,7 +3210,7 @@ export class SupabaseStore implements BackendStore {
         .eq('id', id);
     }
     if (res.error) return null;
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async deleteInquiry(id: string): Promise<boolean> {
@@ -3099,7 +3236,7 @@ export class SupabaseStore implements BackendStore {
   }
 
   async setInquiryReservation(id: string, reservationFee: number | null): Promise<InquiryRecord | null> {
-    const current = await this.getInquiryById(id);
+    const current = await this.getInquiryById(id, { includeAttachments: false });
     if (!current) return null;
     const now = new Date().toISOString();
     await this.db
@@ -3112,7 +3249,7 @@ export class SupabaseStore implements BackendStore {
         .update({ reservation_fee: reservationFee, updated_at: now })
         .eq('id', current.customerId);
     }
-    return this.getInquiryById(id);
+    return this.getInquiryById(id, { includeAttachments: false });
   }
 
   async addInquiryResponse(input: {
@@ -3298,13 +3435,43 @@ export class SupabaseStore implements BackendStore {
   }
 
   async getClientInquiries(clientId: string): Promise<InquiryRecord[]> {
-    const all = await this.listInquiries();
-    return all
-      .filter((inquiry) => inquiry.customerId === clientId && inquiry.serviceId !== 'General Inquiry')
-      .map((inquiry) => ({
-        ...inquiry,
-        completedAt: inquiry.completedAt ?? (inquiry.status === 'Completed' ? inquiry.updatedAt : null),
-      }));
+    const { data: rows, error } = await this.db
+      .from('inquiries')
+      .select('*')
+      .eq('customer_id', clientId)
+      .neq('service_id', 'General Inquiry')
+      .order('submitted_at', { ascending: false });
+    if (error) throw new Error(error.message || 'Unable to load completed customer requests.');
+    if (!rows?.length) return [];
+
+    const { data: responses, error: responseError } = await this.db
+      .from('responses')
+      .select('*')
+      .in('inquiry_id', rows.map((row) => String(row.id)))
+      .order('responded_at', { ascending: true });
+    if (responseError) throw new Error(responseError.message || 'Unable to load customer request history.');
+    const responsesByInquiry = new Map<string, InquiryResponseRecord[]>();
+    for (const row of responses ?? []) {
+      const inquiryId = String(row.inquiry_id);
+      const items = responsesByInquiry.get(inquiryId) ?? [];
+      items.push({
+        id: String(row.id),
+        inquiryId,
+        adminId: (row.admin_id as string | null) ?? null,
+        adminDisplayName: row.sender_role === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
+        senderRole: (row.sender_role as 'admin' | 'customer') ?? 'admin',
+        responseText: String(row.response_text),
+        ...(typeof row.image_data_url === 'string' ? { imageDataUrl: row.image_data_url } : {}),
+        ...(typeof row.attachment_file_name === 'string' ? { attachmentFileName: row.attachment_file_name } : {}),
+        respondedAt: String(row.responded_at),
+      });
+      responsesByInquiry.set(inquiryId, items);
+    }
+    return rows.map((row) => {
+      const inquiry = mapInquiryRow(row, responsesByInquiry.get(String(row.id)) ?? []);
+      inquiry.completedAt ??= inquiry.status === 'Completed' ? inquiry.updatedAt : null;
+      return inquiry;
+    });
   }
 
   async createClient(input: {

@@ -30,7 +30,7 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
   const [holographic, setHolographic] = useState(false);
   const [holographicIntensity, setHolographicIntensity] = useState(45);
   const previewCaptureRef = useRef<BoardPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveSintraBoard);
+  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveSintraBoard);
   const dimensions = orientation === 'portrait' ? '210 × 297 mm' : '297 × 210 mm';
   const orientationLabel = orientation === 'portrait' ? 'Portrait' : 'Landscape';
 
@@ -52,7 +52,7 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
   return (
     <article className="sintra-product-card" aria-label="Custom A4 Sintra board product card">
       <div className="sintra-product-card__preview-wrap">
-        {loadPreview ? (
+        {previewStatus === 'ready' ? (
           <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveSintraBoard
               active={active}
@@ -67,7 +67,7 @@ export function SintraProductCard({ active, renderPreview, preloadPreview, onDra
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

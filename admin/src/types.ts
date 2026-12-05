@@ -57,6 +57,7 @@ export interface InquiryItem {
   completedAt?: string | null;
   updatedAt: string;
   responses: InquiryResponseItem[];
+  hasAdminResponse?: boolean;
 }
 
 export interface ClientItem {
@@ -108,6 +109,7 @@ export interface DashboardPayload {
     pending: number;
     answered: number;
     completed: number;
+    totalRevenuePhp: number;
     cancelled: number;
     clients: number;
   };

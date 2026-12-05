@@ -200,6 +200,8 @@ export interface InquiryRecord {
   submittedAt: string;
   completedAt?: string | null;
   updatedAt: string;
+  /** List endpoints may include this summary flag without returning every reply. */
+  hasAdminResponse?: boolean;
   responses: InquiryResponseRecord[];
 }
 
@@ -310,7 +312,9 @@ export interface BackendStore {
     orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord>;
   listInquiries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;
-  getInquiryById(id: string): Promise<InquiryRecord | null>;
+  /** Lightweight rows for lists and dashboards; attachment bodies are excluded. */
+  listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;
+  getInquiryById(id: string, options?: { includeAttachments?: boolean }): Promise<InquiryRecord | null>;
   getInquiryByRef(ref: string): Promise<InquiryRecord | null>;
   findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null>;
   getTotalInquirySubmissions(): Promise<number>;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Search, UsersRound } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { apiRequest, getCachedApiResponse } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { RegisteredUserItem } from '../types';
 
 function formatUserDate(value: string): string {
@@ -11,29 +12,40 @@ function formatUserDate(value: string): string {
 }
 
 export function UserManagementPage() {
-  const [users, setUsers] = useState<RegisteredUserItem[]>([]);
-  const [total, setTotal] = useState(0);
+  const [users, setUsers] = useState<RegisteredUserItem[]>(() => getCachedApiResponse<{ users: RegisteredUserItem[]; total: number }>('/api/admin/users?search=&page=1&pageSize=25')?.users ?? []);
+  const [total, setTotal] = useState(() => getCachedApiResponse<{ users: RegisteredUserItem[]; total: number }>('/api/admin/users?search=&page=1&pageSize=25')?.total ?? 0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/users?search=&page=1&pageSize=25'));
   const [error, setError] = useState<string | null>(null);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadUsers = useCallback(async (silent = false) => {
     const query = new URLSearchParams({ search: search.trim(), page: String(page), pageSize: '25' });
+    const path = `/api/admin/users?${query}`;
+    const cached = getCachedApiResponse<{ users: RegisteredUserItem[]; total: number }>(path);
+    if (!silent && cached) {
+      setUsers(cached.users);
+      setTotal(cached.total);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
     try {
-      const result = await apiRequest<{ users: RegisteredUserItem[]; total: number }>(`/api/admin/users?${query}`);
+      const result = await apiRequest<{ users: RegisteredUserItem[]; total: number }>(path);
       setUsers(result.users);
       setTotal(result.total);
+      setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load registered users.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, search]);
 
-  useEffect(() => { void loadUsers(); }, [loadUsers]);
+  useEffect(() => {
+    void loadUsers();
+    return startVisiblePolling(() => loadUsers(true), 15_000);
+  }, [loadUsers]);
 
   const totalPages = Math.max(1, Math.ceil(total / 25));
 

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
-import { Archive, Check, ChevronRight, ClipboardCheck, Clock3, Download, FileText, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
-import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
+import { AdminModal } from '../components/AdminModal';
+import { Archive, ArrowRight, Check, ClipboardCheck, Clock3, Download, FileText, LoaderCircle, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
+import { apiRequest, getCachedApiResponse, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { InquiryItem, InquiryStatus } from '../types';
@@ -22,7 +22,7 @@ function serviceLabel(request: InquiryItem): string {
 }
 
 function statusLabel(status: RequestFilter): string {
-  if (status === 'Answered') return 'To Create';
+  if (status === 'Answered') return 'Processing';
   if (status === 'Cancelled') return 'Canceled';
   return status;
 }
@@ -129,9 +129,10 @@ function isUnreadForAdmin(inquiry: InquiryItem): boolean {
 }
 
 export function OrderRequestPage() {
+  const requestListPath = '/api/admin/inquiries?folder=order-requests&status=All';
   const [searchParams, setSearchParams] = useSearchParams();
   const detailId = searchParams.get('id') ?? '';
-  const [requests, setRequests] = useState<InquiryItem[]>([]);
+  const [requests, setRequests] = useState<InquiryItem[]>(() => getCachedApiResponse<{ inquiries: InquiryItem[] }>(requestListPath)?.inquiries ?? []);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<RequestFilter>(() => {
     const initialStatus = searchParams.get('status');
@@ -139,7 +140,7 @@ export function OrderRequestPage() {
       ? initialStatus as InquiryStatus
       : 'All';
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedApiResponse(requestListPath));
   const [error, setError] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<InquiryItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -150,6 +151,8 @@ export function OrderRequestPage() {
   const [decisionReason, setDecisionReason] = useState('');
   const [decisionResponseId, setDecisionResponseId] = useState('');
   const prefetchedRequestRef = useRef<InquiryItem | null>(null);
+  const selectedRequestRef = useRef<InquiryItem | null>(selectedRequest);
+  selectedRequestRef.current = selectedRequest;
 
   useEffect(() => {
     const requestedStatus = searchParams.get('status');
@@ -159,11 +162,15 @@ export function OrderRequestPage() {
   }, [searchParams]);
 
   const loadRequests = useCallback(async (silent = false) => {
-    setError(null);
+    const cached = getCachedApiResponse<{ inquiries: InquiryItem[] }>(requestListPath);
+    if (!silent && cached) {
+      setRequests(cached.inquiries);
+      setLoading(false);
+    } else if (!silent) setLoading(true);
     try {
-      const params = new URLSearchParams({ folder: 'order-requests', status: 'All' });
-      const result = await apiRequest<{ inquiries: InquiryItem[] }>(`/api/admin/inquiries?${params.toString()}`);
+      const result = await apiRequest<{ inquiries: InquiryItem[] }>(requestListPath);
       setRequests(result.inquiries);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load customer requests.');
     } finally {
@@ -176,7 +183,7 @@ export function OrderRequestPage() {
     return startVisiblePolling(() => loadRequests(true), 5000);
   }, [loadRequests]);
 
-  const loadRequestDetail = useCallback(async (id: string, silent = false) => {
+  const loadRequestDetail = useCallback(async (id: string, silent = false, lightweight = silent) => {
     if (!id) {
       setSelectedRequest(null);
       setDetailError(null);
@@ -184,18 +191,29 @@ export function OrderRequestPage() {
     }
     if (!silent) setDetailLoading(true);
     try {
-      const data = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(id)}`);
+      const detailPath = `/api/admin/inquiries/${encodeURIComponent(id)}`;
+      const data = await apiRequest<{ inquiry: InquiryItem }>(lightweight ? `${detailPath}?includeAttachments=false` : detailPath);
       if (data.inquiry.serviceId === 'General Inquiry') {
         setSelectedRequest(null);
         setDetailError('This is a customer message. Open it from the Messages page.');
         return;
       }
-      let inquiry = data.inquiry;
+      const current = selectedRequestRef.current?.id === id ? selectedRequestRef.current : null;
+      let inquiry = current
+        ? {
+            ...current,
+            ...data.inquiry,
+            responses: data.inquiry.responses.map((response) => {
+              const old = current.responses.find((candidate) => candidate.id === response.id);
+              return old?.imageDataUrl ? { ...response, imageDataUrl: old.imageDataUrl } : response;
+            }),
+          }
+        : data.inquiry;
       setSelectedRequest(inquiry);
       setDetailError(null);
       if (isUnreadForAdmin(inquiry)) {
-        const seen = await apiRequest<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(id)}/seen`, { method: 'POST' });
-        inquiry = seen.inquiry;
+        const seen = await apiRequest<{ inquiry: Pick<InquiryItem, 'id' | 'adminSeenAt' | 'updatedAt'> }>(`/api/admin/inquiries/${encodeURIComponent(id)}/seen`, { method: 'POST' });
+        inquiry = { ...inquiry, ...seen.inquiry };
         setSelectedRequest(inquiry);
         notifyAdminNotificationCountsChanged();
       }
@@ -209,15 +227,17 @@ export function OrderRequestPage() {
   useEffect(() => {
     const prefetchedRequest = prefetchedRequestRef.current?.id === detailId ? prefetchedRequestRef.current : null;
     prefetchedRequestRef.current = null;
-    if (!prefetchedRequest) setSelectedRequest(null);
+    const cachedDetail = detailId ? getCachedApiResponse<{ inquiry: InquiryItem }>(`/api/admin/inquiries/${encodeURIComponent(detailId)}`) : undefined;
+    if (cachedDetail?.inquiry) setSelectedRequest(cachedDetail.inquiry);
+    else if (!prefetchedRequest) setSelectedRequest(null);
     setDetailError(null);
     if (!detailId) {
       setSelectedRequest(null);
       setDetailLoading(false);
       return;
     }
-    void loadRequestDetail(detailId, Boolean(prefetchedRequest));
-    return startVisiblePolling(() => loadRequestDetail(detailId, true), 5000);
+    void loadRequestDetail(detailId, Boolean(cachedDetail), false);
+    return startVisiblePolling(() => loadRequestDetail(detailId, true, true), 5000);
   }, [detailId, loadRequestDetail]);
 
   useEffect(() => {
@@ -339,19 +359,15 @@ export function OrderRequestPage() {
 
   const statusCards = [
     { status: 'Pending' as const, value: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
-    { status: 'Answered' as const, label: 'To Create', value: counts.Answered, icon: MessageSquare, color: 'text-[#477497]' },
+    { status: 'Answered' as const, value: counts.Answered, icon: LoaderCircle, color: 'text-[#477497]' },
     { status: 'Completed' as const, value: counts.Completed, icon: ClipboardCheck, color: 'text-[#467052]' },
     { status: 'Cancelled' as const, label: 'Canceled', value: counts.Cancelled, icon: Archive, color: 'text-[#A63A27]' },
   ];
 
   return (
     <div className="w-full space-y-6 pb-4">
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#667982]">Customer orders</p>
-          <h1 className="mt-1 text-[32px] font-bold tracking-tight text-[#151515]">Order Requests</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#667982]">Review order requests, update their status, and reply to customers here. Customer messages stay in Messages.</p>
-        </div>
+      <section className="flex justify-end">
+        <h1 className="sr-only">Order Requests</h1>
         <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
           <span className="font-semibold text-[#151515]">{requests.length}</span> total requests
         </div>
@@ -367,16 +383,14 @@ export function OrderRequestPage() {
               type="button"
               onClick={() => setFilter(card.status)}
               aria-pressed={active}
-              className={`group rounded-[20px] border p-4 text-left shadow-[0_4px_14px_rgba(75,56,35,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9BDCE9] hover:bg-[#F8FDFF] hover:shadow-[0_10px_24px_rgba(7,153,191,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] active:translate-y-0 ${active ? 'border-[#0799bf] bg-[#E4F8FC]/70 ring-1 ring-[#0799bf]/20' : 'border-[#DCE8ED] bg-[#FFFFFF]/85'}`}
+              className={`group relative cursor-pointer rounded-[20px] border p-4 text-left shadow-[0_4px_14px_rgba(75,56,35,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9BDCE9] hover:bg-[#F8FDFF] hover:shadow-[0_10px_24px_rgba(7,153,191,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] active:translate-y-0 ${active ? 'border-[#0799bf] bg-[#E4F8FC]/70 ring-1 ring-[#0799bf]/20' : 'border-[#DCE8ED] bg-[#FFFFFF]/85'}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#667982]">{'label' in card ? card.label : statusLabel(card.status)}</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
-                  <ChevronRight className="h-4 w-4 text-[#9BAEB5] transition-transform duration-200 group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" aria-hidden="true" />
-                </span>
+                <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
               </div>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-[#151515] tabular-nums">{card.value}</p>
+              <p className="mt-2 pr-7 text-2xl font-bold tracking-tight text-[#151515] tabular-nums">{card.value}</p>
+              <ArrowRight className="absolute bottom-4 right-4 h-4 w-4 text-[#9BAEB5] transition-transform duration-200 group-hover:-rotate-45 group-focus-visible:-rotate-45" aria-hidden="true" />
             </button>
           );
         })}
@@ -402,12 +416,15 @@ export function OrderRequestPage() {
         </div>
 
         {error && requests.length === 0 ? (
-          <div role="alert" className="m-5 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">{error} Refreshing automatically…</div>
+          <div role="alert" className="m-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27]">
+            <span>{error}</span>
+            <button type="button" onClick={() => void loadRequests()} className="min-h-10 rounded-xl border border-[#E7B4A9] bg-white px-3 font-semibold">Retry</button>
+          </div>
         ) : loading ? (
           <p className="px-5 py-12 text-center text-sm text-[#667982]">Loading customer requests...</p>
         ) : (
           <>
-          {error && <div role="status" className="mx-5 mt-4 rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">Refresh failed: {error}. Showing the last loaded requests and retrying automatically.</div>}
+          {error && <div role="status" className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]"><span>Refresh failed: {error}. Showing the last loaded requests.</span><button type="button" onClick={() => void loadRequests()} className="min-h-9 rounded-lg border border-[#E9D4B6] bg-white px-3 font-semibold">Retry</button></div>}
           {visibleRequests.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-5 py-14 text-center">
             <ShoppingBag className="h-7 w-7 text-[#A99C8D]" strokeWidth={1.5} aria-hidden="true" />
@@ -475,9 +492,9 @@ export function OrderRequestPage() {
         )}
       </section>
 
-      {detailId && createPortal(
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-transparent p-3 backdrop-blur-lg sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeRequestDetail(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="order-request-detail-title" className="flex max-h-[78dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
+      {detailId && (
+        <AdminModal ariaLabelledBy="order-request-detail-title" onBackdropClick={closeRequestDetail} className="p-3 sm:p-6">
+          <section className="flex max-h-[78dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(21,33,39,0.22)]">
             <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-7">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -490,7 +507,7 @@ export function OrderRequestPage() {
               <button type="button" onClick={closeRequestDetail} aria-label="Close request details" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><X className="h-5 w-5" aria-hidden="true" /></button>
             </header>
 
-            {detailError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7">{detailError}</div>}
+            {detailError && <div role="alert" className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-4 py-3 text-sm text-[#A63A27] sm:mx-7"><span>{detailError}</span>{detailId && <button type="button" onClick={() => void loadRequestDetail(detailId)} className="min-h-9 rounded-lg border border-[#E7B4A9] bg-white px-3 font-semibold">Retry</button>}</div>}
             {!selectedRequest && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]" role="status">Loading request details…</p> : selectedRequest ? (
               <div className="scrollbar-hidden min-h-0 flex-1 overflow-y-auto bg-[#F8FBFC] p-3 sm:p-4">
                 <div className="mx-auto w-full max-w-3xl space-y-3">
@@ -523,19 +540,18 @@ export function OrderRequestPage() {
               </div>
             ) : !detailLoading && !detailError ? <p className="px-6 py-14 text-center text-sm text-[#667982]">This request is unavailable.</p> : null}
           </section>
-        </div>,
-        document.body,
+        </AdminModal>
       )}
 
       {pendingDecision && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#152127]/45 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !decisionBusy) setPendingDecision(null); }}>
-          <section role="alertdialog" aria-modal="true" aria-labelledby="request-decision-title" aria-describedby="request-decision-description" className="w-full max-w-md rounded-2xl border border-[#DCE8ED] bg-white p-5 shadow-[0_24px_80px_rgba(21,33,39,0.22)] sm:p-6">
+        <AdminModal role="alertdialog" ariaLabelledBy="request-decision-title" ariaDescribedBy="request-decision-description" onBackdropClick={() => { if (!decisionBusy) setPendingDecision(null); }} zIndex={160}>
+          <section className="w-full max-w-md rounded-2xl border border-[#DCE8ED] bg-white p-5 shadow-[0_24px_80px_rgba(21,33,39,0.22)] sm:p-6">
             <h2 id="request-decision-title" className="text-lg font-bold text-[#151515]">
               {pendingDecision.action === 'approve' ? 'Approve this request?' : pendingDecision.action === 'complete' ? 'Complete this request?' : pendingDecision.action === 'decline' ? 'Decline this request?' : 'Cancel this order?'}
             </h2>
             <p id="request-decision-description" className="mt-2 text-sm leading-6 text-[#536F79]">
               {pendingDecision.action === 'approve'
-                ? <>Approve <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will move to <strong>To Create</strong>.</>
+                ? <>Approve <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will move to <strong>Processing</strong>.</>
                 : pendingDecision.action === 'complete'
                   ? <>Mark <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong> as completed? It will move to <strong>Completed</strong> and be added to Customer Records.</>
                   : pendingDecision.action === 'decline'
@@ -555,7 +571,7 @@ export function OrderRequestPage() {
               </button>
             </div>
           </section>
-        </div>
+        </AdminModal>
       )}
     </div>
   );

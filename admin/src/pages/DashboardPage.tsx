@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Clock3, Layers, MessageSquare } from 'lucide-react';
-import { apiRequest, SERVICE_NAMES } from '../lib/api';
+import { Banknote, Clock3, Layers, MessageSquare } from 'lucide-react';
+import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { DashboardPayload } from '../types';
 
@@ -14,10 +14,15 @@ const STATUS_COLORS = {
   Cancelled: '#D88A8A',
 } as const;
 
+function formatPhpAmount(amount: number): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  return `₱${safeAmount.toLocaleString('en-PH', { maximumFractionDigits: 2 })}`;
+}
+
 export function DashboardPage() {
-  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [data, setData] = useState<DashboardPayload | null>(() => getCachedApiResponse<DashboardPayload>('/api/admin/dashboard') ?? null);
   const [period, setPeriod] = useState<ChartPeriod>('daily');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedApiResponse<DashboardPayload>('/api/admin/dashboard'));
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
@@ -37,7 +42,7 @@ export function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    void loadDashboard(false);
+    void loadDashboard(Boolean(getCachedApiResponse<DashboardPayload>('/api/admin/dashboard')));
     return startVisiblePolling(() => loadDashboard(true), 5000);
   }, [loadDashboard]);
 
@@ -47,13 +52,14 @@ export function DashboardPage() {
 
   if (error && !data) {
     return (
-      <div className="rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] p-5 text-sm text-[#B42318]">
-        {error}
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2C5B9] bg-[#FFF0EA] p-5 text-sm text-[#B42318]">
+        <span>{error}</span>
+        <button type="button" onClick={() => void loadDashboard(false)} className="min-h-10 rounded-xl border border-[#E7B4A9] bg-white px-4 font-semibold">Retry</button>
       </div>
     );
   }
 
-  const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, cancelled: 0, clients: 0 };
+  const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, totalRevenuePhp: 0, cancelled: 0, clients: 0 };
   const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({ label: d.label, incoming: d.count, resolved: 0 }));
   const activeSeries = data?.chartSeries?.[period] ?? fallbackDaily;
   const totalForPeriod = activeSeries.reduce((sum, pt) => sum + pt.incoming, 0);
@@ -81,7 +87,7 @@ export function DashboardPage() {
   const statusRows = [
     { label: 'Completed', count: counts.completed, color: STATUS_COLORS.Completed },
     { label: 'Cancelled', count: counts.cancelled, color: STATUS_COLORS.Cancelled },
-    { label: 'Answered', count: counts.answered, color: STATUS_COLORS.Answered },
+    { label: 'Processing', count: counts.answered, color: STATUS_COLORS.Answered },
     { label: 'Pending', count: counts.pending, color: STATUS_COLORS.Pending },
   ];
   const statusTotal = Math.max(1, statusRows.reduce((sum, row) => sum + row.count, 0));
@@ -96,17 +102,18 @@ export function DashboardPage() {
   });
 
   const kpiItems = [
-    { label: 'Total Order Requests', value: counts.total, note: 'All customer orders', icon: Layers, to: '/order-request', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Pending', value: counts.pending, note: 'Awaiting a reply', icon: Clock3, to: '/order-request?status=Pending', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Answered', value: counts.answered, note: 'Replied to customers', icon: MessageSquare, to: '/order-request?status=Answered', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
-    { label: 'Completed', value: counts.completed, note: 'Finished orders', icon: CheckCircle2, to: '/order-request?status=Completed', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]' },
+    { label: 'Total Order Requests', value: counts.total, note: 'All customer orders', icon: Layers, to: '/order-request', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]', valueClass: 'text-[34px]' },
+    { label: 'Pending', value: counts.pending, note: 'Awaiting a reply', icon: Clock3, to: '/order-request?status=Pending', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]', valueClass: 'text-[34px]' },
+    { label: 'Processing', value: counts.answered, note: 'Orders being prepared', icon: MessageSquare, to: '/order-request?status=Answered', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]', valueClass: 'text-[34px]' },
+    { label: 'Total Revenue', value: formatPhpAmount(counts.totalRevenuePhp), note: 'From completed orders', icon: Banknote, to: '/order-request?status=Completed', card: 'border-[#DCE8ED] bg-white', iconColor: 'text-[#0799bf]', valueClass: 'text-2xl sm:text-[34px]' },
   ] as const;
 
   return (
     <div className="w-full space-y-6 pb-2 pt-3">
       {error && data && (
-        <div role="status" className="rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
-          Dashboard refresh failed: {error}. Showing the last successfully loaded data.
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
+          <span>Dashboard refresh failed: {error}. Showing the last successfully loaded data.</span>
+          <button type="button" onClick={() => void loadDashboard(true)} className="min-h-9 rounded-lg border border-[#E9D4B6] bg-white px-3 font-semibold">Retry</button>
         </div>
       )}
 
@@ -124,7 +131,7 @@ export function DashboardPage() {
                 <p className="text-[13px] font-medium text-[#536F79]">{card.label}</p>
               </div>
               <div className="mt-2 flex items-end justify-between gap-2">
-                <p className="text-[34px] font-bold leading-none tracking-tight text-[#151515] tabular-nums">{card.value}</p>
+                <p className={`${card.valueClass} font-bold leading-none tracking-tight text-[#151515] tabular-nums`}>{card.value}</p>
                 <span className="mb-0.5 text-[11px] font-medium text-[#667982]">View details <span aria-hidden="true">↗</span></span>
               </div>
               <p className="mt-2.5 text-xs text-[#667982]">{card.note}</p>

@@ -48,7 +48,7 @@ export function BambooHairbrushProductCard({
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
-  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
+  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
@@ -66,12 +66,12 @@ export function BambooHairbrushProductCard({
   return (
     <article className="keychain-product-card bamboo-hairbrush-product-card" aria-label="Custom bamboo hairbrush product card">
       <div className="keychain-product-card__preview-wrap bamboo-hairbrush-product-card__preview-wrap">
-        {loadPreview ? (
+        {previewStatus === 'ready' ? (
           <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

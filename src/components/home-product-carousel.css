@@ -682,6 +682,35 @@
   box-shadow: 0 3px 14px rgb(20 40 45 / 10%);
 }
 
+.interactive-three-placeholder.is-error {
+  pointer-events: auto;
+}
+
+.interactive-three-placeholder__message {
+  display: grid;
+  justify-items: center;
+  gap: .65rem;
+  max-width: min(22rem, calc(100% - 2rem));
+  text-align: center;
+}
+
+.interactive-three-placeholder__message button {
+  border: 0;
+  border-radius: 999px;
+  background: #0891b2;
+  color: #fff;
+  padding: .45rem .85rem;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.interactive-three-placeholder__message button:focus-visible {
+  outline: 2px solid #0e7490;
+  outline-offset: 3px;
+}
+
 .interactive-mug[data-dragging='true'] {
   cursor: grabbing;
 }
