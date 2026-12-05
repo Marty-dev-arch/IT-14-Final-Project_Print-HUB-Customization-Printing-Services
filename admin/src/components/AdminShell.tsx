@@ -11,7 +11,6 @@ import {
   HelpCircle,
   LogOut,
   Settings,
-  Shield,
   Menu,
   Printer,
   Search,
@@ -37,7 +36,6 @@ const NAV_ITEMS = [
   { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
   { to: '/users', label: 'User Management', icon: UserRound },
-  { to: '/sessions', label: 'Sessions', icon: Shield },
 ] as const;
 
 const GUIDE_SECTIONS = [
@@ -67,14 +65,9 @@ const GUIDE_SECTIONS = [
     body: 'See every customer account created on the website, including accounts that have not placed an order yet.',
   },
   {
-    id: 'sessions',
-    title: 'Sessions',
-    body: 'Review active administrator sessions and revoke a session or all other sessions on your account.',
-  },
-  {
     id: 'settings',
     title: 'Settings',
-    body: 'Update your security PIN and manage multi-factor authentication for your administrator account.',
+    body: 'Update your security PIN, manage multi-factor authentication, and review or revoke active administrator sessions.',
   },
   {
     id: 'services',

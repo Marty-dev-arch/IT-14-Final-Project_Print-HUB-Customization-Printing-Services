@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { apiRequest } from '../lib/api';
+import { SessionsPage } from './SessionsPage';
 
 export function SettingsPage() {
   const { admin, refreshSession } = useAdminAuth();
+  const [searchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'sessions' ? 'sessions' : 'security';
 
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -81,8 +85,30 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight text-[#151515]">Security Settings</h1>
+    <div className="max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#151515]">Settings</h1>
+        <p className="mt-1 text-sm text-[#667982]">Manage account security and signed-in administrator sessions.</p>
+      </div>
+
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-2 border-b border-[#DCE8ED] pb-3">
+        <Link
+          to="/settings"
+          aria-current={activeTab === 'security' ? 'page' : undefined}
+          className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${activeTab === 'security' ? 'border-[#0799bf] bg-[#E4F8FC] text-[#087F9F]' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515]'}`}
+        >
+          Security
+        </Link>
+        <Link
+          to="/settings?tab=sessions"
+          aria-current={activeTab === 'sessions' ? 'page' : undefined}
+          className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${activeTab === 'sessions' ? 'border-[#0799bf] bg-[#E4F8FC] text-[#087F9F]' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515]'}`}
+        >
+          Sessions
+        </Link>
+      </nav>
+
+      {activeTab === 'sessions' ? <SessionsPage embedded /> : <div className="max-w-2xl space-y-6">
 
       <section className="rounded-2xl border border-[#DCE8ED] bg-white p-6 space-y-4">
         <div className="flex items-center gap-2">
@@ -181,6 +207,7 @@ export function SettingsPage() {
           </form>
         )}
       </section>
+      </div>}
     </div>
   );
 }

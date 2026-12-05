@@ -3,7 +3,7 @@ import { RefreshCw, ShieldOff } from 'lucide-react';
 import { apiRequest, formatDateTime } from '../lib/api';
 import type { ActiveSessionItem } from '../types';
 
-export function SessionsPage() {
+export function SessionsPage({ embedded = false }: { embedded?: boolean }) {
   const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | 'others' | null>(null);
@@ -65,7 +65,11 @@ export function SessionsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#151515]">Active Sessions</h1>
+          {embedded ? (
+            <h2 className="text-xl font-semibold tracking-tight text-[#151515]">Active Sessions</h2>
+          ) : (
+            <h1 className="text-2xl font-semibold tracking-tight text-[#151515]">Active Sessions</h1>
+          )}
           <p className="mt-1 text-sm text-[#667982]">Review signed-in administrator devices and end sessions you no longer use.</p>
         </div>
         <div className="flex gap-2">

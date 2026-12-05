@@ -7,7 +7,6 @@ import { LoginPage } from './pages/LoginPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { OrderRequestPage } from './pages/OrderRequestPage';
 import { ServicesSetupPage } from './pages/ServicesSetupPage';
-import { SessionsPage } from './pages/SessionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UserManagementPage } from './pages/UserManagementPage';
 
@@ -23,7 +22,7 @@ export function App() {
           <Route path="/order-request" element={<OrderRequestPage />} />
           <Route path="/clients" element={<ClientsPage />} />
           <Route path="/users" element={<UserManagementPage />} />
-          <Route path="/sessions" element={<SessionsPage />} />
+          <Route path="/sessions" element={<Navigate to="/settings?tab=sessions" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/services-setup" element={<ServicesSetupPage />} />
         </Route>
