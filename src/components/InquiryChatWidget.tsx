@@ -90,7 +90,6 @@ interface PendingCustomerMessage {
 const CHAT_PREFS_KEY = 'rjhub_chat_prefs_v1';
 const CHAT_SEEN_COUNT_KEY = 'rjhub_chat_seen_count_v1';
 const IS_JSDOM = typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom');
-const SEND_DELAY_MS = IS_JSDOM ? 35 : 360;
 const BOT_TYPING_DELAY_MS = IS_JSDOM ? 45 : 520;
 
 const SUPPORT_QUICK_REPLIES = [
@@ -390,10 +389,10 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   const [composerError, setComposerError] = useState<string | undefined>(undefined);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const chatLauncherDragRef = useRef<ChatLauncherDrag | null>(null);
   const suppressLauncherClickRef = useRef(false);
-  const msgCounterRef = useRef(0);
   const outgoingMessageIdsRef = useRef(new Set<string>());
   const initialInquirySendRef = useRef(false);
   const timersRef = useRef<number[]>([]);
@@ -568,37 +567,6 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     isBotTyping,
   ]);
 
-  const nextId = useCallback((prefix: string) => {
-    msgCounterRef.current += 1;
-    return `${prefix}-${msgCounterRef.current}`;
-  }, []);
-
-  const markSendingBriefly = useCallback(
-    (id: string) => {
-      setSendingIds((prev) => ({ ...prev, [id]: true }));
-      scheduleTimer(() => {
-        setSendingIds((prev) => {
-          if (!prev[id]) return prev;
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
-      }, SEND_DELAY_MS);
-    },
-    [scheduleTimer],
-  );
-
-  const enqueueBotIntakeMessage = useCallback(
-    (msg: IntakeMessage) => {
-      setIsBotTyping(true);
-      scheduleTimer(() => {
-        setIsBotTyping(false);
-        setIntakeMessages((prev) => [...prev, msg]);
-      }, BOT_TYPING_DELAY_MS);
-    },
-    [scheduleTimer],
-  );
-
   const handleToggleMute = () => {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
@@ -690,23 +658,10 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   };
 
   const handleQuickSupportChoice = (prompt: string) => {
-    setIsComposerFocused(false);
-    const customerBubble: IntakeMessage = {
-      id: nextId('cust-help'),
-      sender: 'customer',
-      text: prompt,
-    };
-    setIntakeMessages((prev) => [...prev, customerBubble]);
-    markSendingBriefly(customerBubble.id);
-    const autoReply = buildQuickAutoReply(prompt, services, selectedServiceId);
-    if (autoReply) {
-      enqueueBotIntakeMessage({
-        id: nextId('studio-help'),
-        sender: 'studio',
-        isBot: true,
-        text: autoReply,
-      });
-    }
+    setMessageText(prompt);
+    setComposerError(undefined);
+    composerRef.current?.focus();
+    composerRef.current?.setSelectionRange(prompt.length, prompt.length);
   };
 
   const persistCustomerMessage = async (pending: PendingCustomerMessage) => {
@@ -1345,42 +1300,6 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
               </div>
             )}
 
-            {!isBlocked && isComposerFocused && (
-              <div
-                className="flex flex-col items-end gap-1.5 pt-1"
-                role="group"
-                aria-label={t('Questions about the shop')}
-                data-chat-quick-replies
-                onBlur={(event) => {
-                  const nextTarget = event.relatedTarget;
-                  if (nextTarget instanceof HTMLElement && (
-                    nextTarget.closest('[data-chat-quick-replies]')
-                    || nextTarget.closest('[data-chat-composer]')
-                  )) return;
-                  setIsComposerFocused(false);
-                }}
-              >
-                {SUPPORT_QUICK_REPLIES.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => handleQuickSupportChoice(prompt)}
-                    className="max-w-[92%] rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
-                  >
-                    {t(prompt)}
-                  </button>
-                ))}
-                {selectedServiceId && (
-                  <button
-                    type="button"
-                    onClick={() => handleQuickSupportChoice('Tell me more about this product')}
-                    className="max-w-[92%] rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
-                  >
-                    {t('Tell me more about this product')}
-                  </button>
-                )}
-              </div>
-            )}
             <div ref={threadEndRef} />
           </div>
         ) : (
@@ -1494,39 +1413,49 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
               </div>
             )}
 
-            {!isBlocked && isComposerFocused && activeInquiry && (
-              <div
-                className="flex flex-col items-end gap-1.5 pt-1"
-                role="group"
-                aria-label={t('Questions about the shop')}
-                data-chat-quick-replies
-                onBlur={(event) => {
-                  const nextTarget = event.relatedTarget;
-                  if (nextTarget instanceof HTMLElement && (
-                    nextTarget.closest('[data-chat-quick-replies]')
-                    || nextTarget.closest('[data-chat-composer]')
-                  )) return;
-                  setIsComposerFocused(false);
-                }}
-              >
-                {availableFollowUps.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => sendMessage(prompt)}
-                    className="max-w-[92%] rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
-                  >
-                    {t(prompt)}
-                  </button>
-                ))}
-              </div>
-            )}
             <div ref={threadEndRef} />
           </div>
         )}
       </div>
 
       {/* Docked message composer footer */}
+      <div className="relative z-20 shrink-0">
+      {!isBlocked && isComposerFocused && (
+        <div
+          className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto rounded-[18px] border border-[#D8EDF5] bg-white/95 p-2.5 shadow-[0_12px_32px_rgba(21,21,21,0.18)] backdrop-blur-sm"
+          role="group"
+          aria-label={t('Questions about the shop')}
+          data-chat-quick-replies
+          onBlur={(event) => {
+            const nextTarget = event.relatedTarget;
+            if (nextTarget instanceof HTMLElement && (
+              nextTarget.closest('[data-chat-quick-replies]')
+              || nextTarget.closest('[data-chat-composer]')
+            )) return;
+            setIsComposerFocused(false);
+          }}
+        >
+          {(activeInquiry ? availableFollowUps : SUPPORT_QUICK_REPLIES).map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => handleQuickSupportChoice(prompt)}
+              className="max-w-full rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf] cursor-pointer"
+            >
+              {t(prompt)}
+            </button>
+          ))}
+          {!activeInquiry && selectedServiceId && (
+            <button
+              type="button"
+              onClick={() => handleQuickSupportChoice('Tell me more about this product')}
+              className="max-w-full rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf] cursor-pointer"
+            >
+              {t('Tell me more about this product')}
+            </button>
+          )}
+        </div>
+      )}
       <form
         onSubmit={handleComposerSubmit}
         className="shrink-0 border-t border-[#EAEAEA] bg-white px-4 pt-2.5 pb-3"
@@ -1580,6 +1509,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
         {composerError && <p className="mb-1 text-[12px] text-[#B91C1C]">{composerError}</p>}
 
         <textarea
+          ref={composerRef}
           rows={2}
           disabled={isBlocked}
           value={messageText}
@@ -1649,6 +1579,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
           </button>
         </div>
       </form>
+      </div>
     </section>
   );
 }
