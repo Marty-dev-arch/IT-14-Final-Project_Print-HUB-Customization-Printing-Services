@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { InquiryForm } from '../../components/InquiryForm';
 import { ServiceReviewsSection } from '../../components/ServiceReviewsSection';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../../data/mugPackagingOptions';
+import { KEYCHAIN_SIZE_OPTIONS, getKeychainSizeOption, type KeychainSizeValue } from '../../data/keychainSizeOptions';
 import { getServiceOrderFields } from '../../data/serviceOrderFields';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
@@ -26,6 +27,7 @@ export function ServiceRequestPage() {
   const { services, customerSession } = useAppStore();
   const [shareNotice, setShareNotice] = useState('');
   const [mugPackaging, setMugPackaging] = useState<MugPackagingOptionValue>('no-box');
+  const [keychainSize, setKeychainSize] = useState<KeychainSizeValue>(KEYCHAIN_SIZE_OPTIONS[0].value);
   const [selectedSintraBoardSize, setSelectedSintraBoardSize] = useState('A4');
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const state = location.state as RequestPageState | null;
@@ -35,6 +37,7 @@ export function ServiceRequestPage() {
   const service = services.find((item) => item.id === selectedServiceId) ?? routeService;
   const isMugOrder = service?.id === 'mug-customization';
   const isSintraBoardOrder = service?.id === 'sintra-board';
+  const isKeychainOrder = service?.id === 'custom-keychains';
   const sintraBoardSizeField = isSintraBoardOrder
     ? getServiceOrderFields(service).find((field) => field.key === 'boardSize')
     : undefined;
@@ -58,6 +61,10 @@ export function ServiceRequestPage() {
   }, [location.key, service?.id]);
 
   useEffect(() => {
+    setKeychainSize(KEYCHAIN_SIZE_OPTIONS[0].value);
+  }, [location.key, service?.id]);
+
+  useEffect(() => {
     setSelectedSintraBoardSize(isSintraBoardOrder ? defaultSintraBoardSize : 'A4');
   }, [isSintraBoardOrder, defaultSintraBoardSize, location.key]);
 
@@ -69,6 +76,8 @@ export function ServiceRequestPage() {
     : service.id === 'document-printing' ? '₱5–₱10 per page' : service.pricePhp;
   const serviceImage = isMugOrder
     ? getMugPackagingOption(mugPackaging).image
+    : isKeychainOrder
+      ? getKeychainSizeOption(keychainSize).image
     : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
   const shareUrl = `${window.location.origin}/services/${service.slug}`;
 
@@ -134,6 +143,12 @@ export function ServiceRequestPage() {
                   </span>
                 </div>
               </div>
+            ) : isKeychainOrder ? (
+              <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(145deg,#f8fbfc,#edf4f6)] p-3 sm:p-5">
+                <div className="flex h-full max-h-[92%] w-full items-center justify-center overflow-hidden rounded-lg border-[7px] border-white bg-white shadow-[0_16px_34px_rgba(34,61,72,0.22)] sm:border-[9px]">
+                  <img src={serviceImage} alt={`${productTitle}, ${keychainSize} keychain preview`} className="h-full w-full object-contain" />
+                </div>
+              </div>
             ) : (
               <img
                 src={serviceImage}
@@ -160,6 +175,27 @@ export function ServiceRequestPage() {
                     </span>
                     <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{t(option.title)}</span>
                     <span className="mt-0.5 block text-[10px] text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : isKeychainOrder ? (
+            <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Keychain size images')}>
+              {KEYCHAIN_SIZE_OPTIONS.map((option) => {
+                const isSelected = keychainSize === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={`${t('View')} ${option.value} ${t('keychain image')}`}
+                    onClick={() => setKeychainSize(option.value)}
+                    className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${isSelected ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
+                  >
+                    <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
+                      <img src={option.image} alt="" aria-hidden="true" className="h-full w-full object-contain" />
+                    </span>
+                    <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{option.value}</span>
                   </button>
                 );
               })}
@@ -284,6 +320,8 @@ export function ServiceRequestPage() {
               isMugOrder={isMugOrder}
               selectedMugPackaging={mugPackaging}
               onMugPackagingChange={setMugPackaging}
+              selectedKeychainSize={keychainSize}
+              onKeychainSizeChange={setKeychainSize}
               onBoardSizeChange={setSelectedSintraBoardSize}
               onServiceChange={setSelectedServiceId}
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}

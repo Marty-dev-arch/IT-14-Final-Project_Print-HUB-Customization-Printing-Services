@@ -1,4 +1,5 @@
 import type { ServiceItem, ServiceOrderField } from '../types/domain';
+import { KEYCHAIN_SIZE_OPTIONS } from './keychainSizeOptions';
 export type { ServiceOrderField, ServiceOrderFieldKind } from '../types/domain';
 
 const select = (key: string, label: string, options: string[], defaultValue?: string): ServiceOrderField => ({
@@ -142,6 +143,35 @@ function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
   return withArtworkUpload(fields, service);
 }
 
+function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const configuredSize = configuredFields.find((field) => field.key === 'keychainDimensions');
+  const sizeOptions = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
+  const sizeField: ServiceOrderField = {
+    ...(configuredSize ?? {}),
+    key: 'keychainDimensions',
+    label: 'Keychain size',
+    kind: 'select',
+    options: sizeOptions,
+    defaultValue: configuredSize?.defaultValue && sizeOptions.includes(configuredSize.defaultValue)
+      ? configuredSize.defaultValue
+      : sizeOptions[0],
+    required: true,
+  };
+  const fields: ServiceOrderField[] = configuredFields.length
+    ? configuredSize
+      ? configuredFields.map((field) => field.key === 'keychainDimensions' ? sizeField : field).filter((field) => !isPreferredDateField(field))
+      : [...configuredFields.filter((field) => !isPreferredDateField(field)), sizeField]
+    : [
+        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
+        sizeField,
+        select('printSides', 'Printed sides', ['Front only', 'Front and back']),
+        artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),
+      ];
+
+  return completeLegacyFields(service, fields);
+}
+
 function catalogSizes(service: ServiceItem, fallback: string[]) {
   const sizes = service.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean) ?? [];
   const usableSizes = sizes.filter((size) => !/custom|ask about|made to|sizes vary/i.test(size));
@@ -152,6 +182,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
   if (!service) return [];
   if (service.id === 'document-printing') return withDocumentPrintFields(service);
   if (service.id === 'sintra-board') return withSintraBoardFields(service);
+  if (service.id === 'custom-keychains') return withKeychainFields(service);
   if (service.orderFormConfigured) return completeLegacyFields(service, service.orderFields ?? []);
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
@@ -197,13 +228,6 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
         { ...textarea('engravingText', 'Engraving text or artwork details', 'Enter the exact text, name, or describe the artwork.', true), requiredWithoutArtwork: true, helperText: 'Enter the text or attach a logo/artwork file.' },
         select('engravingPlacement', 'Engraving placement', ['Front handle', 'Back handle', 'Center', 'Confirm with shop']),
         select('engravingFont', 'Engraving style', ['Simple lettering', 'Script lettering', 'Logo or artwork', 'Confirm with shop']),
-      ];
-    case 'custom-keychains':
-      return [
-        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
-        text('keychainDimensions', 'Keychain size', `Catalog sizes: ${catalogSizes(service, ['3.2 × 8.2 cm', '4 × 4 cm']).join(' · ')} or enter another size.`, true),
-        select('printSides', 'Printed sides', ['Front only', 'Front and back']),
-        artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),
       ];
     case 'a4-calendar':
       return [

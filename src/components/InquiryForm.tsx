@@ -13,6 +13,7 @@ import {
 } from '../lib/validation';
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
+import { KEYCHAIN_SIZE_OPTIONS, type KeychainSizeValue } from '../data/keychainSizeOptions';
 import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
@@ -37,6 +38,8 @@ interface InquiryFormProps {
   isMugOrder?: boolean;
   selectedMugPackaging?: MugPackagingOptionValue;
   onMugPackagingChange?: (packaging: MugPackagingOptionValue) => void;
+  selectedKeychainSize?: KeychainSizeValue;
+  onKeychainSizeChange?: (size: KeychainSizeValue) => void;
   onBoardSizeChange?: (size: string) => void;
   onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
@@ -178,6 +181,8 @@ export function InquiryForm({
   isMugOrder: initialIsMugOrder = false,
   selectedMugPackaging,
   onMugPackagingChange,
+  selectedKeychainSize,
+  onKeychainSizeChange,
   onBoardSizeChange,
   onServiceChange,
   existingInquiry,
@@ -255,6 +260,7 @@ export function InquiryForm({
   const isMugOrder = showServiceOrderFields && draft.serviceId === 'mug-customization';
   const isDocumentPrintingOrder = showServiceOrderFields && draft.serviceId === 'document-printing';
   const isSintraBoardOrder = showServiceOrderFields && draft.serviceId === 'sintra-board';
+  const isKeychainOrder = showServiceOrderFields && draft.serviceId === 'custom-keychains';
 
   useEffect(() => {
     if (addressChooserOpen) {
@@ -384,6 +390,17 @@ export function InquiryForm({
       return { ...current, [draft.serviceId]: merged };
     });
   }, [draft.serviceId, serviceOrderFields, showServiceOrderFields]);
+  useEffect(() => {
+    if (!isKeychainOrder || !selectedKeychainSize) return;
+    setServiceFieldValues((current) => {
+      const existing = current[draft.serviceId] ?? activeServiceFieldValues;
+      if (existing.keychainDimensions === selectedKeychainSize) return current;
+      return {
+        ...current,
+        [draft.serviceId]: { ...existing, keychainDimensions: selectedKeychainSize },
+      };
+    });
+  }, [activeServiceFieldValues, draft.serviceId, isKeychainOrder, selectedKeychainSize]);
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
@@ -452,6 +469,7 @@ export function InquiryForm({
   function handleServiceFieldChange(key: string, value: string) {
     if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
     if (key === 'boardSize') onBoardSizeChange?.(value);
+    if (key === 'keychainDimensions') onKeychainSizeChange?.(value as KeychainSizeValue);
     const nextValues = {
       ...(serviceFieldValues[draft.serviceId] ?? activeServiceFieldValues),
       [key]: value,
@@ -698,11 +716,15 @@ export function InquiryForm({
       label: field.label,
       value: field.key === 'mugPackaging'
         ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+        : field.key === 'keychainDimensions'
+          ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
         : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
     const serviceDetails = visibleServiceOrderFields
       .map((field) => {
-        const value = activeServiceFieldValues[field.key]?.trim();
+        const value = (field.key === 'keychainDimensions'
+          ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
+          : activeServiceFieldValues[field.key])?.trim();
         return value ? `${t(field.label)}: ${value}` : '';
       })
       .filter(Boolean);
@@ -773,6 +795,8 @@ export function InquiryForm({
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
           ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+          : field.key === 'keychainDimensions'
+            ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
           : activeServiceFieldValues[field.key] ?? '').trim();
         const isRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
         if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasCustomerUpload : field.kind === 'checkbox' ? value !== 'true' : !value)) {
@@ -1273,13 +1297,15 @@ export function InquiryForm({
                 const fieldId = `service-order-${mode}-${field.key}`;
                 const fieldValue = field.key === 'mugPackaging'
                   ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
-                  : activeServiceFieldValues[field.key] ?? '';
+                  : field.key === 'keychainDimensions'
+                    ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? KEYCHAIN_SIZE_OPTIONS[0].value
+                    : activeServiceFieldValues[field.key] ?? '';
                 const fieldError = serviceFieldErrors[field.key];
                 const fieldRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues)
                   && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) ? (
+                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) || (field.key === 'keychainDimensions' && isKeychainOrder) ? (
                       <span id={`${fieldId}-label`} className="text-sm font-semibold text-[#222222]">
                         {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
                       </span>
@@ -1337,6 +1363,29 @@ export function InquiryForm({
                               </span>
                               <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
                               <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'keychainDimensions' && isKeychainOrder ? (
+                      <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {KEYCHAIN_SIZE_OPTIONS.map((option) => {
+                          const selected = fieldValue === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              aria-label={`${t('Select keychain size')} ${option.value}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, option.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
+                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
+                              </span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{option.value}</span>
                             </button>
                           );
                         })}

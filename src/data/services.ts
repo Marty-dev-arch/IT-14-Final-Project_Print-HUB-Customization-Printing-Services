@@ -167,7 +167,7 @@ const DEFAULT_SERVICES: readonly ServiceItem[] = [
     pricePhp: '₱40 per piece',
     reservationFeePhp: '₱150 reservation',
     imageSrc: '/services/custom-keychains.jpg',
-    sizeNote: '3.2 × 8.2 cm · 4 × 4 cm',
+    sizeNote: '3.3 × 8.3 cm · 3.6 × 6.2 cm',
     description: 'Small keepsakes and branded giveaways, made personal.',
     inquiryGuidance: 'Share keychain shape, quantity, and front/back photo notes.',
     isActive: true,
