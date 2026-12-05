@@ -291,6 +291,12 @@ export function OrderRequestPage() {
         request.message,
       ].join(' ').toLowerCase();
       return searchable.includes(query);
+    }).sort((a, b) => {
+      const aSubmitted = Date.parse(a.submittedAt);
+      const bSubmitted = Date.parse(b.submittedAt);
+      const aTime = Number.isFinite(aSubmitted) ? aSubmitted : Number.MAX_SAFE_INTEGER;
+      const bTime = Number.isFinite(bSubmitted) ? bSubmitted : Number.MAX_SAFE_INTEGER;
+      return aTime - bTime || a.referenceCode.localeCompare(b.referenceCode);
     });
   }, [filter, requests, search]);
 
@@ -399,6 +405,7 @@ export function OrderRequestPage() {
             <table className="w-full min-w-[1120px] text-left text-sm">
               <thead className="border-b border-[#DCE8ED] bg-[#F5FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#667982]">
                 <tr>
+                  <th className="w-20 px-4 py-3.5">Queue #</th>
                   <th className="px-5 py-3.5">Request</th>
                   <th className="px-4 py-3.5">Customer</th>
                   <th className="px-4 py-3.5">Qty</th>
@@ -409,8 +416,11 @@ export function OrderRequestPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0E6DA]">
-                {visibleRequests.map((request) => (
+                {visibleRequests.map((request, index) => (
                   <tr key={request.id} className="transition-colors hover:bg-[#F5FAFC]">
+                    <td className="px-4 py-4">
+                      <span aria-label={`Queue position ${index + 1}`} className="inline-flex h-9 min-w-9 items-center justify-center rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-2 text-xs font-bold text-[#087fa1] tabular-nums">{index + 1}</span>
+                    </td>
                     <td className="max-w-[330px] px-5 py-4">
                       <p className="font-semibold text-[#151515]">{serviceLabel(request)}</p>
                       <p className="mt-0.5 truncate text-xs text-[#667982]">{request.message}</p>
