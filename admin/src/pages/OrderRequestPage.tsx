@@ -430,7 +430,7 @@ export function OrderRequestPage() {
               </thead>
               <tbody className="divide-y divide-[#F0E6DA]">
                 {visibleRequests.map((request, index) => (
-                  <tr key={request.id} className="transition-colors hover:bg-[#F5FAFC]">
+                  <tr key={request.id} className={`transition-colors ${index === 0 ? 'bg-[#E4F8FC] hover:bg-[#D9F2F8]' : 'hover:bg-[#F5FAFC]'}`}>
                     <td className="px-4 py-4">
                       <span aria-label={`Queue position ${index + 1}`} className="inline-flex h-9 min-w-9 items-center justify-center rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-2 text-xs font-bold text-[#087fa1] tabular-nums">{index + 1}</span>
                     </td>
