@@ -327,7 +327,17 @@ export function InquiryForm({
     ?? getInitialServiceOrderValues(serviceOrderFields);
   const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
-  const canUploadDocuments = Boolean(selectedService && showServiceOrderFields);
+  const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
+    .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
+  const artworkUploadIsRequired = Boolean(
+    artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues)
+      && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
+  );
+  const canUploadDocuments = Boolean(
+    selectedService && showServiceOrderFields
+      && (artworkField?.artworkAccept === 'documents-and-images'
+        || (!selectedService.orderFormConfigured && isDocumentPrintingOrder)),
+  );
   const maxArtworkFileSizeMb = artworkField?.maxFileSizeMb ?? 5;
   const maxDocumentFileSizeMb = Math.min(maxArtworkFileSizeMb, 3);
   const uploadSizeNote = canUploadDocuments
@@ -524,7 +534,7 @@ export function InquiryForm({
     const supportedImageTypes = new Set(Object.values(imageTypeByExtension));
     const supportedDocumentTypes = new Set(Object.values(documentTypeByExtension));
     const maxUploadMb = visibleServiceOrderFields.find((field) => field.kind === 'artwork')?.maxFileSizeMb ?? 5;
-    const allowDocumentUploads = Boolean(selectedService && showServiceOrderFields);
+    const allowDocumentUploads = canUploadDocuments;
     const isSupportedUpload = uploadKind === 'image'
       ? supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension])
       : allowDocumentUploads && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
@@ -713,12 +723,6 @@ export function InquiryForm({
     }
 
     if (showServiceOrderFields) {
-      const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
-        .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
-      if (!isContact && !hasAttachedArtwork) {
-        setUploadError('Upload an image or file before submitting this request.');
-        return;
-      }
       const nextFieldErrors: Record<string, string> = {};
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
@@ -943,6 +947,7 @@ export function InquiryForm({
         ref={documentUploadInputRef}
         type="file"
         accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+        disabled={!canUploadDocuments}
         className="sr-only"
         aria-label={t('Upload a document file')}
         onChange={(event) => handleDesignUpload(event.target.files?.[0], 'file')}
@@ -1091,7 +1096,7 @@ export function InquiryForm({
             <div className="space-y-4">
               <div className={`${mugOrderCardClass} space-y-3`}>
                 <div>
-                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}<span className="ml-1 text-[#087fa1]">*</span></p>
+                  <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
                   <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
                 </div>
@@ -1219,7 +1224,8 @@ export function InquiryForm({
                   ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
                   : activeServiceFieldValues[field.key] ?? '';
                 const fieldError = serviceFieldErrors[field.key];
-                const fieldRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
+                const fieldRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues)
+                  && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
                     {field.kind !== 'checkbox' && <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
@@ -1291,7 +1297,7 @@ export function InquiryForm({
         {showServiceOrderFields && !isMugOrder && selectedService && (
           <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
             <header>
-              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}<span className="ml-1 text-[#087fa1]">*</span></h3>
+              <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{artworkUploadIsRequired ? <span className="ml-1 text-[#087fa1]">*</span> : <span className="ml-2 text-xs font-normal text-[#6b7280]">({t('Optional')})</span>}</h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
               <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
             </header>
@@ -1350,7 +1356,7 @@ export function InquiryForm({
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
-                  {t(documentPrintDetailsField.label)}{isServiceOrderFieldRequired(documentPrintDetailsField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}
+                  {t(documentPrintDetailsField.label)}{isServiceOrderFieldRequired(documentPrintDetailsField, activeServiceFieldValues) && !(documentPrintDetailsField.requiredWithoutArtwork && hasAttachedArtwork) && <span className="ml-1 text-[#087fa1]">*</span>}
                 </label>
                 <textarea
                   id={`service-order-${mode}-${documentPrintDetailsField.key}`}

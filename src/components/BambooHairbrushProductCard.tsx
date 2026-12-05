@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { BambooHairbrushEngravingControls } from './BambooHairbrushEngravingControls';
-import { InteractiveBambooHairbrush } from './InteractiveBambooHairbrush';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
 import type { ChatDraftPayload } from '../types/domain';
+
+const InteractiveBambooHairbrush = lazy(() => import('./InteractiveBambooHairbrush').then((module) => ({ default: module.InteractiveBambooHairbrush })));
 
 interface BambooHairbrushProductCardProps {
   active: boolean;
@@ -40,6 +43,7 @@ export function BambooHairbrushProductCard({
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
@@ -57,7 +61,13 @@ export function BambooHairbrushProductCard({
   return (
     <article className="keychain-product-card bamboo-hairbrush-product-card" aria-label="Custom bamboo hairbrush product card">
       <div className="keychain-product-card__preview-wrap bamboo-hairbrush-product-card__preview-wrap">
-        <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/laser-engraving.jpg" loading />}>
+            <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
+          </Suspense>
+        ) : (
+          <ThreePreviewPlaceholder imageSrc="/services/laser-engraving.jpg" loading={active && renderPreview} />
+        )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           PERSONALIZED BAMBOO PREVIEW

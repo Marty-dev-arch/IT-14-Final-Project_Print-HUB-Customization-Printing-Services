@@ -100,6 +100,7 @@ export function HomeProductCarousel() {
     setActiveSlide(index);
   };
   const shouldRenderPreview = (index: number) => Math.abs(index - activeSlide) <= 1;
+  const shouldRenderThreePreview = (index: number) => index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
   return (
@@ -121,7 +122,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the mug preview…</div>}>
             <MugProductCard
               active={activeSlide === 0}
-              renderPreview={shouldRenderPreview(0)}
+              renderPreview={shouldRenderThreePreview(0)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleMugRequest}
               requestButtonLabel={requestButtonLabel}
@@ -140,7 +141,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the Sintra board preview…</div>}>
             <SintraProductCard
               active={activeSlide === 1}
-              renderPreview={shouldRenderPreview(1)}
+              renderPreview={shouldRenderThreePreview(1)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleSintraRequest}
               requestButtonLabel={requestButtonLabel}
@@ -159,7 +160,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the photo keychain preview…</div>}>
             <PhotoKeychainProductCard
               active={activeSlide === 2}
-              renderPreview={shouldRenderPreview(2)}
+              renderPreview={shouldRenderThreePreview(2)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -235,7 +236,7 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the bamboo hairbrush preview…</div>}>
             <BambooHairbrushProductCard
               active={activeSlide === 6}
-              renderPreview={shouldRenderPreview(6)}
+              renderPreview={shouldRenderThreePreview(6)}
               onDraggingChange={setIsDraggingProduct}
               onAdjustingChange={setIsAdjustingProduct}
               onRequest={handleBambooHairbrushRequest}

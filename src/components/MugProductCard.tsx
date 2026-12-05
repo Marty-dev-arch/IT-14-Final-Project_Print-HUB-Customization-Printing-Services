@@ -1,8 +1,12 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { InteractiveMug, type MugPreviewCaptureRef } from './InteractiveMug';
+import type { MugPreviewCaptureRef } from './InteractiveMug';
 import { MugArtworkControls, type MugArtworkAdjustment } from './MugArtworkControls';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
+
+const InteractiveMug = lazy(() => import('./InteractiveMug').then((module) => ({ default: module.InteractiveMug })));
 
 interface MugProductCardProps {
   active: boolean;
@@ -18,6 +22,7 @@ export function MugProductCard({ active, renderPreview, onDraggingChange, onRequ
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<MugPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const requestMug = () => {
     const preview = previewCaptureRef.current?.();
@@ -36,14 +41,20 @@ export function MugProductCard({ active, renderPreview, onDraggingChange, onRequ
   return (
     <article className="mug-product-card" aria-label="Quaff Mug - Customize product card">
       <div className="mug-product-card__preview-wrap">
-        <InteractiveMug
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/products/mug-no-box.png" loading />}>
+            <InteractiveMug
+              active={active}
+              renderPreview={renderPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : (
+          <ThreePreviewPlaceholder imageSrc="/products/mug-no-box.png" loading={active && renderPreview} />
+        )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CUSTOM PRINT PREVIEW

@@ -662,6 +662,39 @@
   -webkit-user-select: none;
 }
 
+.interactive-three-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, rgb(255 255 255 / 92%), rgb(242 247 246 / 72%));
+  pointer-events: none;
+}
+
+.interactive-three-placeholder img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 7%;
+  object-fit: contain;
+  opacity: .82;
+}
+
+.interactive-three-placeholder span {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 90%);
+  padding: .45rem .8rem;
+  color: #526168;
+  font-size: .75rem;
+  box-shadow: 0 3px 14px rgb(20 40 45 / 10%);
+}
+
 .interactive-mug[data-dragging='true'] {
   cursor: grabbing;
 }

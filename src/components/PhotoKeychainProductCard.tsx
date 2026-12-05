@@ -1,9 +1,13 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { InteractivePhotoKeychain, type KeychainPreviewCaptureRef } from './InteractivePhotoKeychain';
+import type { KeychainPreviewCaptureRef } from './InteractivePhotoKeychain';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
+
+const InteractivePhotoKeychain = lazy(() => import('./InteractivePhotoKeychain').then((module) => ({ default: module.InteractivePhotoKeychain })));
 
 interface PhotoKeychainProductCardProps {
   active: boolean;
@@ -19,6 +23,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChan
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
 
   const requestKeychain = () => {
     const preview = previewCaptureRef.current?.();
@@ -37,14 +42,20 @@ export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChan
   return (
     <article className="keychain-product-card" aria-label="Custom photo keychain product card">
       <div className="keychain-product-card__preview-wrap">
-        <InteractivePhotoKeychain
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading />}>
+            <InteractivePhotoKeychain
+              active={active}
+              renderPreview={renderPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : (
+          <ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading={active && renderPreview} />
+        )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CUSTOM PHOTO PREVIEW

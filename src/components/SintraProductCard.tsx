@@ -1,9 +1,13 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { InteractiveSintraBoard, type BoardOrientation, type BoardPreviewCaptureRef } from './InteractiveSintraBoard';
+import type { BoardOrientation, BoardPreviewCaptureRef } from './InteractiveSintraBoard';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { SintraArtworkControls } from './SintraArtworkControls';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
+
+const InteractiveSintraBoard = lazy(() => import('./InteractiveSintraBoard').then((module) => ({ default: module.InteractiveSintraBoard })));
 
 interface SintraProductCardProps {
   active: boolean;
@@ -22,6 +26,7 @@ export function SintraProductCard({ active, renderPreview, onDraggingChange, onR
   const [holographic, setHolographic] = useState(false);
   const [holographicIntensity, setHolographicIntensity] = useState(45);
   const previewCaptureRef = useRef<BoardPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview);
   const dimensions = orientation === 'portrait' ? '210 × 297 mm' : '297 × 210 mm';
   const orientationLabel = orientation === 'portrait' ? 'Portrait' : 'Landscape';
 
@@ -43,17 +48,23 @@ export function SintraProductCard({ active, renderPreview, onDraggingChange, onR
   return (
     <article className="sintra-product-card" aria-label="Custom A4 Sintra board product card">
       <div className="sintra-product-card__preview-wrap">
-        <InteractiveSintraBoard
-          active={active}
-          renderPreview={renderPreview}
-          orientation={orientation}
-          artwork={artwork}
-          adjustment={adjustment}
-          holographic={holographic}
-          holographicIntensity={holographicIntensity}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/sintra-board.jpg" loading />}>
+            <InteractiveSintraBoard
+              active={active}
+              renderPreview={renderPreview}
+              orientation={orientation}
+              artwork={artwork}
+              adjustment={adjustment}
+              holographic={holographic}
+              holographicIntensity={holographicIntensity}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : (
+          <ThreePreviewPlaceholder imageSrc="/services/sintra-board.jpg" loading={active && renderPreview} />
+        )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CUSTOM PRINT PREVIEW

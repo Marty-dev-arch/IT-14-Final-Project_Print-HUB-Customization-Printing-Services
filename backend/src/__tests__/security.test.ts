@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../createApp.js';
 import { LocalFileStore } from '../db/store.js';
+import type { ServiceOrderFieldRecord } from '../db/types.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -1146,18 +1147,18 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
 
     const missingUpload = await request(ctx.app)
       .post('/api/inquiries')
-      .set('Cookie', [bob.cookie])
       .send({
-        customerName: 'Flow Bob', contactInfo: '09173335555', email: 'wrong@example.com',
+        customerName: 'Flow Optional Artwork', contactInfo: '09173336666', email: 'optional-artwork@example.com',
         serviceId: 'mug-customization', quantity: 1,
+        submissionKey: '20000000-0000-4000-8000-000000000001',
         message: 'Please print one mug without an attachment.',
         orderFieldAnswers: [
           { key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' },
           { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
         ],
       });
-    expect(missingUpload.status).toBe(400);
-    expect(missingUpload.body.error).toContain('Upload an image or file');
+    expect(missingUpload.status).toBe(201);
+    expect(missingUpload.body.inquiry.responses).toHaveLength(0);
 
     const bobRequest = await request(ctx.app)
       .post('/api/inquiries')
@@ -1266,4 +1267,106 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(customerRecordsAfterReopen.body.clients.some((client: { id: string }) => client.id === completedCustomerId)).toBe(true);
   }, 20_000);
+
+  it('19. Follows each service upload rule for optional, text-or-artwork, and required artwork submissions', async () => {
+    const service = (await ctx.store.getServices()).find((item) => item.id === 'sintra-board');
+    expect(service).toBeDefined();
+    const optionalArtworkFields: ServiceOrderFieldRecord[] = [
+      { key: 'boardSize', label: 'Board size', kind: 'select', options: ['A4', 'A3'], required: true },
+      { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Portrait', 'Landscape'], required: true },
+      { key: 'boardThickness', label: 'Board thickness', kind: 'text', required: true },
+      { key: 'holographicFinish', label: 'Holographic finish', kind: 'select', options: ['No', 'Yes'], required: true },
+      { key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', required: true, requiredWithoutArtwork: true },
+      { key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: false, artworkAccept: 'images' },
+    ];
+    await ctx.store.saveServiceOverride({
+      ...service!,
+      orderFormConfigured: true,
+      orderFields: optionalArtworkFields,
+    });
+
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLItAAAAABJRU5ErkJggg==';
+    const makePayload = (options: {
+      customer: string;
+      phone: string;
+      key: string;
+      artworkDetails: string;
+      attach?: boolean;
+    }) => ({
+      customerName: options.customer,
+      contactInfo: options.phone,
+      email: `${options.customer.toLowerCase().replaceAll(' ', '.')}@example.com`,
+      serviceId: 'sintra-board',
+      quantity: 1,
+      submissionKey: options.key,
+      message: 'Please prepare this A4 Sintra board request.',
+      ...(options.attach ? { imageDataUrl: image, attachmentFileName: 'sintra-board.png' } : {}),
+      orderFieldAnswers: [
+        { key: 'boardSize', label: 'Board size', value: 'A4' },
+        { key: 'orientation', label: 'Orientation', value: 'Portrait' },
+        { key: 'boardThickness', label: 'Board thickness', value: '5' },
+        { key: 'holographicFinish', label: 'Holographic finish', value: 'No' },
+        { key: 'artworkDetails', label: 'Artwork or display details', value: options.artworkDetails },
+        ...(options.attach ? [{ key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' }] : []),
+        { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+      ],
+    });
+
+    const noAttachment = await request(ctx.app).post('/api/inquiries').send(makePayload({
+      customer: 'Sintra Text Only', phone: '09170000001', key: '10000000-0000-4000-8000-000000000001',
+      artworkDetails: 'A4 sign with the shop name.',
+    }));
+    expect(noAttachment.status).toBe(201);
+    expect(noAttachment.body.inquiry.responses).toHaveLength(0);
+
+    const optionalAttachment = await request(ctx.app).post('/api/inquiries').send(makePayload({
+      customer: 'Sintra File Only', phone: '09170000002', key: '10000000-0000-4000-8000-000000000002',
+      artworkDetails: '', attach: true,
+    }));
+    expect(optionalAttachment.status).toBe(201);
+    expect(optionalAttachment.body.inquiry.responses[0].imageDataUrl).toBe(image);
+    expect(optionalAttachment.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
+
+    const missingBoth = await request(ctx.app).post('/api/inquiries').send(makePayload({
+      customer: 'Sintra Missing Artwork', phone: '09170000003', key: '10000000-0000-4000-8000-000000000003',
+      artworkDetails: '',
+    }));
+    expect(missingBoth.status).toBe(400);
+    expect(missingBoth.body.error).toContain('Artwork or display details is required');
+    expect((await ctx.store.listInquiries()).some((item) => item.customerNameSnapshot === 'Sintra Missing Artwork')).toBe(false);
+
+    await ctx.store.saveServiceOverride({
+      ...service!,
+      orderFormConfigured: true,
+      orderFields: optionalArtworkFields.map((field) => field.key === 'artworkUpload' ? { ...field, required: true } : field),
+    });
+    const requiredMissing = await request(ctx.app).post('/api/inquiries').send(makePayload({
+      customer: 'Sintra Required Missing', phone: '09170000004', key: '10000000-0000-4000-8000-000000000004',
+      artworkDetails: 'A4 sign with text.',
+    }));
+    expect(requiredMissing.status).toBe(400);
+    expect(requiredMissing.body.error).toContain('Upload Photo / Design is required');
+
+    const requiredAttachment = await request(ctx.app).post('/api/inquiries').send(makePayload({
+      customer: 'Sintra Required File', phone: '09170000005', key: '10000000-0000-4000-8000-000000000005',
+      artworkDetails: '', attach: true,
+    }));
+    expect(requiredAttachment.status).toBe(201);
+    expect(requiredAttachment.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
+
+    const auth = await authenticateOwner(ctx.app, ctx.totpSecret);
+    const adminOrders = await request(ctx.app)
+      .get('/api/admin/inquiries?status=All')
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(adminOrders.status).toBe(200);
+    expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === noAttachment.body.inquiry.id)).toBe(true);
+    expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === requiredAttachment.body.inquiry.id)).toBe(true);
+
+    const adminDetail = await request(ctx.app)
+      .get(`/api/admin/inquiries/${requiredAttachment.body.inquiry.id}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(adminDetail.status).toBe(200);
+    expect(adminDetail.body.inquiry.responses[0].imageDataUrl).toBe(image);
+    expect(adminDetail.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
+  }, 30_000);
 });

@@ -1183,26 +1183,25 @@ export function createPublicRouter(store: BackendStore): Router {
       const parentValue = submittedOrderValues.get(field.condition.fieldKey) ?? (parentField?.kind === 'checkbox' ? 'false' : '');
       return parentValue === field.condition.value;
     });
-    const allowServiceAttachment = true;
-    const allowDocumentAttachment = Boolean(selectedService);
+    const allowDocumentAttachment = Boolean(selectedService && (
+      visibleArtworkField?.artworkAccept === 'documents-and-images' ||
+      (!selectedService.orderFormConfigured && selectedServiceId === 'document-printing')
+    ));
     const maxImageSizeMb = visibleArtworkField?.maxFileSizeMb ?? 5;
     const maxDocumentSizeMb = Math.min(maxImageSizeMb, 3);
     const hasSubmittedAttachment = typeof body.imageDataUrl === 'string' && Boolean(body.imageDataUrl.trim());
-    const sanitizedAttachment = allowServiceAttachment
-      ? sanitizeInquiryAttachment(body.imageDataUrl, allowDocumentAttachment, maxImageSizeMb, maxDocumentSizeMb)
-      : undefined;
+    const sanitizedAttachment = sanitizeInquiryAttachment(
+      body.imageDataUrl,
+      allowDocumentAttachment,
+      maxImageSizeMb,
+      maxDocumentSizeMb,
+    );
     if (hasSubmittedAttachment && !sanitizedAttachment) {
       res.status(400).json({
         error: allowDocumentAttachment
           ? 'The attachment is too large or is not a supported file. Use an image up to 5 MB or a document up to 3 MB.'
           : 'The image is too large or is not a supported file. Choose a supported image up to 5 MB.',
       });
-      return;
-    }
-    const isUploadedImageOrDocument = typeof body.imageDataUrl === 'string'
-      && /^data:(?:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp)|application\/(?:pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)|text\/plain);base64,/i.test(body.imageDataUrl);
-    if (selectedService && (!sanitizedAttachment || !isUploadedImageOrDocument)) {
-      res.status(400).json({ error: 'Upload an image or file before submitting this request.' });
       return;
     }
     const configuredAnswers = validateServiceOrderFieldAnswers(
