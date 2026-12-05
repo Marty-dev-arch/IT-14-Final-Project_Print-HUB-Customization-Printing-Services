@@ -30,6 +30,17 @@ function isAllowedServiceImage(imageSrc: string): boolean {
   return encoded.length % 4 === 0 && encoded.length * 3 / 4 - padding <= MAX_SERVICE_IMAGE_BYTES;
 }
 
+function extractCustomerEmail(value: string): string {
+  return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(value)?.[0]?.toLowerCase() ?? '';
+}
+
+function extractCustomerPhone(value: string): string {
+  const digits = value.replace(/[^\d+]/g, '');
+  const match = /(?:\+?63)?9\d{9}|09\d{9}/.exec(digits)?.[0];
+  if (!match) return '';
+  return match.replace(/^\+?63/, '0');
+}
+
 function parseOrderFields(value: unknown): ServiceOrderFieldRecord[] | null {
   if (!Array.isArray(value) || value.length > 20) return null;
   const seen = new Set<string>();
@@ -1073,7 +1084,24 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       return;
     }
     const inquiries = await store.getClientInquiries(id);
-    res.json({ client, inquiries });
+    const email = inquiries.find((inquiry) => inquiry.customerEmail)?.customerEmail?.toLowerCase()
+      ?? extractCustomerEmail(client.contactInfo);
+    const account = email ? await store.findCustomerAccountByEmail(email) : null;
+    const addresses = account ? await store.listCustomerAddresses(account.id) : [];
+    const avatarUrl = account?.avatarUrl
+      ?? inquiries.find((inquiry) => inquiry.customerAvatarUrl)?.customerAvatarUrl;
+    res.json({
+      client,
+      inquiries,
+      profile: {
+        email: account?.email || email || undefined,
+        phoneNumber: account?.phoneNumber || extractCustomerPhone(client.contactInfo) || undefined,
+        avatarUrl,
+        accountStatus: account ? (account.emailVerified ? 'Verified' : 'Unverified') : 'Guest',
+        accountCreatedAt: account?.createdAt,
+        addresses: addresses.map(({ label, address }) => ({ label, address })),
+      },
+    });
   });
 
   router.post('/clients', async (_req: AuthenticatedAdminRequest, res) => {
