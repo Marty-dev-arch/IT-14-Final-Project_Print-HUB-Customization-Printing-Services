@@ -808,7 +808,7 @@ export function InquiryForm({
       const saved = existingInquiry
         ? updateInquiry(existingInquiry.id, payload)
         : await createInquiry(payload);
-      if (!existingInquiry) setSubmittedInquiry(saved);
+      if (!existingInquiry && !onSubmitted) setSubmittedInquiry(saved);
       setReviewOpen(false);
       onSubmitted?.(saved);
     } catch (err) {

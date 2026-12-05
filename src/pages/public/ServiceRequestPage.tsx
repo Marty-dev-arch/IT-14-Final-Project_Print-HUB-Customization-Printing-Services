@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { InquiryForm } from '../../components/InquiryForm';
+import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { ChatDraftPayload } from '../../types/domain';
@@ -21,6 +22,7 @@ export function ServiceRequestPage() {
   const { services, customerSession } = useAppStore();
   const [shareNotice, setShareNotice] = useState('');
   const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const state = location.state as RequestPageState | null;
   const routeService = services.find((item) => item.id === state?.serviceId)
     ?? services.find((item) => item.slug === serviceSlug);
@@ -93,6 +95,7 @@ export function ServiceRequestPage() {
   };
 
   return (
+    <>
     <main className="mx-auto w-full max-w-[100rem] flex-1 bg-[#f5f5f5] px-3 py-5 sm:px-6 sm:py-8">
       <Link
         to="/services"
@@ -257,7 +260,7 @@ export function ServiceRequestPage() {
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}
               submitText={t(customerSession ? 'Request Now' : 'Sign Up')}
               submitClassName="w-full rounded-[4px] border border-[#0799bf] bg-[#0799bf] px-5 py-3 text-sm font-semibold text-white transition-colors hover:border-[#087fa1] hover:bg-[#087fa1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
-              onSubmitted={(inquiry: Inquiry) => navigate('/inquiry/confirmation', { replace: true, state: { inquiry } })}
+              onSubmitted={(inquiry: Inquiry) => setSubmittedInquiry(inquiry)}
               successTitle={t('Request submitted')}
               onGuestSubmit={!customerSession ? () => navigate('/login?mode=signup', {
                 state: { returnTo: location.pathname, returnState: location.state },
@@ -268,5 +271,7 @@ export function ServiceRequestPage() {
         </section>
       </div>
     </main>
+    {submittedInquiry && <InquiryConfirmationDialog inquiry={submittedInquiry} onClose={() => setSubmittedInquiry(null)} />}
+    </>
   );
 }
