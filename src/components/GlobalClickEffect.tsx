@@ -9,7 +9,9 @@ interface Burst {
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], [role="tab"], [role="menuitem"], header, .interactive-mug, .interactive-board, .interactive-keychain, .interactive-magnetic-sheet, .interactive-bamboo-brush, .mug-artwork-controls, .bamboo-hairbrush-engraving-controls';
 
-/** Sleek anime-style two-sided horizontal spark burst on blank space / plain text pointerdown. */
+const RAYS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+
+/** Sleek anime-style SVG spark burst on blank space / plain text pointerdown. */
 export function GlobalClickEffect() {
   const [bursts, setBursts] = useState<Burst[]>([]);
 
@@ -27,7 +29,7 @@ export function GlobalClickEffect() {
       setBursts((prev) => [...prev.slice(-4), { id, x: event.clientX, y: event.clientY }]);
       const timer = window.setTimeout(() => {
         setBursts((prev) => prev.filter((b) => b.id !== id));
-      }, 420);
+      }, 480);
       timers.push(timer);
     };
 
@@ -43,14 +45,22 @@ export function GlobalClickEffect() {
   return (
     <div className="pointer-events-none fixed inset-0 z-[120] overflow-hidden" aria-hidden="true">
       {bursts.map((burst) => (
-        <span
+        <svg
           key={burst.id}
+          viewBox="0 0 64 64"
           className="click-burst"
           style={{ left: burst.x, top: burst.y }}
         >
-          <span className="click-burst__spike click-burst__spike--left" />
-          <span className="click-burst__spike click-burst__spike--right" />
-        </span>
+          <circle cx="32" cy="32" r="10" className="click-burst__ring" />
+          {RAYS.map((deg) => (
+            <g key={deg} transform={`rotate(${deg} 32 32)`}>
+              <polygon
+                points="32,4 34.2,17 29.8,17"
+                className="click-burst__ray"
+              />
+            </g>
+          ))}
+        </svg>
       ))}
     </div>
   );

@@ -1203,51 +1203,54 @@ dialog::backdrop {
   }
 }
 
-/* Sleek anime-style two-sided horizontal spark burst */
+/* Sleek anime-style SVG spark burst */
 .click-burst {
   position: fixed;
-  width: 0;
-  height: 0;
+  width: 56px;
+  height: 56px;
+  transform: translate(-50%, -50%);
   pointer-events: none;
+  overflow: visible;
 }
 
-@keyframes clickBurstLeft {
+@keyframes clickBurstRing {
   0% {
-    opacity: 1;
-    transform: translate(-10px, -50%) scaleX(0.6);
+    opacity: 0.85;
+    transform: scale(0.4);
   }
   100% {
     opacity: 0;
-    transform: translate(-26px, -50%) scaleX(1.1);
+    transform: scale(2.1);
   }
 }
 
-@keyframes clickBurstRight {
+@keyframes clickBurstRay {
   0% {
     opacity: 1;
-    transform: translate(2px, -50%) scaleX(0.6);
+    transform: translateY(6px) scaleY(0.5);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px) scaleY(1.1);
   }
   100% {
     opacity: 0;
-    transform: translate(18px, -50%) scaleX(1.1);
+    transform: translateY(-10px) scaleY(0.4);
   }
 }
 
-.click-burst__spike {
-  position: absolute;
-  width: 9px;
-  height: 7px;
-  background-color: #ff5a36;
+.click-burst__ring {
+  fill: none;
+  stroke: #ff5a36;
+  stroke-width: 2;
+  transform-origin: 32px 32px;
+  animation: clickBurstRing 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.click-burst__spike--left {
-  clip-path: polygon(0 50%, 100% 0, 100% 100%);
-  animation: clickBurstLeft 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.click-burst__spike--right {
-  clip-path: polygon(100% 50%, 0 0, 0 100%);
-  animation: clickBurstRight 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.click-burst__ray {
+  fill: #ff5a36;
+  transform-origin: 32px 17px;
+  animation: clickBurstRay 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* Dancing-wave marquee word animation */
