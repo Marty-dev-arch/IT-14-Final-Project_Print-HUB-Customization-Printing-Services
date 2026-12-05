@@ -15,6 +15,7 @@ import {
   DuotonePrinterIcon,
 } from './DuotoneIcons';
 import { GlobalClickEffect } from './GlobalClickEffect';
+import { CookieConsentBanner } from './CookieConsentBanner';
 import { InquiryChatWidget } from './InquiryChatWidget';
 import { ProfileAvatar } from './ProfileAvatar';
 import { SignInPromptCard } from './SignInPromptCard';
@@ -661,6 +662,7 @@ export function PublicLayout() {
 
       <InquiryChatWidget mobileNavHidden={headerHidden} />
       <SignInPromptCard />
+      <CookieConsentBanner />
 
       {location.pathname !== '/requests' && !isProductRequestPage && !isProfileUtilityTab && (
       <footer className="border-t border-[var(--line)] bg-[var(--paper)]">
