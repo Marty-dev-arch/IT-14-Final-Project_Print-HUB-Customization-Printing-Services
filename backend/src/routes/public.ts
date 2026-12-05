@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
-import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceReviewRecord } from '../db/types.js';
+import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceOrderFieldRecord, ServiceReviewRecord } from '../db/types.js';
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
@@ -1203,17 +1203,49 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
-    const selectedServiceOrderFields = selectedService?.orderFormConfigured
-      ? [...(selectedService.orderFields ?? [])]
-      : (selectedService?.orderFields ?? [])
-      .filter((field) => !(selectedServiceId === 'document-printing' && field.key === 'printSides'))
-      .map((field) =>
-      selectedServiceId === 'document-printing' && field.key === 'customColorDetails'
-        ? { ...field, label: 'How many pages have color?', kind: 'number' as const, placeholder: 'Enter the number of color pages.', required: false, min: 1, validation: 'positive-whole-number' as const, condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true } }
-        : selectedServiceId === 'document-printing' && field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
-          ? { ...field, options: [...(field.options ?? []), 'Custom'] }
-          : field,
-      );
+    const configuredServiceFields = selectedService?.orderFields ?? [];
+    const documentPrintManagedKeys = new Set([
+      'printSize', 'colorMode', 'customColorDetails', 'printSides', 'paperType',
+      'pageCount', 'coloredPageCount', 'numberOfCopies', 'artworkDetails', 'artworkUpload',
+    ]);
+    const documentPrintAdditionalFields = configuredServiceFields.filter((field) =>
+      !documentPrintManagedKeys.has(field.key)
+        && field.kind !== 'artwork'
+        && field.key !== 'preferredDate'
+        && !field.label.trim().toLowerCase().startsWith('preferred date'),
+    );
+    const configuredDocumentPrintNotes = configuredServiceFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
+    const configuredDocumentPrintArtwork = configuredServiceFields.find((field) => field.kind === 'artwork');
+    const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
+      ? [
+          { key: 'paperType', label: 'Paper Type', kind: 'select' as const, options: ['A2', 'A4', 'A3', 'Short', 'Long'], required: true },
+          { key: 'pageCount', label: 'How many pages?', kind: 'number' as const, placeholder: 'Enter the total number of pages.', required: true, min: 1, max: 9999, validation: 'positive-whole-number' as const },
+          { key: 'coloredPageCount', label: 'How many of those pages are colored?', kind: 'number' as const, placeholder: 'Enter 0 if none are colored.', required: true, min: 0, max: 9999, validation: 'whole-number' as const },
+          { key: 'numberOfCopies', label: 'Number of copies', kind: 'number' as const, placeholder: 'Enter the number of copies.', required: true, min: 1, max: 999, validation: 'positive-whole-number' as const },
+          ...documentPrintAdditionalFields,
+          {
+            ...(configuredDocumentPrintNotes ?? { key: 'artworkDetails', label: 'Instruction (Optional)', kind: 'textarea' as const, placeholder: 'Describe any optional details about the pages or photos to print.' }),
+            label: 'Instruction (Optional)',
+            required: false,
+            requiredWithoutArtwork: false,
+            condition: undefined,
+            helperText: 'Add any optional notes for your print job.',
+          },
+          {
+            ...(configuredDocumentPrintArtwork ?? { key: 'artworkUpload', label: 'Upload File or Image', kind: 'artwork' as const }),
+            key: 'artworkUpload',
+            label: 'Upload File or Image',
+            kind: 'artwork' as const,
+            required: false,
+            condition: undefined,
+            artworkAccept: 'documents-and-images' as const,
+            maxFileSizeMb: configuredDocumentPrintArtwork?.maxFileSizeMb ?? 5,
+            helperText: 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.',
+          },
+        ]
+      : selectedService?.orderFormConfigured
+        ? [...configuredServiceFields]
+        : configuredServiceFields;
     for (let index = selectedServiceOrderFields.length - 1; index >= 0; index -= 1) {
       const field = selectedServiceOrderFields[index];
       if (field?.key === 'preferredDate' || field?.label.trim().toLowerCase().startsWith('preferred date')) {
@@ -1268,15 +1300,6 @@ export function createPublicRouter(store: BackendStore): Router {
           : 'JPG, PNG, WEBP, GIF, AVIF, or BMP.',
       });
     }
-    if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'document-printing' && !selectedServiceOrderFields.some((field) => field.key === 'customColorDetails')) {
-      const colorModeIndex = selectedServiceOrderFields.findIndex((field) => field.key === 'colorMode');
-      selectedServiceOrderFields.splice(colorModeIndex >= 0 ? colorModeIndex + 1 : selectedServiceOrderFields.length, 0, {
-        key: 'customColorDetails',
-        label: 'How many pages have color?',
-        kind: 'number',
-        required: false,
-      });
-    }
     const visibleArtworkField = selectedServiceOrderFields.find((field) => {
       if (field.kind !== 'artwork') return false;
       if (!field.condition) return true;
@@ -1309,17 +1332,27 @@ export function createPublicRouter(store: BackendStore): Router {
       selectedServiceOrderFields,
       body.orderFieldAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
-      Boolean(selectedService && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
+      Boolean(selectedService && selectedServiceId !== 'document-printing' && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });
       return;
     }
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
-    if (!selectedService?.orderFormConfigured && selectedServiceId === 'document-printing' && submittedOrderAnswers.get('colorMode') === 'Custom') {
-      const colorPageCount = submittedOrderAnswers.get('customColorDetails')?.trim() ?? '';
-      if (!/^\d+$/.test(colorPageCount) || Number(colorPageCount) < 1) {
-        res.status(400).json({ error: 'Enter a whole number of color pages.' });
+    if (selectedServiceId === 'document-printing') {
+      const pageCount = Number(submittedOrderAnswers.get('pageCount'));
+      const coloredPageCount = Number(submittedOrderAnswers.get('coloredPageCount'));
+      if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 9999) {
+        res.status(400).json({ error: 'Enter a valid total page count.' });
+        return;
+      }
+      if (!Number.isInteger(coloredPageCount) || coloredPageCount < 0 || coloredPageCount > pageCount) {
+        res.status(400).json({ error: 'Colored pages cannot exceed the total page count.' });
+        return;
+      }
+      const copies = Number(submittedOrderAnswers.get('numberOfCopies'));
+      if (!Number.isInteger(copies) || copies < 1 || copies > 999) {
+        res.status(400).json({ error: 'Enter a valid number of copies.' });
         return;
       }
     }
@@ -1338,7 +1371,9 @@ export function createPublicRouter(store: BackendStore): Router {
         referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
         submissionKey: submissionKey || undefined,
         avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),
-        quantity: Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
+        quantity: selectedServiceId === 'document-printing'
+          ? Number(submittedOrderAnswers.get('numberOfCopies'))
+          : Number.isFinite(qtyRaw) && qtyRaw >= 1 ? Math.round(qtyRaw) : undefined,
         totalPrice: Number.isFinite(totalRaw) && totalRaw >= 0 ? totalRaw : undefined,
         reservationFee: resRaw !== undefined && Number.isFinite(resRaw) && resRaw >= 0 ? resRaw : undefined,
         wantsReservation: body.wantsReservation === true,

@@ -199,8 +199,28 @@ function computeInquiryPricing(input: {
   }
   const meta = SERVICE_META[input.serviceId];
   const override = serviceOverrides[input.serviceId];
-  const colorMode = input.orderFieldAnswers?.find((answer) => answer.key === 'colorMode')?.value;
+  const orderAnswers = new Map((input.orderFieldAnswers ?? []).map((answer) => [answer.key, answer.value]));
+  const colorMode = orderAnswers.get('colorMode');
   const mugPackaging = input.orderFieldAnswers?.find((answer) => answer.key === 'mugPackaging')?.value;
+  const printPages = Number(orderAnswers.get('pageCount'));
+  const coloredPrintPages = Number(orderAnswers.get('coloredPageCount'));
+  const documentPrintCopies = Number(orderAnswers.get('numberOfCopies'));
+  const hasDocumentPrintCounts = input.serviceId === 'document-printing'
+    && ['A2', 'A4', 'A3', 'Short', 'Long'].includes(orderAnswers.get('paperType') ?? '')
+    && /^\d+$/.test(orderAnswers.get('pageCount') ?? '')
+    && /^\d+$/.test(orderAnswers.get('coloredPageCount') ?? '')
+    && /^\d+$/.test(orderAnswers.get('numberOfCopies') ?? '')
+    && Number.isInteger(printPages)
+    && printPages >= 1
+    && Number.isInteger(coloredPrintPages)
+    && coloredPrintPages >= 0
+    && coloredPrintPages <= printPages
+    && Number.isInteger(documentPrintCopies)
+    && documentPrintCopies >= 1
+    && documentPrintCopies <= 999;
+  const documentPrintTotal = hasDocumentPrintCounts
+    ? ((printPages - coloredPrintPages) * 5 + coloredPrintPages * 10) * documentPrintCopies
+    : null;
   const unitPrice = input.serviceId === 'mug-customization' && mugPackaging === 'With Box'
     ? 150
     : input.serviceId === 'document-printing' && colorMode === 'Full color'
@@ -210,11 +230,15 @@ function computeInquiryPricing(input: {
       : override ? override.basePricePhp : meta?.unit ?? null;
   const reservationAmount = override ? override.reservationFeeAmount : meta?.reservation ?? null;
   const quantity =
-    typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
+    input.serviceId === 'document-printing' && hasDocumentPrintCounts
+      ? Math.min(999, documentPrintCopies)
+      : typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity >= 1
       ? Math.min(9999, Math.round(input.quantity))
       : extractQtyFromMessage(input.message);
   const totalPrice =
-    unitPrice !== null && unitPrice !== undefined
+    documentPrintTotal !== null
+      ? documentPrintTotal
+      : unitPrice !== null && unitPrice !== undefined
       ? unitPrice * quantity
       : typeof input.totalPrice === 'number' && Number.isFinite(input.totalPrice) && input.totalPrice >= 0
         ? input.totalPrice

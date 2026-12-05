@@ -99,7 +99,7 @@ const DEFAULT_SERVICES: readonly ServiceItem[] = [
     pricePhp: '₱5–₱10 per page',
     reservationFeePhp: '₱50 reservation',
     imageSrc: '/services/document-printing.jpg',
-    sizeNote: 'A4 · A3 · Short · 2×2 · 4×4 · 8×8',
+    sizeNote: 'A2 · A4 · A3 · Short · Long',
     description: 'Crisp everyday prints, reports, handouts, and bound documents.',
     inquiryGuidance: 'List paper or photo size, finish, and print count.',
     isActive: true,

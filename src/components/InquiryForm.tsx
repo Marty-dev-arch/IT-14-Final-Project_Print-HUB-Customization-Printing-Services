@@ -326,6 +326,24 @@ export function InquiryForm({
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
     ?? getInitialServiceOrderValues(serviceOrderFields);
   const visibleServiceOrderFields = getVisibleServiceOrderFields(serviceOrderFields, activeServiceFieldValues);
+  const documentPrintPages = Number(activeServiceFieldValues.pageCount);
+  const documentPrintColoredPages = Number(activeServiceFieldValues.coloredPageCount);
+  const documentPrintCopies = Number(activeServiceFieldValues.numberOfCopies);
+  const isValidDocumentPrintPaperType = ['A2', 'A4', 'A3', 'Short', 'Long'].includes(activeServiceFieldValues.paperType ?? '');
+  const hasDocumentPrintEstimate = isDocumentPrintingOrder
+    && isValidDocumentPrintPaperType
+    && /^\d+$/.test(activeServiceFieldValues.pageCount ?? '')
+    && /^\d+$/.test(activeServiceFieldValues.coloredPageCount ?? '')
+    && /^\d+$/.test(activeServiceFieldValues.numberOfCopies ?? '')
+    && documentPrintPages >= 1
+    && documentPrintPages <= 9999
+    && documentPrintColoredPages >= 0
+    && documentPrintColoredPages <= documentPrintPages
+    && documentPrintCopies >= 1
+    && documentPrintCopies <= 999;
+  const documentPrintBlackAndWhitePages = Math.max(0, documentPrintPages - documentPrintColoredPages);
+  const documentPrintPricePerCopy = documentPrintBlackAndWhitePages * 5 + documentPrintColoredPages * 10;
+  const documentPrintEstimatedTotal = documentPrintPricePerCopy * documentPrintCopies;
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
   const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
     .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
@@ -427,17 +445,28 @@ export function InquiryForm({
 
   function handleServiceFieldChange(key: string, value: string) {
     if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
+    const nextValues = {
+      ...(serviceFieldValues[draft.serviceId] ?? activeServiceFieldValues),
+      [key]: value,
+    };
     setServiceFieldValues((current) => ({
       ...current,
-      [draft.serviceId]: {
-        ...(current[draft.serviceId] ?? activeServiceFieldValues),
-        [key]: value,
-      },
+      [draft.serviceId]: nextValues,
     }));
     setServiceFieldErrors((current) => {
-      if (!current[key]) return current;
       const next = { ...current };
       delete next[key];
+      if (draft.serviceId === 'document-printing' && ['pageCount', 'coloredPageCount'].includes(key)) {
+        const pageText = nextValues.pageCount ?? '';
+        const coloredText = nextValues.coloredPageCount ?? '';
+        if (/^\d+$/.test(pageText) && /^\d+$/.test(coloredText) && Number(coloredText) > Number(pageText)) {
+          next.coloredPageCount = 'Colored pages cannot exceed the total page count.';
+        } else {
+          delete next.coloredPageCount;
+        }
+      }
+      if (Object.keys(next).length === Object.keys(current).length
+        && Object.entries(next).every(([errorKey, error]) => current[errorKey] === error)) return current;
       return next;
     });
     if (submitError) setSubmitError(null);
@@ -696,6 +725,14 @@ export function InquiryForm({
         ].join('\n')
       : showServiceOrderFields ? [
           serviceDetailsText,
+          ...(isDocumentPrintingOrder && hasDocumentPrintEstimate
+            ? [
+                `Black-and-white pages: ${documentPrintBlackAndWhitePages} × ₱5 per page`,
+                `Colored pages: ${documentPrintColoredPages} × ₱10 per page`,
+                `Estimated price per copy: ₱${documentPrintPricePerCopy}`,
+                `Estimated print total: ₱${documentPrintPricePerCopy} × ${documentPrintCopies} copies = ₱${documentPrintEstimatedTotal}`,
+              ]
+            : []),
           ...(isDocumentPrintingOrder && uploadedDesign && /^(data:application\/|data:text\/plain;)/i.test(uploadedDesign.dataUrl)
             ? [`${t('Attached print file:')} ${uploadedDesign.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)}`]
             : []),
@@ -708,7 +745,9 @@ export function InquiryForm({
     const payload: InquiryDraft = {
       ...draft,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
-      quantity: Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
+      quantity: isDocumentPrintingOrder && Number.isInteger(documentPrintCopies) && documentPrintCopies >= 1
+        ? Math.min(999, documentPrintCopies)
+        : Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
       imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
       attachmentFileName: uploadedDesign?.name,
       orderFieldAnswers,
@@ -751,6 +790,12 @@ export function InquiryForm({
           nextFieldErrors[field.key] = 'Choose today or a future date.';
         }
       });
+      if (isDocumentPrintingOrder
+        && /^\d+$/.test(activeServiceFieldValues.pageCount ?? '')
+        && /^\d+$/.test(activeServiceFieldValues.coloredPageCount ?? '')
+        && Number(activeServiceFieldValues.coloredPageCount) > Number(activeServiceFieldValues.pageCount)) {
+        nextFieldErrors.coloredPageCount = 'Colored pages cannot exceed the total page count.';
+      }
       setServiceFieldErrors(nextFieldErrors);
       if (Object.keys(nextFieldErrors).length > 0) return;
     }
@@ -1273,7 +1318,7 @@ export function InquiryForm({
                           pattern={field.validation === 'calendar-year' ? '[0-9]{4}' : undefined}
                           maxLength={field.kind === 'date' || field.kind === 'number' ? undefined : field.maxLength ?? 160}
                           min={field.kind === 'date' && field.validation === 'today-or-future' ? getLocalDateInputValue() : field.min}
-                          max={field.max}
+                          max={field.key === 'coloredPageCount' && Number.isInteger(documentPrintPages) ? documentPrintPages : field.max}
                           step={field.kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? '') ? 1 : field.kind === 'number' ? 'any' : undefined}
                         value={fieldValue}
                           onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
@@ -1376,7 +1421,7 @@ export function InquiryForm({
           </section>
         )}
 
-        {showQuantity && !isMugOrder && (
+        {showQuantity && !isMugOrder && !isDocumentPrintingOrder && (
           <div className={`flex flex-col gap-3 ${showServiceOrderFields ? mugOrderCardClass : ''}`}>
             <label htmlFor={`inquiry-quantity-${mode}`} className="text-sm font-medium text-[#222222]">
               {t('Quantity')}
@@ -1598,6 +1643,31 @@ export function InquiryForm({
           </div>
         )}
 
+        {isDocumentPrintingOrder && (
+          <section className="space-y-3 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] px-4 py-4 text-sm" aria-live="polite" aria-label={t('Estimated print price')}>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="font-semibold text-[#222222]">{t('Estimated print price')}</p>
+                <p className="mt-1 text-xs leading-5 text-[#6b7280]">
+                  {hasDocumentPrintEstimate
+                    ? `${documentPrintBlackAndWhitePages} ${t('black-and-white pages')} × ₱5 + ${documentPrintColoredPages} ${t('color pages')} × ₱10 = ₱${documentPrintPricePerCopy} ${t('per copy')}`
+                    : t('Enter the page counts and number of copies to calculate the price.')}
+                </p>
+                <p className="mt-1 text-xs text-[#6b7280]">{t('Price is calculated per page for all paper sizes.')}</p>
+              </div>
+              <span className="shrink-0 text-base font-bold tabular-nums text-[#087fa1]">
+                {hasDocumentPrintEstimate ? `₱${documentPrintEstimatedTotal.toLocaleString('en-PH')}` : '—'}
+              </span>
+            </div>
+            {hasDocumentPrintEstimate && (
+              <div className="flex items-center justify-between gap-4 border-t border-[#d7e1e7] pt-3 text-xs text-[#536F79]">
+                <span>{t('Price per copy')} × {documentPrintCopies} {t('copies')}</span>
+                <span className="font-semibold tabular-nums text-[#222222]">₱{documentPrintPricePerCopy.toLocaleString('en-PH')} × {documentPrintCopies}</span>
+              </div>
+            )}
+          </section>
+        )}
+
         <div className={`pt-1 ${submitText && !isContact ? 'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between' : ''}`}>
           {submitText && !isContact && (
             <div className="flex min-w-0 flex-1 items-center gap-3 text-sm leading-5 text-[var(--ink-muted)]">
@@ -1662,7 +1732,7 @@ export function InquiryForm({
                   <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(reviewService?.serviceName ?? reviewPayload.serviceId)}</dd>
                 </div>
                 <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
-                  <dt className="text-xs font-medium text-[#6b7280]">{t('Quantity')}</dt>
+                  <dt className="text-xs font-medium text-[#6b7280]">{t(isDocumentPrintingOrder ? 'Number of copies' : 'Quantity')}</dt>
                   <dd className="mt-1 text-sm font-semibold text-[#222222]">{reviewPayload.quantity ?? 1}</dd>
                 </div>
                 {!isContact && (
@@ -1684,6 +1754,7 @@ export function InquiryForm({
                   </>
                 )}
                 {showServiceOrderFields && visibleServiceOrderFields.map((field) => {
+                  if (isDocumentPrintingOrder && field.key === 'numberOfCopies') return null;
                   const value = reviewPayload?.orderFieldAnswers?.find((answer) => answer.key === field.key)?.value?.trim();
                   return value ? (
                     <div key={field.key} className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
@@ -1736,7 +1807,7 @@ export function InquiryForm({
                     </dd>
                   </div>
                 )}
-                {!isMugOrder && selectedService && (
+                {!isMugOrder && !isDocumentPrintingOrder && selectedService && (
                   <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
                     <dt className="text-xs font-medium text-[#6b7280]">{t('Price guide')}</dt>
                     <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(selectedService.id === 'document-printing' ? '₱5–₱10 per page' : selectedService.pricePhp)}</dd>
@@ -1760,6 +1831,21 @@ export function InquiryForm({
                     <span className="text-sm font-semibold text-[#222222]">{t('Estimated total')}</span>
                     <span className="text-base font-bold tabular-nums text-[#087fa1]">₱{mugEstimatedTotalWithDelivery.toLocaleString('en-PH')}</span>
                   </div>
+                </div>
+              )}
+              {isDocumentPrintingOrder && (
+                <div className="rounded-xl border border-[#d7e1e7] bg-white p-4">
+                  <div className="flex items-center justify-between gap-4 text-sm">
+                    <span className="text-[#555555]">{t('Estimated price per copy')}</span>
+                    <span className="font-semibold tabular-nums text-[#333333]">{hasDocumentPrintEstimate ? `₱${documentPrintPricePerCopy.toLocaleString('en-PH')}` : '—'}</span>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-4 border-t border-[#e5e7eb] pt-3">
+                    <span className="text-sm font-semibold text-[#222222]">{t('Estimated print total')}</span>
+                    <span className="text-base font-bold tabular-nums text-[#087fa1]">{hasDocumentPrintEstimate ? `₱${documentPrintEstimatedTotal.toLocaleString('en-PH')}` : '—'}</span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-[#6b7280]">
+                    {t('Price calculation')}: {documentPrintBlackAndWhitePages} × ₱5 + {documentPrintColoredPages} × ₱10 {t('per copy')}, × {documentPrintCopies} {t('copies')}.
+                  </p>
                 </div>
               )}
               {showServiceOrderFields && !isMugOrder && effectiveFulfillmentMethod === 'delivery' && (

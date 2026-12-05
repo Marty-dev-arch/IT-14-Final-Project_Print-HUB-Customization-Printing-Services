@@ -36,16 +36,6 @@ function isPreferredDateField(field: Pick<ServiceOrderField, 'key' | 'label'>) {
   return field.key === 'preferredDate' || field.label.trim().toLowerCase().startsWith('preferred date');
 }
 
-const customColorDetailsField: ServiceOrderField = {
-  key: 'customColorDetails',
-  label: 'How many pages have color?',
-  kind: 'number',
-  placeholder: 'Enter the number of color pages.',
-  min: 1,
-  validation: 'positive-whole-number',
-  condition: { fieldKey: 'colorMode', value: 'Custom', requiredWhenMatched: true },
-};
-
 const mugPackagingField: ServiceOrderField = {
   key: 'mugPackaging',
   label: 'Mug Packaging',
@@ -58,7 +48,7 @@ const mugPackagingField: ServiceOrderField = {
 function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): ServiceOrderField[] {
   const isDocumentPrint = service.id === 'document-printing';
   if (fields.some((field) => field.kind === 'artwork')) return fields.map((field) => field.kind === 'artwork'
-    ? { ...field, artworkAccept: field.artworkAccept ?? (isDocumentPrint ? 'documents-and-images' : 'images'), maxFileSizeMb: field.maxFileSizeMb ?? 5 }
+    ? { ...field, ...(isDocumentPrint ? { key: 'artworkUpload', label: 'Upload File or Image', artworkAccept: 'documents-and-images' as const } : { artworkAccept: field.artworkAccept ?? 'images' }), maxFileSizeMb: field.maxFileSizeMb ?? 5 }
     : field);
   return [...fields, {
     key: 'artworkUpload',
@@ -74,9 +64,7 @@ function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): S
 }
 
 function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[]): ServiceOrderField[] {
-  let normalized = service.id === 'document-printing'
-    ? withDocumentPrintColorOptions(fields)
-    : fields;
+  let normalized = fields;
   normalized = normalized.map((field) => ({
     ...field,
     required: Boolean(field.required),
@@ -88,20 +76,32 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
   return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
 }
 
-function withDocumentPrintColorOptions(fields: ServiceOrderField[]): ServiceOrderField[] {
-  const normalized = fields.filter((field) => field.key !== 'printSides').map((field) =>
-    field.key === 'artworkDetails'
-      ? { ...field, label: 'Instruction (Optional)', required: false, requiredWithoutArtwork: false }
-      : field.key === customColorDetailsField.key
-      ? { ...field, ...customColorDetailsField, required: false }
-      : field.key === 'colorMode' && field.kind === 'select' && !field.options?.includes('Custom')
-        ? { ...field, options: [...(field.options ?? []), 'Custom'] }
-        : field,
+function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const managedKeys = new Set([
+    'printSize', 'colorMode', 'customColorDetails', 'printSides', 'paperType',
+    'pageCount', 'coloredPageCount', 'numberOfCopies', 'artworkDetails', 'artworkUpload',
+  ]);
+  const additionalFields = configuredFields.filter((field) =>
+    !managedKeys.has(field.key) && field.kind !== 'artwork' && !isPreferredDateField(field),
   );
-  if (normalized.some((field) => field.key === customColorDetailsField.key)) return normalized;
-  const colorModeIndex = normalized.findIndex((field) => field.key === 'colorMode');
-  const insertAt = colorModeIndex >= 0 ? colorModeIndex + 1 : normalized.length;
-  return [...normalized.slice(0, insertAt), customColorDetailsField, ...normalized.slice(insertAt)];
+  const configuredNotes = configuredFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
+  const fields: ServiceOrderField[] = [
+    select('paperType', 'Paper Type', ['A2', 'A4', 'A3', 'Short', 'Long']),
+    { key: 'pageCount', label: 'How many pages?', kind: 'number', placeholder: 'Enter the total number of pages.', required: true, min: 1, max: 9999, validation: 'positive-whole-number' },
+    { key: 'coloredPageCount', label: 'How many of those pages are colored?', kind: 'number', placeholder: 'Enter 0 if none are colored.', required: true, min: 0, max: 9999, validation: 'whole-number' },
+    { key: 'numberOfCopies', label: 'Number of copies', kind: 'number', placeholder: 'Enter the number of copies.', required: true, min: 1, max: 999, validation: 'positive-whole-number' },
+    ...additionalFields,
+    {
+      ...(configuredNotes ?? textarea('artworkDetails', 'Instruction (Optional)', 'Describe any optional details about the pages or photos to print.')),
+      label: 'Instruction (Optional)',
+      required: false,
+      requiredWithoutArtwork: false,
+      condition: undefined,
+      helperText: 'Add any optional notes for your print job.',
+    },
+  ];
+  return withArtworkUpload(fields, service);
 }
 
 function catalogSizes(service: ServiceItem, fallback: string[]) {
@@ -112,6 +112,7 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
+  if (service.id === 'document-printing') return withDocumentPrintFields(service);
   if (service.orderFormConfigured) return (service.orderFields ?? []).filter((field) => !isPreferredDateField(field));
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
@@ -148,12 +149,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
         { ...textarea('artworkDetails', 'Logo or artwork details', 'Describe the logo or attach your design.', true), requiredWithoutArtwork: true, helperText: 'Attach a logo file or describe the artwork.' },
       ];
     case 'document-printing':
-      return withDocumentPrintColorOptions([
-        select('printSize', 'Print size', catalogSizes(service, ['A4', 'Short', '2×2', '4×4', '8×8'])),
-        select('colorMode', 'Print color', ['Black & white', 'Full color']),
-        select('paperType', 'Paper type', ['Standard paper', 'Photo paper', 'Confirm with shop']),
-        { ...textarea('artworkDetails', 'Instruction (Optional)', 'Describe any optional details about the pages or photos to print.'), helperText: 'Add any optional notes for your print job.' },
-      ]);
+      return withDocumentPrintFields(service);
     case 'sintra-board':
       return [
         select('boardSize', 'Board size', catalogSizes(service, ['A4', 'A3', '8×10 in'])),
