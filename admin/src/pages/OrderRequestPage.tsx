@@ -538,12 +538,14 @@ export function OrderRequestPage() {
                 ? <>Approve <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will move to <strong>To Create</strong>.</>
                 : pendingDecision.action === 'complete'
                   ? <>Mark <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong> as completed? It will move to <strong>Completed</strong> and be added to Customer Records.</>
-                  : <>Cancel <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? The reason will be saved in the request updates and shared with the customer.</>}
+                  : pendingDecision.action === 'decline'
+                    ? <>Decline <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? It will be marked <strong>Canceled</strong>, and your reason will be shared with the customer.</>
+                    : <>Cancel <strong>{pendingDecision.request.referenceCode}</strong> for <strong>{serviceLabel(pendingDecision.request)}</strong>? The reason will be saved in the request updates and shared with the customer.</>}
             </p>
             {(pendingDecision.action === 'decline' || pendingDecision.action === 'cancel') && <div className="mt-4">
-              <label htmlFor="request-cancellation-reason" className="mb-1.5 block text-sm font-semibold text-[#152127]">Reason for cancellation <span className="text-[#A63A27]">*</span></label>
-              <textarea id="request-cancellation-reason" required maxLength={1000} rows={3} value={decisionReason} onChange={(event) => { setDecisionReason(event.target.value); if (event.target.value.trim()) setDecisionError(null); }} placeholder="Explain why this request is being canceled…" className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
-              <p className="mt-1 text-xs text-[#667982]">Required. This note will be included in the customer’s request updates.</p>
+              <label htmlFor="request-cancellation-reason" className="mb-1.5 block text-sm font-semibold text-[#152127]">{pendingDecision.action === 'decline' ? 'Reason for declining' : 'Reason for cancellation'} <span className="text-[#A63A27]">*</span></label>
+              <textarea id="request-cancellation-reason" required maxLength={1000} rows={3} value={decisionReason} onChange={(event) => { setDecisionReason(event.target.value); if (event.target.value.trim()) setDecisionError(null); }} placeholder={pendingDecision.action === 'decline' ? 'Explain why you are declining this request…' : 'Explain why this request is being canceled…'} className="w-full resize-y rounded-xl border border-[#DCE8ED] bg-[#F5FAFC] p-3 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]" />
+              <p className="mt-1 text-xs text-[#667982]">Required. The customer will see this explanation in the request updates.</p>
             </div>}
             {decisionError && <p role="alert" className="mt-4 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2.5 text-sm text-[#A63A27]">{decisionError}</p>}
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
