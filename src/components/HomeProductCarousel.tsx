@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Layers, Sparkles } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
@@ -41,8 +41,37 @@ export function HomeProductCarousel() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
+  const [isCarouselNearViewport, setIsCarouselNearViewport] = useState(false);
+  const [isCarouselVisible, setIsCarouselVisible] = useState(false);
+  const carouselRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
+
+  useEffect(() => {
+    const carousel = carouselRef.current;
+    if (!carousel) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsCarouselNearViewport(true);
+      setIsCarouselVisible(true);
+      return;
+    }
+
+    const nearViewportObserver = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setIsCarouselNearViewport(true);
+      nearViewportObserver.disconnect();
+    }, { rootMargin: '480px 0px' });
+    const visibilityObserver = new IntersectionObserver((entries) => {
+      setIsCarouselVisible(entries.some((entry) => entry.isIntersecting));
+    }, { threshold: 0.01 });
+
+    nearViewportObserver.observe(carousel);
+    visibilityObserver.observe(carousel);
+    return () => {
+      nearViewportObserver.disconnect();
+      visibilityObserver.disconnect();
+    };
+  }, []);
 
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
     const requestState = { serviceId, draft };
@@ -99,12 +128,18 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  const shouldRenderPreview = (index: number) => Math.abs(index - activeSlide) <= 1;
-  const shouldRenderThreePreview = (index: number) => index === activeSlide;
+  const connection = typeof navigator === 'undefined'
+    ? undefined
+    : (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const isSlowConnection = Boolean(connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType ?? ''));
+  const shouldPreloadPreview = (index: number) => isCarouselNearViewport
+    && (index === activeSlide || (!isSlowConnection && Math.abs(index - activeSlide) === 1));
+  const shouldRenderPreview = (index: number) => isCarouselVisible && index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
   return (
     <section
+      ref={carouselRef}
       className={`home-product-carousel is-${SLIDE_KEYS[activeSlide]}-active${isDraggingProduct ? ' is-dragging' : ''}${isAdjustingProduct ? ' is-adjusting' : ''}`}
       aria-label="Featured product carousel"
       aria-roledescription="carousel"
@@ -122,7 +157,8 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the mug preview…</div>}>
             <MugProductCard
               active={activeSlide === 0}
-              renderPreview={shouldRenderThreePreview(0)}
+              renderPreview={shouldRenderPreview(0)}
+              preloadPreview={shouldPreloadPreview(0)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleMugRequest}
               requestButtonLabel={requestButtonLabel}
@@ -141,7 +177,8 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the Sintra board preview…</div>}>
             <SintraProductCard
               active={activeSlide === 1}
-              renderPreview={shouldRenderThreePreview(1)}
+              renderPreview={shouldRenderPreview(1)}
+              preloadPreview={shouldPreloadPreview(1)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleSintraRequest}
               requestButtonLabel={requestButtonLabel}
@@ -160,7 +197,8 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the photo keychain preview…</div>}>
             <PhotoKeychainProductCard
               active={activeSlide === 2}
-              renderPreview={shouldRenderThreePreview(2)}
+              renderPreview={shouldRenderPreview(2)}
+              preloadPreview={shouldPreloadPreview(2)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -180,6 +218,7 @@ export function HomeProductCarousel() {
             <ClearAcrylicKeychainProductCard
               active={activeSlide === 3}
               renderPreview={shouldRenderPreview(3)}
+              preloadPreview={shouldPreloadPreview(3)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleClearAcrylicKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -199,6 +238,7 @@ export function HomeProductCarousel() {
             <AcrylicMagnetProductCard
               active={activeSlide === 4}
               renderPreview={shouldRenderPreview(4)}
+              preloadPreview={shouldPreloadPreview(4)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleAcrylicMagnetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -218,6 +258,7 @@ export function HomeProductCarousel() {
             <FlexibleMagneticSheetProductCard
               active={activeSlide === 5}
               renderPreview={shouldRenderPreview(5)}
+              preloadPreview={shouldPreloadPreview(5)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleFlexibleMagneticSheetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -236,7 +277,8 @@ export function HomeProductCarousel() {
           <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the bamboo hairbrush preview…</div>}>
             <BambooHairbrushProductCard
               active={activeSlide === 6}
-              renderPreview={shouldRenderThreePreview(6)}
+              renderPreview={shouldRenderPreview(6)}
+              preloadPreview={shouldPreloadPreview(6)}
               onDraggingChange={setIsDraggingProduct}
               onAdjustingChange={setIsAdjustingProduct}
               onRequest={handleBambooHairbrushRequest}

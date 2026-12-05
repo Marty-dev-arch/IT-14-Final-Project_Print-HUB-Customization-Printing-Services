@@ -6,11 +6,15 @@ import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
 import type { ChatDraftPayload } from '../types/domain';
 
-const InteractiveBambooHairbrush = lazy(() => import('./InteractiveBambooHairbrush').then((module) => ({ default: module.InteractiveBambooHairbrush })));
+const importInteractiveBambooHairbrush = () => import('./InteractiveBambooHairbrush').then((module) => ({ default: module.InteractiveBambooHairbrush }));
+let interactiveBambooHairbrushModule: ReturnType<typeof importInteractiveBambooHairbrush> | undefined;
+const loadInteractiveBambooHairbrush = () => (interactiveBambooHairbrushModule ??= importInteractiveBambooHairbrush());
+const InteractiveBambooHairbrush = lazy(loadInteractiveBambooHairbrush);
 
 interface BambooHairbrushProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onAdjustingChange: (adjusting: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
@@ -35,6 +39,7 @@ const PLACEMENT_LABELS: Record<BambooHairbrushPlacement, string> = {
 export function BambooHairbrushProductCard({
   active,
   renderPreview,
+  preloadPreview,
   onDraggingChange,
   onAdjustingChange,
   onRequest,
@@ -43,7 +48,7 @@ export function BambooHairbrushProductCard({
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
-  const loadPreview = useDeferredPreview(active && renderPreview);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);

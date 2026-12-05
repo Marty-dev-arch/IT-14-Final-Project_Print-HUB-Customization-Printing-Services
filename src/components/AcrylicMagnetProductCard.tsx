@@ -1,16 +1,21 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import {
-  InteractiveAcrylicMagnet,
-  type KeychainPreviewCaptureRef,
-} from './InteractiveAcrylicMagnet';
+import type { KeychainPreviewCaptureRef } from './InteractiveAcrylicMagnet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
+
+const importInteractiveAcrylicMagnet = () => import('./InteractiveAcrylicMagnet').then((module) => ({ default: module.InteractiveAcrylicMagnet }));
+let interactiveAcrylicMagnetModule: ReturnType<typeof importInteractiveAcrylicMagnet> | undefined;
+const loadInteractiveAcrylicMagnet = () => (interactiveAcrylicMagnetModule ??= importInteractiveAcrylicMagnet());
+const InteractiveAcrylicMagnet = lazy(loadInteractiveAcrylicMagnet);
 
 interface AcrylicMagnetProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
   requestButtonLabel: string;
@@ -18,10 +23,11 @@ interface AcrylicMagnetProductCardProps {
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: AcrylicMagnetProductCardProps) {
+export function AcrylicMagnetProductCard({ active, renderPreview, preloadPreview, onDraggingChange, onRequest, requestButtonLabel }: AcrylicMagnetProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveAcrylicMagnet);
 
   const requestMagnet = () => {
     const preview = previewCaptureRef.current?.();
@@ -40,14 +46,18 @@ export function AcrylicMagnetProductCard({ active, renderPreview, onDraggingChan
   return (
     <article className="keychain-product-card acrylic-magnet-product-card" aria-label="Custom acrylic magnet product card">
       <div className="keychain-product-card__preview-wrap acrylic-magnet-product-card__preview-wrap">
-        <InteractiveAcrylicMagnet
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
+            <InteractiveAcrylicMagnet
+              active={active}
+              renderPreview={loadPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : <ThreePreviewPlaceholder loading={active && renderPreview} />}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           CUSTOM MAGNET PREVIEW

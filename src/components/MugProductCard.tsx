@@ -6,11 +6,15 @@ import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
 import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
 
-const InteractiveMug = lazy(() => import('./InteractiveMug').then((module) => ({ default: module.InteractiveMug })));
+const importInteractiveMug = () => import('./InteractiveMug').then((module) => ({ default: module.InteractiveMug }));
+let interactiveMugModule: ReturnType<typeof importInteractiveMug> | undefined;
+const loadInteractiveMug = () => (interactiveMugModule ??= importInteractiveMug());
+const InteractiveMug = lazy(loadInteractiveMug);
 
 interface MugProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
   requestButtonLabel: string;
@@ -18,11 +22,11 @@ interface MugProductCardProps {
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function MugProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: MugProductCardProps) {
+export function MugProductCard({ active, renderPreview, preloadPreview, onDraggingChange, onRequest, requestButtonLabel }: MugProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<MugPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveMug);
 
   const requestMug = () => {
     const preview = previewCaptureRef.current?.();

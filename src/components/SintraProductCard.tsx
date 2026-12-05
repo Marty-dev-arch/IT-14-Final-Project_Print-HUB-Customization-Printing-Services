@@ -7,11 +7,15 @@ import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
 import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
 
-const InteractiveSintraBoard = lazy(() => import('./InteractiveSintraBoard').then((module) => ({ default: module.InteractiveSintraBoard })));
+const importInteractiveSintraBoard = () => import('./InteractiveSintraBoard').then((module) => ({ default: module.InteractiveSintraBoard }));
+let interactiveSintraBoardModule: ReturnType<typeof importInteractiveSintraBoard> | undefined;
+const loadInteractiveSintraBoard = () => (interactiveSintraBoardModule ??= importInteractiveSintraBoard());
+const InteractiveSintraBoard = lazy(loadInteractiveSintraBoard);
 
 interface SintraProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
   requestButtonLabel: string;
@@ -19,14 +23,14 @@ interface SintraProductCardProps {
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function SintraProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: SintraProductCardProps) {
+export function SintraProductCard({ active, renderPreview, preloadPreview, onDraggingChange, onRequest, requestButtonLabel }: SintraProductCardProps) {
   const [orientation, setOrientation] = useState<BoardOrientation>('portrait');
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const [holographic, setHolographic] = useState(false);
   const [holographicIntensity, setHolographicIntensity] = useState(45);
   const previewCaptureRef = useRef<BoardPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveSintraBoard);
   const dimensions = orientation === 'portrait' ? '210 × 297 mm' : '297 × 210 mm';
   const orientationLabel = orientation === 'portrait' ? 'Portrait' : 'Landscape';
 

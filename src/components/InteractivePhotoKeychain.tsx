@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
+import { getInitialPreviewPixelRatio, refinePreviewQualityWhenIdle } from './threePreviewPerformance';
 
 export interface KeychainPreviewCaptureRef {
   current: (() => string | undefined) | null;
@@ -211,8 +212,8 @@ function createEmptyInsertTexture(
   cornerRadiusRatio = 0.09,
 ) {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(1860 * aspectRatio);
-  canvas.height = 1860;
+  canvas.width = Math.round(1440 * aspectRatio);
+  canvas.height = 1440;
   const context = canvas.getContext('2d');
   if (context) drawEmptyInsert(context, canvas.width, canvas.height, appearance, cornerRadiusRatio);
   const texture = new THREE.CanvasTexture(canvas);
@@ -230,8 +231,8 @@ function createInsertTexture(
 ) {
   return new Promise<THREE.CanvasTexture>((resolve, reject) => {
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(1860 * aspectRatio);
-    canvas.height = 1860;
+    canvas.width = Math.round(1440 * aspectRatio);
+    canvas.height = 1440;
     const context = canvas.getContext('2d');
     if (!context) {
       reject(new Error('Unable to create the keychain artwork preview.'));
@@ -830,6 +831,7 @@ export function InteractivePhotoKeychain({
   const stageRef = useRef<HTMLDivElement>(null);
   const insertMaterialsRef = useRef<InsertMaterials | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const hasInitializedArtworkTextureRef = useRef(false);
   const targetRef = useRef({ ...INITIAL_ROTATION });
   const dragRef = useRef<KeychainDrag | null>(null);
   const activeRef = useRef(active);
@@ -858,7 +860,7 @@ export function InteractivePhotoKeychain({
     }
 
     stage.dataset.webgl = 'ready';
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
+    renderer.setPixelRatio(getInitialPreviewPixelRatio(2.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -889,7 +891,7 @@ export function InteractivePhotoKeychain({
     const keyLight = new THREE.DirectionalLight('#ffffff', 3.1);
     keyLight.position.set(-3.8, 5.2, 5.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.left = -4;
     keyLight.shadow.camera.right = 4;
     keyLight.shadow.camera.top = 5;
@@ -941,6 +943,10 @@ export function InteractivePhotoKeychain({
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(stage);
+    const cancelQualityRefinement = refinePreviewQualityWhenIdle(renderer, keyLight, 2.25, () => {
+      resize();
+      renderer.render(scene, camera);
+    });
 
     const animate = () => {
       animationFrame = window.requestAnimationFrame(animate);
@@ -955,6 +961,7 @@ export function InteractivePhotoKeychain({
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
+      cancelQualityRefinement();
       resizeObserver.disconnect();
       previewCaptureRef.current = null;
       rendererRef.current = null;
@@ -970,6 +977,11 @@ export function InteractivePhotoKeychain({
   useEffect(() => {
     const materials = insertMaterialsRef.current;
     if (!materials) return;
+    if (!hasInitializedArtworkTextureRef.current && !artwork) {
+      hasInitializedArtworkTextureRef.current = true;
+      return;
+    }
+    hasInitializedArtworkTextureRef.current = true;
     let cancelled = false;
     let nextTexture: THREE.CanvasTexture | undefined;
     let nextBackTexture: THREE.Texture | undefined;

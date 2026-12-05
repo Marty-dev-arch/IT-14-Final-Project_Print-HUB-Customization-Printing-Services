@@ -7,11 +7,15 @@ import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
 import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
 
-const InteractivePhotoKeychain = lazy(() => import('./InteractivePhotoKeychain').then((module) => ({ default: module.InteractivePhotoKeychain })));
+const importInteractivePhotoKeychain = () => import('./InteractivePhotoKeychain').then((module) => ({ default: module.InteractivePhotoKeychain }));
+let interactivePhotoKeychainModule: ReturnType<typeof importInteractivePhotoKeychain> | undefined;
+const loadInteractivePhotoKeychain = () => (interactivePhotoKeychainModule ??= importInteractivePhotoKeychain());
+const InteractivePhotoKeychain = lazy(loadInteractivePhotoKeychain);
 
 interface PhotoKeychainProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
   requestButtonLabel: string;
@@ -19,11 +23,11 @@ interface PhotoKeychainProductCardProps {
 
 const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, zoom: 1 };
 
-export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChange, onRequest, requestButtonLabel }: PhotoKeychainProductCardProps) {
+export function PhotoKeychainProductCard({ active, renderPreview, preloadPreview, onDraggingChange, onRequest, requestButtonLabel }: PhotoKeychainProductCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
-  const loadPreview = useDeferredPreview(active && renderPreview);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractivePhotoKeychain);
 
   const requestKeychain = () => {
     const preview = previewCaptureRef.current?.();

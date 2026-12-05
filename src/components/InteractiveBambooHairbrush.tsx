@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
+import { getInitialPreviewPixelRatio, refinePreviewQualityWhenIdle } from './threePreviewPerformance';
 
 interface InteractiveBambooHairbrushProps {
   active: boolean;
@@ -353,6 +354,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const engravingMaterialsRef = useRef<EngravingMaterials | null>(null);
   const engravingMeshesRef = useRef<EngravingMeshes | null>(null);
+  const hasInitializedEngravingTextureRef = useRef(false);
   const targetRef = useRef({ ...INITIAL_ROTATION });
   const dragRef = useRef<BrushDrag | null>(null);
   const activeRef = useRef(active);
@@ -381,7 +383,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
     }
 
     stage.dataset.webgl = 'ready';
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
+    renderer.setPixelRatio(getInitialPreviewPixelRatio(2.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -409,7 +411,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
     const keyLight = new THREE.DirectionalLight('#fff8e8', 3.05);
     keyLight.position.set(-3.8, 5.1, 5.2);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.left = -4;
     keyLight.shadow.camera.right = 4;
     keyLight.shadow.camera.top = 5;
@@ -446,6 +448,10 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(stage);
+    const cancelQualityRefinement = refinePreviewQualityWhenIdle(renderer, keyLight, 2.25, () => {
+      resize();
+      renderer.render(scene, camera);
+    });
 
     const animate = () => {
       animationFrame = window.requestAnimationFrame(animate);
@@ -460,6 +466,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
+      cancelQualityRefinement();
       resizeObserver.disconnect();
       rendererRef.current = null;
       engravingMaterialsRef.current = null;
@@ -476,6 +483,11 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
     const materials = engravingMaterialsRef.current;
     const meshes = engravingMeshesRef.current;
     if (!materials || !meshes) return;
+    if (!hasInitializedEngravingTextureRef.current && !engraving.text.trim()) {
+      hasInitializedEngravingTextureRef.current = true;
+      return;
+    }
+    hasInitializedEngravingTextureRef.current = true;
 
     Object.keys(meshes).forEach((placement) => {
       meshes[placement as BambooHairbrushPlacement].visible =

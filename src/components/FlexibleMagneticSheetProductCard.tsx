@@ -1,16 +1,21 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import {
-  InteractiveFlexibleMagneticSheet,
-  type KeychainPreviewCaptureRef,
-} from './InteractiveFlexibleMagneticSheet';
+import type { KeychainPreviewCaptureRef } from './InteractiveFlexibleMagneticSheet';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
 import { KeychainArtworkControls } from './KeychainArtworkControls';
+import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
+import { useDeferredPreview } from '../hooks/useDeferredPreview';
 import type { ChatDraftPayload } from '../types/domain';
+
+const importInteractiveFlexibleMagneticSheet = () => import('./InteractiveFlexibleMagneticSheet').then((module) => ({ default: module.InteractiveFlexibleMagneticSheet }));
+let interactiveFlexibleMagneticSheetModule: ReturnType<typeof importInteractiveFlexibleMagneticSheet> | undefined;
+const loadInteractiveFlexibleMagneticSheet = () => (interactiveFlexibleMagneticSheetModule ??= importInteractiveFlexibleMagneticSheet());
+const InteractiveFlexibleMagneticSheet = lazy(loadInteractiveFlexibleMagneticSheet);
 
 interface FlexibleMagneticSheetProductCardProps {
   active: boolean;
   renderPreview: boolean;
+  preloadPreview: boolean;
   onDraggingChange: (dragging: boolean) => void;
   onRequest: (draft: ChatDraftPayload) => void;
   requestButtonLabel: string;
@@ -21,6 +26,7 @@ const DEFAULT_ADJUSTMENT: MugArtworkAdjustment = { horizontal: 0, vertical: 0, z
 export function FlexibleMagneticSheetProductCard({
   active,
   renderPreview,
+  preloadPreview,
   onDraggingChange,
   onRequest,
   requestButtonLabel,
@@ -28,6 +34,7 @@ export function FlexibleMagneticSheetProductCard({
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
+  const loadPreview = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveFlexibleMagneticSheet);
 
   const requestMagneticSheet = () => {
     const artworkNote = artwork
@@ -43,14 +50,18 @@ export function FlexibleMagneticSheetProductCard({
   return (
     <article className="keychain-product-card flexible-magnetic-sheet-product-card" aria-label="Flexible magnetic sheet product card">
       <div className="keychain-product-card__preview-wrap flexible-magnetic-sheet-product-card__preview-wrap">
-        <InteractiveFlexibleMagneticSheet
-          active={active}
-          renderPreview={renderPreview}
-          artwork={artwork}
-          adjustment={adjustment}
-          previewCaptureRef={previewCaptureRef}
-          onDraggingChange={onDraggingChange}
-        />
+        {loadPreview ? (
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
+            <InteractiveFlexibleMagneticSheet
+              active={active}
+              renderPreview={loadPreview}
+              artwork={artwork}
+              adjustment={adjustment}
+              previewCaptureRef={previewCaptureRef}
+              onDraggingChange={onDraggingChange}
+            />
+          </Suspense>
+        ) : <ThreePreviewPlaceholder loading={active && renderPreview} />}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
           FLEXIBLE MAGNETIC SHEET

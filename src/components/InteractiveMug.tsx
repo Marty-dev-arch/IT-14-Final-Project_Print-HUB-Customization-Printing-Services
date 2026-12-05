@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
+import { getInitialPreviewPixelRatio, refinePreviewQualityWhenIdle } from './threePreviewPerformance';
 
 export interface MugPreviewCaptureRef {
   current: (() => string | undefined) | null;
@@ -198,7 +199,7 @@ export function InteractiveMug({
     }
 
     stage.dataset.webgl = 'ready';
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+    renderer.setPixelRatio(getInitialPreviewPixelRatio(1.8));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -229,7 +230,7 @@ export function InteractiveMug({
     keyLight.position.set(-3.8, 5.3, 4.8);
     keyLight.castShadow = true;
     keyLight.shadow.radius = 5;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.left = -3;
     keyLight.shadow.camera.right = 3;
     keyLight.shadow.camera.top = 3;
@@ -273,6 +274,10 @@ export function InteractiveMug({
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(stage);
+    const cancelQualityRefinement = refinePreviewQualityWhenIdle(renderer, keyLight, 1.8, () => {
+      resize();
+      renderer.render(scene, camera);
+    });
 
     const animate = () => {
       animationFrame = window.requestAnimationFrame(animate);
@@ -290,6 +295,7 @@ export function InteractiveMug({
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
+      cancelQualityRefinement();
       resizeObserver.disconnect();
       if (previewCaptureRef.current) previewCaptureRef.current = null;
       rendererRef.current = null;

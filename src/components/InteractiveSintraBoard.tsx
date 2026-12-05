@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
+import { getInitialPreviewPixelRatio, refinePreviewQualityWhenIdle } from './threePreviewPerformance';
 
 export type BoardOrientation = 'portrait' | 'landscape';
 
@@ -390,6 +391,7 @@ export function InteractiveSintraBoard({
   const printMaterialRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
   const holoMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
   const holoSurfaceRef = useRef<THREE.Mesh | null>(null);
+  const hasInitializedArtworkTextureRef = useRef(false);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const targetRef = useRef({ ...INITIAL_ROTATION });
   const dragRef = useRef<BoardDrag | null>(null);
@@ -419,7 +421,7 @@ export function InteractiveSintraBoard({
     }
 
     stage.dataset.webgl = 'ready';
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+    renderer.setPixelRatio(getInitialPreviewPixelRatio(1.8));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -447,7 +449,7 @@ export function InteractiveSintraBoard({
     const keyLight = new THREE.DirectionalLight('#ffffff', 3.6);
     keyLight.position.set(-3.8, 5.3, 4.8);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.left = -4;
     keyLight.shadow.camera.right = 4;
     keyLight.shadow.camera.top = 4;
@@ -508,6 +510,10 @@ export function InteractiveSintraBoard({
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(stage);
+    const cancelQualityRefinement = refinePreviewQualityWhenIdle(renderer, keyLight, 1.8, () => {
+      resize();
+      renderer.render(scene, camera);
+    });
 
     const animate = (time: number) => {
       animationFrame = window.requestAnimationFrame(animate);
@@ -524,6 +530,7 @@ export function InteractiveSintraBoard({
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
+      cancelQualityRefinement();
       resizeObserver.disconnect();
       previewCaptureRef.current = null;
       rendererRef.current = null;
@@ -541,6 +548,11 @@ export function InteractiveSintraBoard({
   useEffect(() => {
     const material = printMaterialRef.current;
     if (!material) return;
+    if (!hasInitializedArtworkTextureRef.current && !artwork) {
+      hasInitializedArtworkTextureRef.current = true;
+      return;
+    }
+    hasInitializedArtworkTextureRef.current = true;
 
     let cancelled = false;
     let nextTexture: THREE.CanvasTexture | undefined;
