@@ -471,7 +471,7 @@ export function ProfileSettingsPage() {
                         <p className="text-size-small mt-0.5">
                           {isSignedIn
                             ? t('Clears your active session on this browser.')
-                            : t('Sign in with Google to save favorites and inquiries.')}
+                            : t('Sign in with Google to save favorites and order requests.')}
                         </p>
                       </div>
                       {isSignedIn ? (

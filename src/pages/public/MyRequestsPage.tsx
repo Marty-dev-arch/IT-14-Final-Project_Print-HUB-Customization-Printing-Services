@@ -44,7 +44,7 @@ export function MyRequestsPage() {
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#568298]">{t('REQUEST TRACKING')}</p>
         <h1 className="mt-3 text-4xl font-bold tracking-[-0.045em] text-[#17242b] sm:text-5xl">{t('Your requests')}</h1>
         <p className="mt-4 text-base leading-7 text-[#687b84]">
-          {t('Check the status of your print and customization inquiries.')}
+          {t('Check the status of your print and customization requests.')}
         </p>
       </header>
 
@@ -55,7 +55,7 @@ export function MyRequestsPage() {
           </span>
           <h2 className="mt-5 text-2xl font-bold tracking-tight text-[#17242b]">{t('Sign in to see your requests')}</h2>
           <p className="mt-2 max-w-xl text-sm leading-6 text-[#687b84]">
-            {t('Your request history is private to your account. Sign in with the same account you used when sending your inquiry.')}
+            {t('Your request history is private to your account. Sign in with the same account you used to submit your order request.')}
           </p>
           <button
             type="button"
@@ -97,7 +97,7 @@ export function MyRequestsPage() {
             ) : (
               <div className="rounded-2xl border border-dashed border-[#cddce2] bg-white/70 px-6 py-9 text-center">
                 <p className="font-semibold text-[#263942]">{t('No pending requests right now')}</p>
-                <p className="mt-1 text-sm text-[#71838b]">{t('New inquiries you send will appear here.')}</p>
+                <p className="mt-1 text-sm text-[#71838b]">{t('New order requests you submit will appear here.')}</p>
                 <Link to="/services" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#137e9c] hover:text-[#095c73]">
                   {t('Browse services')} <ArrowRight size={15} aria-hidden="true" />
                 </Link>

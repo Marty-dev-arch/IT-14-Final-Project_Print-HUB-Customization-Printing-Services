@@ -222,7 +222,7 @@ export function ServiceRequestPage() {
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#eeeeee] pb-4 text-sm text-[#52707b]">
-            <span className="font-semibold text-[#1285a3]">{t('Custom service request')}</span>
+            <span className="font-semibold text-[#1285a3]">{t('Custom order request')}</span>
             <span className="hidden h-4 border-l border-[#dddddd] sm:block" aria-hidden="true" />
             <span>{t('Details confirmed directly with the shop')}</span>
           </div>

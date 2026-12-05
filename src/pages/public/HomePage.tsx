@@ -9,8 +9,8 @@ import {
   Gift,
   Layers,
   Magnet,
-  MessageSquare,
   Printer,
+  ShoppingBag,
   Sparkles,
 } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
@@ -51,7 +51,7 @@ function isShopOpenNow() {
 
 export function HomePage() {
   const { t } = useLanguage();
-  const { services, openInquiryChat, publicInquiryCount, customerSession, session } = useAppStore();
+  const { services, publicInquiryCount, customerSession, session } = useAppStore();
   const navigate = useNavigate();
   const [shopOpen, setShopOpen] = useState(isShopOpenNow);
   const isSignedIn = Boolean(customerSession || session);
@@ -114,11 +114,11 @@ export function HomePage() {
             </h1>
 
             <p className="text-size-regular home-hero-copy printula-rise printula-delay-1 mt-6 max-w-md">
-              {t('Lamination, souvenirs, documents, magnets, laser engraving, and mugs—reviewed directly by inquiry.')}
+              {t('Lamination, souvenirs, documents, magnets, laser engraving, and mugs—submit an order request online and track updates in your account.')}
             </p>
 
             <div className="printula-rise printula-delay-2 mt-8 flex flex-wrap items-center gap-4">
-              <Link id="hero-inquiry-cta" to={isSignedIn ? '/services' : '/login'} className="btn-printula">
+              <Link id="hero-services-cta" to={isSignedIn ? '/services' : '/login'} className="btn-printula">
                 {t(isSignedIn ? 'Explore Services' : 'Get Started')}
               </Link>
               <Link to={isSignedIn ? '/requests' : '/login'} className="btn-printula-soft">
@@ -270,21 +270,19 @@ export function HomePage() {
         </section>
       </ScrollReveal>
 
-      {/* Simple 3-Step Inquiry Process */}
+      {/* Simple 3-Step Order Request Process */}
       <ScrollReveal delayMs={80}>
         <section className="py-14 sm:py-16 lg:py-[4.375rem]">
         <div className="mx-auto grid max-w-[75rem] gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:items-start lg:gap-12">
           <div className="lg:col-span-4">
             <h2 className="heading-style-h2">
-              {t('How inquiries work')}
+              {t('How order requests work')}
             </h2>
             <p className="text-size-regular mt-4">
-              {t('Every project is confirmed directly with our shop team before printing begins.')}
+              {t('Choose a service, add your order details, and submit your request. Our team reviews it and updates you before production begins.')}
             </p>
             <div className="mt-6">
-              <button type="button" onClick={() => openInquiryChat()} className="btn-printula">
-                {t('Explore Services')}
-              </button>
+              <Link to="/services" className="btn-printula">{t('Browse Services')}</Link>
             </div>
           </div>
 
@@ -292,11 +290,11 @@ export function HomePage() {
             <ScrollReveal delayMs={0} className="h-full">
               <div className="h-full rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-6">
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#FFE73D] text-black">
-                  <MessageSquare className="h-6 w-6" aria-hidden="true" />
+                  <ShoppingBag className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">{t('Send specs')}</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Choose a service')}</h3>
                 <p className="text-size-small mt-2">
-                  {t('Choose a service and share size, quantity, and finish details.')}
+                  {t('Browse the catalog and select the size, quantity, finish, and other options for your order.')}
                 </p>
               </div>
             </ScrollReveal>
@@ -306,9 +304,9 @@ export function HomePage() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#8BF2FF] text-black">
                   <ClipboardCheck className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">{t('Direct reply')}</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Submit your request')}</h3>
                 <p className="text-size-small mt-2">
-                  {t('Our team reviews your message and responds with next steps.')}
+                  {t('Add your preferred date and upload artwork or files when needed, then send your order request.')}
                 </p>
               </div>
             </ScrollReveal>
@@ -318,9 +316,9 @@ export function HomePage() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#E0F2FE] text-black">
                   <Printer className="h-6 w-6" aria-hidden="true" />
                 </span>
-                <h3 className="heading-style-h5 mt-8">{t('Confirm & print')}</h3>
+                <h3 className="heading-style-h5 mt-8">{t('Track and fulfill')}</h3>
                 <p className="text-size-small mt-2">
-                  {t('Finalize details offline with the owner and start production.')}
+                  {t('Check your request status and updates in View Request. We’ll confirm the details before pickup or delivery.')}
                 </p>
               </div>
             </ScrollReveal>

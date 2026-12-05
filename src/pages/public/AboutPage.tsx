@@ -18,7 +18,7 @@ const VALUE_ITEMS = [
 
 export function AboutPage() {
   const { t } = useLanguage();
-  const { openInquiryChat, publicInquiryCount } = useAppStore();
+  const { publicInquiryCount } = useAppStore();
   const studioStats = [
     { value: '2023', label: 'Started in Mawab' },
     { value: '3 Years', label: 'Years Experience' },
@@ -41,9 +41,9 @@ export function AboutPage() {
             </p>
 
             <div className="printula-rise printula-delay-2 mt-8">
-              <button type="button" onClick={() => openInquiryChat()} className="btn-printula">
+              <Link to="/services" className="btn-printula">
                 {t('Explore Services')}
-              </button>
+              </Link>
             </div>
           </div>
 
@@ -148,7 +148,7 @@ export function AboutPage() {
                 <h3 className="heading-style-h5 mt-7">{t('Mission')}</h3>
                 <div className="my-5 h-px w-56 max-w-full bg-[var(--line)]" />
                 <p className="text-size-small max-w-xs">
-                  {t('Deliver reliable custom prints and keepsakes through clear communication and careful craft for every local inquiry.')}
+                  {t('Deliver reliable custom prints and keepsakes through clear communication and careful craft for every local order request.')}
                 </p>
               </div>
             </ScrollReveal>

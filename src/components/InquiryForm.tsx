@@ -872,7 +872,7 @@ export function InquiryForm({
             </span>
             <div>
               <h2 className="heading-style-h6">
-                {t(successTitle ?? (isContact ? 'Message Sent' : 'Inquiry Submitted'))}
+                {t(successTitle ?? (isContact ? 'Message Sent' : 'Order request submitted'))}
               </h2>
               <p className="font-mono-code text-xs text-[var(--ink-muted)]">
                 {submittedInquiry.referenceCode}
@@ -903,7 +903,7 @@ export function InquiryForm({
               </Link>
             )}
             <button type="button" onClick={handleReset} className="btn-lime-clean w-full">
-              {t(successTitle ? 'Start another request' : isContact ? 'Send Another Message' : 'New Inquiry')}
+              {t(successTitle ? 'Start another request' : isContact ? 'Send Another Message' : 'New order request')}
             </button>
           </div>
         </div>
@@ -1613,7 +1613,7 @@ export function InquiryForm({
             </div>
           )}
           <button type="submit" disabled={isSaving} className={`${submitClassName ?? 'btn-lime-clean w-full'} ${submitText && !isContact ? 'sm:w-1/2' : ''} disabled:cursor-wait disabled:opacity-60`}>
-            {t(isSaving ? 'Saving request…' : existingInquiry ? 'Save changes' : submitText ?? (isContact ? 'Send message' : 'Send inquiry'))}
+            {t(isSaving ? 'Saving request…' : existingInquiry ? 'Save changes' : submitText ?? (isContact ? 'Send message' : 'Submit order request'))}
           </button>
         </div>
       </div>

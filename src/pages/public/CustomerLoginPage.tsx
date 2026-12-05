@@ -920,8 +920,8 @@ export function CustomerLoginPage() {
       >
         <p className="text-sm leading-6 text-[var(--ink-muted)]">
           {t(legalModal === 'terms'
-            ? 'Inquiries submitted on RJ Print HUB are reviewed by our shop team in Mawab before job production begins.'
-            : 'Your name, mobile number, email, and uploaded files are used solely to review and fulfill your printing inquiries.')}
+            ? 'Order requests submitted on RJ Print HUB are reviewed by our shop team in Mawab before production begins.'
+            : 'Your name, mobile number, email, and uploaded files are used solely to review and fulfill your printing order requests.')}
         </p>
       </StudioModal>
 
