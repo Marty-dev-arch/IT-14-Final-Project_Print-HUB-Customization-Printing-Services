@@ -1,4 +1,5 @@
-import { ArrowUpRight, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { ReviewSlider } from '../../components/ReviewSlider';
 import { ScrollReveal } from '../../components/ScrollReveal';
@@ -11,24 +12,63 @@ const CONTACT_CARDS = [
     label: 'Give us a call',
     value: SHOP_PHONE,
     icon: Phone,
+    copyLabel: 'Copy phone number',
   },
   {
     id: 'email',
     label: 'Send us Email',
     value: SHOP_EMAIL,
     icon: Mail,
+    copyLabel: 'Copy email address',
   },
   {
     id: 'address',
     label: 'Our Location',
     value: SHOP_LOCATION,
     icon: MapPin,
+    copyLabel: 'Copy address',
   },
 ] as const;
+
+async function copyContactValue(value: string) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // Fall back for browsers that deny clipboard access.
+    }
+  }
+
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  field.select();
+  const copied = document.execCommand('copy');
+  field.remove();
+  if (!copied) throw new Error('Clipboard copy failed');
+}
 
 export function ContactPage() {
   const { t } = useLanguage();
   const { openInquiryChat } = useAppStore();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyMessage, setCopyMessage] = useState('');
+
+  async function handleCopy(card: (typeof CONTACT_CARDS)[number]) {
+    try {
+      await copyContactValue(card.value);
+      setCopiedId(card.id);
+      setCopyMessage(t('Copied to clipboard'));
+    } catch {
+      setCopiedId(null);
+      setCopyMessage(t('Could not copy. Select and copy the text manually.'));
+    }
+  }
+
   return (
     <div>
       <section className="py-14 sm:py-16 lg:py-[4.375rem]">
@@ -69,17 +109,23 @@ export function ContactPage() {
                             </p>
                           </div>
                         </div>
-                        <span
-                          className="inline-flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-[10px] bg-[var(--line)] text-black transition-colors duration-200 group-hover:bg-[#38BDF8]"
-                          aria-hidden="true"
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(card)}
+                          aria-label={t(copiedId === card.id ? 'Copied to clipboard' : card.copyLabel)}
+                          title={t(copiedId === card.id ? 'Copied to clipboard' : card.copyLabel)}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--line)] text-black transition-colors duration-200 hover:bg-[#38BDF8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
                         >
-                          <ArrowUpRight className="h-4 w-4" />
-                        </span>
+                          {copiedId === card.id
+                            ? <Check className="h-4 w-4" aria-hidden="true" />
+                            : <Copy className="h-4 w-4" aria-hidden="true" />}
+                        </button>
                       </div>
                     </ScrollReveal>
                   );
                 })}
               </div>
+              {copyMessage && <p role="status" aria-live="polite" className="mt-3 text-sm text-[#087fa1]">{copyMessage}</p>}
             </div>
 
             <div className="printula-scale-in printula-delay-2 flex items-start justify-center lg:col-span-7 lg:pt-16">
