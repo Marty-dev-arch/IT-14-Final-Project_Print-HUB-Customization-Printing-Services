@@ -2002,12 +2002,8 @@
   display: none;
 }
 
-/* Restore the layered previews for the last three 3D product cards. */
-.home-product-carousel__slide[aria-hidden='true']:is(
-  .home-product-carousel__slide--magnet,
-  .home-product-carousel__slide--flexible-sheet,
-  .home-product-carousel__slide--bamboo-hairbrush
-) {
+/* Restore layered previews only for the second-to-last 3D product card. */
+.home-product-carousel__slide--flexible-sheet[aria-hidden='true'] {
   display: grid;
 }
 
