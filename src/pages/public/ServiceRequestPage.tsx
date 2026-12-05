@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, PackageCheck } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ALL_SERVICES } from '../../data/services';
 import { InquiryForm } from '../../components/InquiryForm';
 import { ServiceReviewsSection } from '../../components/ServiceReviewsSection';
+import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../../data/mugPackagingOptions';
 import { getServiceOrderFields } from '../../data/serviceOrderFields';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
@@ -25,7 +25,7 @@ export function ServiceRequestPage() {
   const { serviceSlug } = useParams<{ serviceSlug?: string }>();
   const { services, customerSession } = useAppStore();
   const [shareNotice, setShareNotice] = useState('');
-  const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const [mugPackaging, setMugPackaging] = useState<MugPackagingOptionValue>('no-box');
   const [selectedSintraBoardSize, setSelectedSintraBoardSize] = useState('A4');
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const state = location.state as RequestPageState | null;
@@ -40,8 +40,6 @@ export function ServiceRequestPage() {
     : undefined;
   const sintraBoardSizeOptions = sintraBoardSizeField?.options ?? [];
   const defaultSintraBoardSize = sintraBoardSizeField?.defaultValue ?? sintraBoardSizeOptions[0] ?? 'A4';
-  const defaultServiceImage = ALL_SERVICES.find((item) => item.id === service?.id)?.imageSrc;
-  const hasCustomServiceImage = Boolean(service?.imageSrc && service.imageSrc !== defaultServiceImage);
   const draft = state?.draft ?? (routeService ? {
     text: `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`,
     quantity: 1,
@@ -51,18 +49,13 @@ export function ServiceRequestPage() {
     ? `${routeService.serviceName}\n${routeService.description}\n${routeService.inquiryGuidance}`
     : '';
   const initialMessage = draft && draft.text.trim() !== defaultDraftText.trim() ? draft.text : '';
-  const [mugImageSelection, setMugImageSelection] = useState<'no-box' | 'with-box' | 'service'>(() =>
-    isMugOrder && hasCustomServiceImage ? 'service' : 'no-box',
-  );
-
   useEffect(() => {
     setSelectedServiceId(routeService?.id ?? '');
   }, [location.key, routeService?.id]);
 
   useEffect(() => {
     setMugPackaging('no-box');
-    setMugImageSelection(isMugOrder && hasCustomServiceImage ? 'service' : 'no-box');
-  }, [location.key, service?.id, service?.imageSrc, isMugOrder, hasCustomServiceImage]);
+  }, [location.key, service?.id]);
 
   useEffect(() => {
     setSelectedSintraBoardSize(isSintraBoardOrder ? defaultSintraBoardSize : 'A4');
@@ -72,16 +65,10 @@ export function ServiceRequestPage() {
 
   const productTitle = service.serviceName;
   const priceGuide = isMugOrder
-    ? mugPackaging === 'with-box' ? '₱150 per mug' : '₱120 per mug'
+    ? `₱${getMugPackagingOption(mugPackaging).pricePhp} per mug`
     : service.id === 'document-printing' ? '₱5–₱10 per page' : service.pricePhp;
-  const mugPackagingOptions = [
-    { value: 'no-box', title: 'No Box', price: '₱120 per mug', image: '/products/mug-no-box.png' },
-    { value: 'with-box', title: 'With Box', price: '₱150 per mug', image: '/products/mug-with-box.jpg' },
-  ] as const;
   const serviceImage = isMugOrder
-    ? mugImageSelection === 'service' && hasCustomServiceImage
-      ? service.imageSrc!
-      : mugPackagingOptions.find((option) => option.value === mugPackaging)?.image ?? mugPackagingOptions[0].image
+    ? getMugPackagingOption(mugPackaging).image
     : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
   const shareUrl = `${window.location.origin}/services/${service.slug}`;
 
@@ -157,39 +144,25 @@ export function ServiceRequestPage() {
           </div>
           {isMugOrder ? (
             <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Mug packaging images')}>
-              {mugPackagingOptions.map((option) => {
-                const isSelected = mugImageSelection === option.value;
+              {MUG_PACKAGING_OPTIONS.map((option) => {
+                const isSelected = mugPackaging === option.value;
                 return (
                   <button
                     key={option.value}
                     type="button"
                     aria-pressed={isSelected}
                     aria-label={`${t('View')} ${t(option.title)} ${t('mug image')}`}
-                    onClick={() => { setMugPackaging(option.value); setMugImageSelection(option.value); }}
+                    onClick={() => setMugPackaging(option.value)}
                     className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${isSelected ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
                   >
                     <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
                       <img src={option.image} alt="" aria-hidden="true" className="h-full w-full object-contain" />
                     </span>
                     <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{t(option.title)}</span>
-                    <span className="mt-0.5 block text-[10px] text-[#68747a]">{option.price}</span>
+                    <span className="mt-0.5 block text-[10px] text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
                   </button>
                 );
               })}
-              {hasCustomServiceImage && (
-                <button
-                  type="button"
-                  aria-pressed={mugImageSelection === 'service'}
-                  aria-label={`${t('View')} ${t('Service image')}`}
-                  onClick={() => setMugImageSelection('service')}
-                  className={`w-24 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${mugImageSelection === 'service' ? 'border-[#0799bf] bg-[#eaf8fc]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9]'}`}
-                >
-                  <span className="flex h-[4.25rem] w-full items-center justify-center overflow-hidden rounded-md bg-white">
-                    <img src={service.imageSrc} alt="" aria-hidden="true" className="h-full w-full object-contain" />
-                  </span>
-                  <span className="mt-1.5 block text-xs font-semibold text-[#303030]">{t('Service image')}</span>
-                </button>
-              )}
             </div>
           ) : !isSintraBoardOrder ? (
             <div className="mt-3 flex items-center gap-3">

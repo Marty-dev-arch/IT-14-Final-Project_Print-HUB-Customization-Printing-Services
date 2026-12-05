@@ -12,6 +12,7 @@ import {
   validateInquiryDraft,
 } from '../lib/validation';
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
+import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
 import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
@@ -34,8 +35,8 @@ interface InquiryFormProps {
   showAddressControl?: boolean;
   showServiceOrderFields?: boolean;
   isMugOrder?: boolean;
-  selectedMugPackaging?: 'no-box' | 'with-box';
-  onMugPackagingChange?: (packaging: 'no-box' | 'with-box') => void;
+  selectedMugPackaging?: MugPackagingOptionValue;
+  onMugPackagingChange?: (packaging: MugPackagingOptionValue) => void;
   onBoardSizeChange?: (size: string) => void;
   onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
@@ -233,9 +234,9 @@ export function InquiryForm({
   const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
   const [addressChooserOpen, setAddressChooserOpen] = useState(false);
   const [addingAddress, setAddingAddress] = useState(false);
-  const [localMugPackaging, setLocalMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const [localMugPackaging, setLocalMugPackaging] = useState<MugPackagingOptionValue>('no-box');
   const mugPackaging = selectedMugPackaging ?? localMugPackaging;
-  const mugPricePerUnit = mugPackaging === 'with-box' ? 150 : 120;
+  const mugPricePerUnit = getMugPackagingOption(mugPackaging).pricePhp;
   const mugQuantity = Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1)));
   const mugEstimatedTotal = mugPricePerUnit * mugQuantity;
   const mugOrderCardClass = 'rounded-xl border border-[#e5e7eb] bg-white p-4 shadow-sm';
@@ -658,13 +659,13 @@ export function InquiryForm({
     }));
   }
 
-  function handleMugPackagingChange(packaging: 'no-box' | 'with-box') {
+  function handleMugPackagingChange(packaging: MugPackagingOptionValue) {
     setLocalMugPackaging(packaging);
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: {
         ...(current[draft.serviceId] ?? activeServiceFieldValues),
-        mugPackaging: packaging === 'with-box' ? 'With Box' : 'No Box',
+        mugPackaging: getMugPackagingOption(packaging).title,
       },
     }));
     onMugPackagingChange?.(packaging);
@@ -718,7 +719,7 @@ export function InquiryForm({
       ? [
           'Product: Quaff Mug - Customize',
           'Mug specifications: 8 cm diameter · 9.5 cm tall; 20 × 8 cm curved wrap print area',
-          `Mug packaging: ${mugPackaging === 'no-box' ? 'No Box (₱120 per mug)' : 'With Box (₱150 per mug)'}`,
+          `Mug packaging: ${t(getMugPackagingOption(mugPackaging).title)} (₱${mugPricePerUnit} per mug)`,
           `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
           `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
           `Estimated product total: ₱${mugEstimatedTotal}`,
@@ -1133,14 +1134,11 @@ export function InquiryForm({
             {!serviceOrderFields.some((field) => field.key === 'mugPackaging') && !selectedService?.orderFormConfigured && <fieldset className={`${mugOrderCardClass} space-y-3`}>
               <legend className="text-sm font-semibold text-[#222222]">{t('Mug Packaging')}</legend>
               <div className="grid gap-2.5 sm:grid-cols-2">
-                {([
-                  { value: 'no-box', title: 'No Box', price: '₱120 per mug', image: '/products/mug-no-box.png' },
-                  { value: 'with-box', title: 'With Box', price: '₱150 per mug', image: '/products/mug-with-box.jpg' },
-                ] as const).map((option) => (
+                {MUG_PACKAGING_OPTIONS.map((option) => (
                   <label key={option.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${mugPackaging === option.value ? 'border-[#0799bf] bg-[#eaf8fd]' : 'border-[#dedede] bg-white hover:border-[#9dcfe0]'}`}>
                     <img src={option.image} alt="" aria-hidden="true" className="h-14 w-14 shrink-0 rounded-lg border border-[#e7e7e7] bg-white object-contain" />
                     <input type="radio" name="mugPackaging" value={option.value} checked={mugPackaging === option.value} onChange={() => handleMugPackagingChange(option.value)} className="h-4 w-4 shrink-0 accent-[#0799bf]" />
-                    <span className="min-w-0"><span className="block text-sm font-semibold text-[#333333]">{t(option.title)}</span><span className="mt-1 block text-xs text-[#6b7280]">{option.price}</span></span>
+                    <span className="min-w-0"><span className="block text-sm font-semibold text-[#333333]">{t(option.title)}</span><span className="mt-1 block text-xs text-[#6b7280]">₱{option.pricePhp} {t('per mug')}</span></span>
                   </label>
                 ))}
               </div>
@@ -1281,7 +1279,7 @@ export function InquiryForm({
                   && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    {field.kind !== 'checkbox' && (field.key === 'boardSize' && isSintraBoardOrder ? (
+                    {field.kind !== 'checkbox' && ((field.key === 'boardSize' && isSintraBoardOrder) || (field.key === 'mugPackaging' && isMugOrder) ? (
                       <span id={`${fieldId}-label`} className="text-sm font-semibold text-[#222222]">
                         {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
                       </span>
@@ -1315,6 +1313,30 @@ export function InquiryForm({
                                 </span>
                               </span>
                               <span className={`text-xs font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.key === 'mugPackaging' && isMugOrder ? (
+                      <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {MUG_PACKAGING_OPTIONS.map((option) => {
+                          const selected = mugPackaging === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              aria-label={`${t(option.title)}, ₱${option.pricePhp} ${t('per mug')}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleMugPackagingChange(option.value)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
+                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                              </span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
+                              <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
                             </button>
                           );
                         })}
