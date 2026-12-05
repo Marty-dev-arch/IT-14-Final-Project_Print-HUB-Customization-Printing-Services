@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HelpCircle,
+  Images,
   LogOut,
   Settings,
   Menu,
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
   { to: '/messages', label: 'Messages / Chat', icon: DuotoneMessageIcon },
   { to: '/clients', label: 'Customer Records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services Setup', icon: Wrench, ownerOnly: true },
+  { to: '/blog-photos', label: 'Blog Photos', icon: Images },
   { to: '/users', label: 'User Management', icon: UserRound },
 ] as const;
 
@@ -74,6 +76,11 @@ const GUIDE_SECTIONS = [
     id: 'services',
     title: 'Services Setup',
     body: 'Owners can change service names, descriptions, categories, prices, reservation fees, appearance, and customer visibility. Numeric base prices update automatic inquiry estimates.',
+  },
+  {
+    id: 'blog-photos',
+    title: 'Blog Photos',
+    body: 'Owners can upload optimized studio or product photos, add captions and alt text, publish or hide photos, and remove them from the customer Blog page.',
   },
 ] as const;
 

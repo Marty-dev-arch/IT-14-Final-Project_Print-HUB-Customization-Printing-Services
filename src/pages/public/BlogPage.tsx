@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { CtaBanner } from '../../components/CtaBanner';
 import { ScrollReveal } from '../../components/ScrollReveal';
@@ -8,16 +8,37 @@ import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PRINT_GUIDES, type GuideCategory, type PrintGuide } from '../../data/guides';
 import { SERVICE_BY_ID } from '../../data/services';
+import { apiUrl } from '../../lib/api';
 
 type FilterTab = 'All Blog' | GuideCategory;
 
 const BLOG_TABS: readonly FilterTab[] = ['All Blog', 'Design', 'Printing', 'Keepsakes'];
+
+type BlogPhoto = { id: string; imageUrl: string; caption: string; altText: string };
 
 export function BlogPage() {
   const { t } = useLanguage();
   const { openInquiryChat, isAuthenticated, openSignInPrompt } = useAppStore();
   const [activeTab, setActiveTab] = useState<FilterTab>('All Blog');
   const [selectedGuide, setSelectedGuide] = useState<PrintGuide | null>(null);
+  const [studioPhotos, setStudioPhotos] = useState<BlogPhoto[]>([]);
+  const [photosUnavailable, setPhotosUnavailable] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(apiUrl('/api/blog-photos'), { signal: controller.signal, credentials: 'omit' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Blog photos are unavailable.');
+        const payload = await response.json() as { photos?: BlogPhoto[] };
+        setStudioPhotos(Array.isArray(payload.photos) ? payload.photos : []);
+        setPhotosUnavailable(false);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setPhotosUnavailable(true);
+      });
+    return () => controller.abort();
+  }, []);
 
   const visibleGuides =
     activeTab === 'All Blog'
@@ -71,6 +92,25 @@ export function BlogPage() {
               })}
             </div>
           </div>
+
+          {studioPhotos.length > 0 && (
+            <section aria-labelledby="studio-photos-heading" className="mt-10">
+              <h2 id="studio-photos-heading" className="heading-style-h4">{t('From the print studio')}</h2>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {studioPhotos.map((photo) => (
+                  <figure key={photo.id} className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)]">
+                    <div className="aspect-[4/3] overflow-hidden bg-white">
+                      <img src={photo.imageUrl} alt={photo.altText || ''} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    </div>
+                    {photo.caption && <figcaption className="px-4 py-3 text-sm leading-5 text-[var(--ink-muted)]">{photo.caption}</figcaption>}
+                  </figure>
+                ))}
+              </div>
+            </section>
+          )}
+          {photosUnavailable && studioPhotos.length === 0 && (
+            <p className="mt-6 text-center text-sm text-[var(--ink-muted)]" role="status">{t('Studio photos are temporarily unavailable.')}</p>
+          )}
 
           <ScrollReveal>
             <div className="mt-12 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">

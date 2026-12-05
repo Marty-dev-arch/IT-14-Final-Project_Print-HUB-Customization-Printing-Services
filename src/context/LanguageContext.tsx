@@ -194,6 +194,8 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Ask about a service, share your requirements, or follow up on a request. Our shop team will reply in the chat.': 'Magtanong tungkol sa serbisyo, ibahagi ang kailangan mo, o mag-follow up sa kahilingan. Sasagot ang aming team sa chat.',
   'For a quicker answer, include the service name, quantity, size, and preferred date if you know them.': 'Para mas mabilis kaming makatulong, ilagay ang pangalan ng serbisyo, dami, sukat, at gustong petsa kung alam mo na.',
   'Insights from the print studio': 'Mga kaalaman mula sa print studio',
+  'From the print studio': 'Mula sa print studio',
+  'Studio photos are temporarily unavailable.': 'Pansamantalang hindi available ang mga larawan ng studio.',
   'Filter print guides by topic': 'Salain ang mga gabay ayon sa paksa',
   'All Blog': 'Lahat ng Gabay',
   'Design': 'Disenyo',

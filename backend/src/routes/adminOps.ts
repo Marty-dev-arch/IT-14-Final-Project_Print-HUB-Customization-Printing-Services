@@ -294,6 +294,121 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     },
   );
 
+  router.get(
+    '/blog-photos',
+    async (_req, res) => {
+      const photos = await store.listBlogPhotos();
+      res.json({ photos });
+    },
+  );
+
+  router.post(
+    '/blog-photos',
+    async (req: AuthenticatedAdminRequest, res) => {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? req.body as Record<string, unknown>
+        : {};
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+      const caption = cleanText(body.caption);
+      const altText = cleanText(body.altText);
+      if (!imageDataUrl.startsWith('data:image/') || imageDataUrl.length > 700_000 || !isAllowedServiceImage(imageDataUrl)) {
+        res.status(400).json({ error: 'Choose a valid JPG, PNG, or WebP image up to 450 KB after optimization.' });
+        return;
+      }
+      if (caption.length > 200 || altText.length > 300 || !isSafeText(caption) || !isSafeText(altText)) {
+        res.status(400).json({ error: 'Caption must be 200 characters or less and alt text 300 characters or less.' });
+        return;
+      }
+
+      let imageUrl: string;
+      try {
+        imageUrl = await store.savePublicImage('blog', imageDataUrl);
+      } catch (error) {
+        res.status(502).json({ error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.' });
+        return;
+      }
+      try {
+        const photo = await store.createBlogPhoto({ imageUrl, caption, altText, published: true });
+        try {
+          await store.appendActivityLog({
+            actorType: 'admin', actorId: req.admin!.id, actorIdentity: req.admin!.email,
+            category: 'blog', action: 'BLOG_PHOTO_PUBLISHED', description: 'Published a photo on the Blog page.',
+            targetType: 'blog_photo', targetId: photo.id, metadata: { caption },
+          });
+        } catch (error) {
+          console.warn('[backend] Blog photo published but activity log could not be saved.', error);
+        }
+        res.status(201).json({ photo });
+      } catch (error) {
+        try { await store.deletePublicImage(imageUrl); } catch { /* Keep the original save error actionable. */ }
+        res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to publish this photo. Please try again.' });
+      }
+    },
+  );
+
+  router.patch(
+    '/blog-photos/:id',
+    async (req: AuthenticatedAdminRequest, res) => {
+      const rawId = req.params.id;
+      const id = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? req.body as Record<string, unknown>
+        : {};
+      if (!isValidId(id) || typeof body.published !== 'boolean') {
+        res.status(400).json({ error: 'Choose a valid photo and publication status.' });
+        return;
+      }
+      const photo = await store.setBlogPhotoPublished(id, body.published);
+      if (!photo) {
+        res.status(404).json({ error: 'This blog photo could not be found.' });
+        return;
+      }
+      try {
+        await store.appendActivityLog({
+          actorType: 'admin', actorId: req.admin!.id, actorIdentity: req.admin!.email,
+          category: 'blog', action: photo.published ? 'BLOG_PHOTO_PUBLISHED' : 'BLOG_PHOTO_UNPUBLISHED',
+          description: `${photo.published ? 'Published' : 'Unpublished'} a Blog page photo.`,
+          targetType: 'blog_photo', targetId: photo.id, metadata: {},
+        });
+      } catch (error) {
+        console.warn('[backend] Blog photo updated but activity log could not be saved.', error);
+      }
+      res.json({ photo });
+    },
+  );
+
+  router.delete(
+    '/blog-photos/:id',
+    async (req: AuthenticatedAdminRequest, res) => {
+      const rawId = req.params.id;
+      const id = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
+      if (!isValidId(id)) {
+        res.status(400).json({ error: 'Photo ID is invalid.' });
+        return;
+      }
+      const photo = await store.deleteBlogPhoto(id);
+      if (!photo) {
+        res.status(404).json({ error: 'This blog photo could not be found.' });
+        return;
+      }
+      try {
+        await store.deletePublicImage(photo.imageUrl);
+      } catch (error) {
+        console.warn('[backend] Blog photo removed, but its image file could not be cleaned up.', error);
+      }
+      try {
+        await store.appendActivityLog({
+          actorType: 'admin', actorId: req.admin!.id, actorIdentity: req.admin!.email,
+          category: 'blog', action: 'BLOG_PHOTO_REMOVED', description: 'Removed a photo from the Blog page.',
+          targetType: 'blog_photo', targetId: photo.id, metadata: {},
+        });
+      } catch (error) {
+        console.warn('[backend] Blog photo removed but activity log could not be saved.', error);
+      }
+      res.json({ ok: true });
+    },
+  );
+
   router.patch(
     '/services/:id',
     requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
@@ -309,7 +424,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       let serviceToSave = service;
       if (service.imageSrc?.startsWith('data:image/')) {
         try {
-          serviceToSave = { ...service, imageSrc: await store.saveServiceImage(service.id, service.imageSrc) };
+          serviceToSave = { ...service, imageSrc: await store.savePublicImage(service.id, service.imageSrc) };
         } catch (error) {
           console.error('[backend] Service image upload failed.', {
             serviceId: service.id,

@@ -3,6 +3,7 @@ import { AdminShell } from './components/AdminShell';
 import { AdminAuthProvider } from './context/AdminAuthContext';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { BlogPhotosPage } from './pages/BlogPhotosPage';
 import { LoginPage } from './pages/LoginPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { OrderRequestPage } from './pages/OrderRequestPage';
@@ -25,6 +26,7 @@ export function App() {
           <Route path="/sessions" element={<Navigate to="/settings?tab=sessions" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/services-setup" element={<ServicesSetupPage />} />
+          <Route path="/blog-photos" element={<BlogPhotosPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

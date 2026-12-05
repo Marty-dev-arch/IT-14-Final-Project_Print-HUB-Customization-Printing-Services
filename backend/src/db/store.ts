@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   ActivityLogRecord,
+  BlogPhotoRecord,
   AdminRecord,
   AdminSessionRecord,
   BackendStore,
@@ -335,6 +336,7 @@ interface LocalSnapshot {
   activityLogs: ActivityLogRecord[];
   securityLogs: SecurityLogRecord[];
   reviews: ReviewRecord[];
+  blogPhotos: BlogPhotoRecord[];
   rateLimits: Record<string, { count: number; resetAt: string }>;
 }
 
@@ -352,6 +354,7 @@ const EMPTY_SNAPSHOT: LocalSnapshot = {
   activityLogs: [],
   securityLogs: [],
   reviews: [],
+  blogPhotos: [],
   rateLimits: {},
 };
 
@@ -496,10 +499,12 @@ export class LocalFileStore implements BackendStore {
     }));
   }
 
-  async saveServiceImage(_serviceId: string, imageDataUrl: string): Promise<string> {
+  async savePublicImage(_folder: string, imageDataUrl: string): Promise<string> {
     if (!decodeServiceImageDataUrl(imageDataUrl)) throw new Error('The image could not be uploaded. Choose a valid JPG, PNG, or WebP image and try again.');
     return imageDataUrl;
   }
+
+  async deletePublicImage(_imageUrl: string): Promise<void> {}
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {
     this.data.serviceOverrides[service.id] = structuredClone(service);
@@ -1867,6 +1872,37 @@ export class LocalFileStore implements BackendStore {
     this.persist();
     return record;
   }
+
+  async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {
+    return [...(this.data.blogPhotos ?? [])]
+      .filter((photo) => !publishedOnly || photo.published)
+      .sort((first, second) => new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime());
+  }
+
+  async createBlogPhoto(input: { imageUrl: string; caption: string; altText: string; published: boolean }): Promise<BlogPhotoRecord> {
+    const now = new Date().toISOString();
+    const photo: BlogPhotoRecord = { id: crypto.randomUUID(), ...input, createdAt: now, updatedAt: now };
+    this.data.blogPhotos = [photo, ...(this.data.blogPhotos ?? [])];
+    this.persist();
+    return photo;
+  }
+
+  async setBlogPhotoPublished(id: string, published: boolean): Promise<BlogPhotoRecord | null> {
+    const photo = this.data.blogPhotos.find((item) => item.id === id);
+    if (!photo) return null;
+    photo.published = published;
+    photo.updatedAt = new Date().toISOString();
+    this.persist();
+    return { ...photo };
+  }
+
+  async deleteBlogPhoto(id: string): Promise<BlogPhotoRecord | null> {
+    const index = this.data.blogPhotos.findIndex((photo) => photo.id === id);
+    if (index < 0) return null;
+    const [photo] = this.data.blogPhotos.splice(index, 1);
+    this.persist();
+    return photo ?? null;
+  }
 }
 
 function mapAdminRow(row: Record<string, unknown>): AdminRecord {
@@ -1889,6 +1925,18 @@ function mapAdminRow(row: Record<string, unknown>): AdminRecord {
     pinLockedUntil: (row.pin_locked_until as string | null) ?? null,
     lastLoginAt: (row.last_login_at as string | null) ?? null,
     createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+function mapBlogPhotoRow(row: Record<string, unknown>): BlogPhotoRecord {
+  return {
+    id: String(row.id),
+    imageUrl: String(row.image_url ?? ''),
+    caption: String(row.caption ?? ''),
+    altText: String(row.alt_text ?? ''),
+    published: Boolean(row.published),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -2059,11 +2107,11 @@ export class SupabaseStore implements BackendStore {
     return this.serviceImageBucketReady;
   }
 
-  async saveServiceImage(serviceId: string, imageDataUrl: string): Promise<string> {
+  async savePublicImage(folder: string, imageDataUrl: string): Promise<string> {
     const image = decodeServiceImageDataUrl(imageDataUrl);
     if (!image) throw new Error('The image could not be uploaded. Choose a valid JPG, PNG, or WebP image and try again.');
     await this.ensureServiceImageBucket();
-    const objectPath = `${serviceId}/${crypto.randomUUID()}.${image.extension}`;
+    const objectPath = `${folder}/${crypto.randomUUID()}.${image.extension}`;
     const { error } = await this.db.storage.from(SERVICE_IMAGE_BUCKET).upload(objectPath, image.bytes, {
       cacheControl: '31536000',
       contentType: image.mimeType,
@@ -2071,6 +2119,22 @@ export class SupabaseStore implements BackendStore {
     });
     if (error) throw new Error('The image could not be uploaded. Check your connection and try again.');
     return this.db.storage.from(SERVICE_IMAGE_BUCKET).getPublicUrl(objectPath).data.publicUrl;
+  }
+
+  async deletePublicImage(imageUrl: string): Promise<void> {
+    if (imageUrl.startsWith('data:image/')) return;
+    let objectPath = '';
+    try {
+      const parsed = new URL(imageUrl);
+      const marker = `/storage/v1/object/public/${SERVICE_IMAGE_BUCKET}/`;
+      const markerIndex = parsed.pathname.indexOf(marker);
+      if (markerIndex < 0) return;
+      objectPath = decodeURIComponent(parsed.pathname.slice(markerIndex + marker.length));
+    } catch {
+      return;
+    }
+    const { error } = await this.db.storage.from(SERVICE_IMAGE_BUCKET).remove([objectPath]);
+    if (error) throw new Error('The image could not be removed from storage.');
   }
 
   async saveServiceOverride(service: ServiceRecord): Promise<void> {
@@ -3906,6 +3970,40 @@ export class SupabaseStore implements BackendStore {
           : input.avatarUrl,
       createdAt: String(data.created_at),
     };
+  }
+
+  async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {
+    const baseQuery = this.db.from('blog_photos').select('*');
+    const query = publishedOnly ? baseQuery.eq('published', true) : baseQuery;
+    const { data, error } = await query.order('created_at', { ascending: false });
+    if (error) throw new Error('Unable to load blog photos.');
+    return (data ?? []).map((row) => mapBlogPhotoRow(row));
+  }
+
+  async createBlogPhoto(input: { imageUrl: string; caption: string; altText: string; published: boolean }): Promise<BlogPhotoRecord> {
+    const { data, error } = await this.db.from('blog_photos').insert({
+      image_url: input.imageUrl,
+      caption: input.caption,
+      alt_text: input.altText,
+      published: input.published,
+    }).select('*').single();
+    if (error || !data) throw new Error('Unable to save this blog photo. Please try again.');
+    return mapBlogPhotoRow(data);
+  }
+
+  async setBlogPhotoPublished(id: string, published: boolean): Promise<BlogPhotoRecord | null> {
+    const { data, error } = await this.db.from('blog_photos').update({
+      published,
+      updated_at: new Date().toISOString(),
+    }).eq('id', id).select('*').maybeSingle();
+    if (error) throw new Error('Unable to update this blog photo. Please try again.');
+    return data ? mapBlogPhotoRow(data) : null;
+  }
+
+  async deleteBlogPhoto(id: string): Promise<BlogPhotoRecord | null> {
+    const { data, error } = await this.db.from('blog_photos').delete().eq('id', id).select('*').maybeSingle();
+    if (error) throw new Error('Unable to remove this blog photo. Please try again.');
+    return data ? mapBlogPhotoRow(data) : null;
   }
 }
 

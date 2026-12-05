@@ -275,6 +275,11 @@ export function createPublicRouter(store: BackendStore): Router {
     res.json({ overrides });
   });
 
+  router.get('/blog-photos', async (_req, res) => {
+    const photos = await store.listBlogPhotos(true);
+    res.json({ photos });
+  });
+
   router.get('/reviews', async (_req, res) => {
     const reviews = await store.listReviews();
     res.json({ reviews });

@@ -242,10 +242,25 @@ export interface ReviewRecord {
   createdAt: string;
 }
 
+export interface BlogPhotoRecord {
+  id: string;
+  imageUrl: string;
+  caption: string;
+  altText: string;
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BackendStore {
   getServices(): Promise<ServiceRecord[]>;
   getServiceOverrides(): Promise<ServiceRecord[]>;
-  saveServiceImage(serviceId: string, imageDataUrl: string): Promise<string>;
+  savePublicImage(folder: string, imageDataUrl: string): Promise<string>;
+  deletePublicImage(imageUrl: string): Promise<void>;
+  listBlogPhotos(publishedOnly?: boolean): Promise<BlogPhotoRecord[]>;
+  createBlogPhoto(input: { imageUrl: string; caption: string; altText: string; published: boolean }): Promise<BlogPhotoRecord>;
+  setBlogPhotoPublished(id: string, published: boolean): Promise<BlogPhotoRecord | null>;
+  deleteBlogPhoto(id: string): Promise<BlogPhotoRecord | null>;
   saveServiceOverride(service: ServiceRecord): Promise<void>;
   listAdmins(): Promise<AdminRecord[]>;
   listCustomerAccounts(search?: string): Promise<CustomerAccountRecord[]>;
