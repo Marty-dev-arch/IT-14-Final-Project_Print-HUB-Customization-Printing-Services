@@ -310,7 +310,6 @@ export function OrderRequestPage() {
     return [{ src: response.imageDataUrl, fileName: getAttachmentName(response.imageDataUrl, suppliedName) }];
   });
 
-  const filters: RequestFilter[] = ['All', 'Pending', 'Answered', 'Completed', 'Cancelled'];
   const statusCards = [
     { status: 'Pending' as const, value: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
     { status: 'Answered' as const, label: 'To Create', value: counts.Answered, icon: MessageSquare, color: 'text-[#477497]' },
@@ -370,21 +369,6 @@ export function OrderRequestPage() {
               className="h-10 w-full rounded-full border border-[#DCE8ED] bg-white pl-10 pr-4 text-sm text-[#151515] placeholder:text-[#858585] focus:border-[#0799bf]"
             />
           </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2 border-b border-[#DCE8ED] px-5 py-3 sm:px-6" role="group" aria-label="Filter requests by status">
-          {filters.map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setFilter(status)}
-              aria-pressed={filter === status}
-              className={`rounded-full border px-3.5 py-1.5 text-xs transition-colors ${filter === status ? 'border-[#0799bf] bg-[#E4F8FC] font-semibold text-[#087fa1]' : 'border-[#DCE8ED] bg-white text-[#667982] hover:bg-[#F5FAFC]'}`}
-            >
-              {statusLabel(status)}
-              <span className="ml-1.5 opacity-75">{counts[status]}</span>
-            </button>
-          ))}
         </div>
 
         {error && requests.length === 0 ? (
