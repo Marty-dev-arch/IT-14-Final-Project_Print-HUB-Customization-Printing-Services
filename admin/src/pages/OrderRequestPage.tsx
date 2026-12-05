@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ChatImageAttachment } from '../components/ChatImageAttachment';
-import { Archive, Check, ClipboardCheck, Clock3, Download, FileText, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
+import { Archive, Check, ChevronRight, ClipboardCheck, Clock3, Download, FileText, MessageSquare, Search, ShoppingBag, UserRound, X } from 'lucide-react';
 import { apiRequest, formatDateTime, SERVICE_NAMES } from '../lib/api';
 import { notifyAdminNotificationCountsChanged } from '../lib/adminNotificationEvents';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -344,7 +344,10 @@ export function OrderRequestPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#667982]">{'label' in card ? card.label : statusLabel(card.status)}</span>
-                <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 text-[#9BAEB5] transition-transform duration-200 group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" aria-hidden="true" />
+                </span>
               </div>
               <p className="mt-2 text-2xl font-bold tracking-tight text-[#151515] tabular-nums">{card.value}</p>
             </button>
