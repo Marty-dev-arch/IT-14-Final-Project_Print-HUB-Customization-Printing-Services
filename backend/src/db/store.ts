@@ -1876,9 +1876,9 @@ export class LocalFileStore implements BackendStore {
     return record;
   }
 
-  async listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]> {
+  async listServiceReviews(serviceId?: string): Promise<ServiceReviewRecord[]> {
     return [...(this.data.serviceReviews ?? [])]
-      .filter((review) => review.serviceId === serviceId)
+      .filter((review) => !serviceId || review.serviceId === serviceId)
       .sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
   }
 
@@ -4015,11 +4015,11 @@ export class SupabaseStore implements BackendStore {
     };
   }
 
-  async listServiceReviews(serviceId: string): Promise<ServiceReviewRecord[]> {
-    const { data, error } = await this.db.from('service_reviews')
-      .select('*')
-      .eq('service_id', serviceId)
-      .order('created_at', { ascending: false });
+  async listServiceReviews(serviceId?: string): Promise<ServiceReviewRecord[]> {
+    const baseQuery = this.db.from('service_reviews').select('*');
+    const { data, error } = serviceId
+      ? await baseQuery.eq('service_id', serviceId).order('created_at', { ascending: false })
+      : await baseQuery.order('created_at', { ascending: false });
     if (error) throw new Error('Unable to load service reviews.');
     return (data ?? []).map((row) => mapServiceReviewRow(row));
   }

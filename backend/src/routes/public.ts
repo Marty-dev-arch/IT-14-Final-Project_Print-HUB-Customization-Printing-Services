@@ -341,11 +341,12 @@ export function createPublicRouter(store: BackendStore): Router {
 
   router.get('/service-reviews', async (req, res) => {
     const serviceId = cleanText(req.query.serviceId);
-    if (!isValidId(serviceId)) {
+    const includeAllServices = cleanText(req.query.scope) === 'all';
+    if (!includeAllServices && !isValidId(serviceId)) {
       res.status(400).json({ error: 'Choose a valid service.' });
       return;
     }
-    const reviews = await store.listServiceReviews(serviceId);
+    const reviews = await store.listServiceReviews(includeAllServices ? undefined : serviceId);
     const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
     res.json({
       averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
