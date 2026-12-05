@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Banknote, CalendarDays, Eye, LockKeyhole, Mail, MapPin, PackageCheck, Pencil, Phone, Search, ShoppingBag, X } from 'lucide-react';
+import { Eye, LockKeyhole, Pencil, Search, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -62,13 +62,6 @@ export function ClientsPage() {
   ) ?? [];
   const hasLegacyCompletedOrder = completedHistory.length === 0 && selectedDetail?.client.orderStatus === 'Done';
   const historyCount = completedHistory.length || (hasLegacyCompletedOrder ? 1 : 0);
-  const totalItemsOrdered = completedHistory.length
-    ? completedHistory.reduce((sum, inquiry) => sum + (inquiry.quantity ?? 1), 0)
-    : hasLegacyCompletedOrder ? selectedDetail?.client.quantity ?? 1 : 0;
-  const totalSpent = completedHistory.length
-    ? completedHistory.reduce((sum, inquiry) => sum + (inquiry.totalPrice ?? 0), 0)
-    : hasLegacyCompletedOrder ? selectedDetail?.client.totalPrice ?? 0 : 0;
-  const mostRecentOrder = completedHistory[0] ?? null;
   const detailProfile = selectedDetail?.profile;
   const detailStatus = detailLoading && !detailProfile
     ? 'Loading'
@@ -77,13 +70,13 @@ export function ClientsPage() {
   function renderCompletedOrder(inquiry: InquiryItem) {
     const serviceName = SERVICE_NAMES[inquiry.serviceId] || inquiry.serviceId;
     return (
-      <li key={inq.id} className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
+      <li key={inquiry.id} className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">
-              {inq.referenceCode} · {serviceName}
+            <p className="text-xs font-semibold text-[#667982]">
+              {inquiry.referenceCode} · {serviceName}
             </p>
-            {inq.orderItem && <p className="mt-1 font-semibold text-[#151515]">{inq.orderItem}</p>}
+            {inquiry.orderItem && <p className="mt-1 font-semibold text-[#151515]">{inquiry.orderItem}</p>}
           </div>
           <span className="inline-flex shrink-0 rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
         </div>
@@ -389,7 +382,7 @@ export function ClientsPage() {
                       {selectedDetail.client.notes && <p className="mt-3 border-t border-[#F0F5F7] pt-3 text-xs text-[#667982]">{selectedDetail.client.notes}</p>}
                     </li>
                   )}
-                  {completedHistory.map((inq) => renderInquiryCard(inq, true))}
+                  {completedHistory.map((inq) => renderCompletedOrder(inq))}
                 </ul>
               )}
             </section>

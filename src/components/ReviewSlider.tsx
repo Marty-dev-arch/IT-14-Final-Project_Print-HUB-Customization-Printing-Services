@@ -81,68 +81,12 @@ export function ReviewSlider() {
       openSignInPrompt();
       return;
     }
-    if (cleanQuote.length < 8) {
-      setFormError('Please write a short review message.');
-      return;
-    }
-
-    const roleLabel = 'Verified Customer';
-    let created: CustomerReview = {
-      id: `rev-${Date.now()}`,
-      author: cleanAuthor,
-      initials: computeInitials(cleanAuthor),
-      role: roleLabel,
-      quote: cleanQuote,
-      rating,
-      avatarUrl: customerSession?.avatarDataUrl,
-      createdAt: new Date().toISOString(),
-    };
-
-    if (!(typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom'))) {
-      setSubmitting(true);
-      try {
-        const res = await fetch(apiUrl('/api/reviews'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            author: cleanAuthor,
-            role: roleLabel,
-            quote: cleanQuote,
-            rating,
-            avatarUrl: customerSession?.avatarDataUrl,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { review?: CustomerReview };
-          if (data.review) created = data.review;
-        }
-      } catch {
-        // Fallback to local state when offline
-      } finally {
-        setSubmitting(false);
-      }
-    }
-
-    const nextReviews = [created, ...reviews];
-    setReviews(nextReviews);
-    try {
-      window.localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(nextReviews));
-    } catch {
-      // Ignore storage quota errors in restricted contexts
-    }
-
-    setActiveIndex(0);
-    setSelectedId(created.id);
-    setAuthor(customerSession?.fullName ?? '');
-    setQuote('');
-    setRating(5);
-    setFormError(null);
-    setIsAdding(false);
+    navigate('/requests');
   }
 
   const defaultLeadId = reviews[activeIndex]?.id ?? '';
-  const highlightedId = hoveredId ?? selectedId ?? defaultLeadId;
-  const selectedIndex = selectedId ? reviews.findIndex((item) => item.id === selectedId) : -1;
+  const highlightedId = hoveredId ?? selectedReviewId ?? defaultLeadId;
+  const selectedIndex = selectedReviewId ? reviews.findIndex((item) => item.id === selectedReviewId) : -1;
   const currentNumber = total > 0 ? Math.max(1, (selectedIndex >= 0 ? selectedIndex : activeIndex) + 1) : 0;
   const progressWidth = total > 0 ? `${(currentNumber / total) * 100}%` : '0%';
 
@@ -212,32 +156,21 @@ export function ReviewSlider() {
 
                       <span className="mt-8 flex w-full items-end justify-between gap-3">
                         <span className="flex items-center gap-3">
-                          {(() => {
-                            const displayAvatar =
-                              review.avatarUrl ||
-                              (customerSession?.avatarDataUrl &&
-                                review.author.trim().toLowerCase() ===
-                                customerSession.fullName.trim().toLowerCase()
-                                ? customerSession.avatarDataUrl
-                                : undefined);
-                            return displayAvatar ? (
-                              <img
-                                src={displayAvatar}
-                                alt={review.author}
-                                className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
-                              />
-                            ) : (
-                              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
-                                {review.initials}
-                              </span>
-                            );
-                          })()}
+                          {review.authorAvatarUrl ? (
+                            <img
+                              src={review.authorAvatarUrl}
+                              alt={review.authorName}
+                              className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
+                            />
+                          ) : (
+                            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
+                              {review.authorName.trim().slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
                           <span className="block">
-                            <span className="heading-style-h6 block">{review.author}</span>
-                            <span className="block text-[11px] text-[var(--ink-subtle)]">
-                              {review.role === 'Google Signed-In Client'
-                                ? 'Verified Customer'
-                                : review.role}
+                            <span className="heading-style-h6 block">{review.authorName}</span>
+                            <span className="block text-xs text-[var(--ink-subtle)]">
+                              Verified customer
                             </span>
                           </span>
                         </span>

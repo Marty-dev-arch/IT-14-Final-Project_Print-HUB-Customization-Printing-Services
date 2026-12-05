@@ -14,7 +14,6 @@ import {
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
 import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
 import { KEYCHAIN_SIZE_OPTIONS, type KeychainSizeValue } from '../data/keychainSizeOptions';
-import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
