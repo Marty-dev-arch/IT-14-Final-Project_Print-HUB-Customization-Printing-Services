@@ -76,6 +76,37 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
   return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
 }
 
+function withSintraBoardFields(service: ServiceItem): ServiceOrderField[] {
+  const configuredFields = service.orderFields ?? [];
+  const configuredBoardSize = configuredFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
+  const boardSizeOptions = configuredBoardSize?.options?.length
+    ? configuredBoardSize.options
+    : catalogSizes(service, ['A4', 'A3', '8×10 in']);
+  const boardSizeField: ServiceOrderField = {
+    ...(configuredBoardSize ?? {}),
+    key: 'boardSize',
+    label: 'Board size',
+    kind: 'select',
+    options: boardSizeOptions,
+    required: true,
+    defaultValue: configuredBoardSize?.defaultValue && boardSizeOptions.includes(configuredBoardSize.defaultValue)
+      ? configuredBoardSize.defaultValue
+      : boardSizeOptions[0],
+  };
+  const remainingFields = configuredFields.filter((field) =>
+    field.key !== 'boardSize'
+      && field.key !== 'boardThickness'
+      && field.key !== 'holographicFinish'
+      && !['board thickness', 'holographic finish'].includes(field.label.trim().toLowerCase())
+      && !isPreferredDateField(field),
+  );
+  const fallbackFields: ServiceOrderField[] = [
+    select('orientation', 'Orientation', ['Portrait', 'Landscape']),
+    artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
+  ];
+  return completeLegacyFields(service, [boardSizeField, ...(remainingFields.length ? remainingFields : fallbackFields)]);
+}
+
 function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
   const configuredFields = service.orderFields ?? [];
   const managedKeys = new Set([
@@ -113,6 +144,7 @@ function catalogSizes(service: ServiceItem, fallback: string[]) {
 export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[] {
   if (!service) return [];
   if (service.id === 'document-printing') return withDocumentPrintFields(service);
+  if (service.id === 'sintra-board') return withSintraBoardFields(service);
   if (service.orderFormConfigured) return (service.orderFields ?? []).filter((field) => !isPreferredDateField(field));
   if (service.orderFields?.length) {
     return completeLegacyFields(service, service.orderFields);
@@ -151,13 +183,7 @@ export function getServiceOrderFields(service?: ServiceItem): ServiceOrderField[
     case 'document-printing':
       return withDocumentPrintFields(service);
     case 'sintra-board':
-      return [
-        select('boardSize', 'Board size', catalogSizes(service, ['A4', 'A3', '8×10 in'])),
-        select('orientation', 'Orientation', ['Portrait', 'Landscape']),
-        text('boardThickness', 'Board thickness', 'Enter a thickness or write “Please advise.”', true),
-        select('holographicFinish', 'Holographic finish', ['No', 'Yes']),
-        artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
-      ];
+      return withSintraBoardFields(service);
     case 'laser-engraving':
       return [
         select('engravingItem', 'Item to engrave', ['Bamboo hairbrush', 'Bamboo pen', 'Plaque', 'Other']),

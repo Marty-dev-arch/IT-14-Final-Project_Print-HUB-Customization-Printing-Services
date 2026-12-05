@@ -12,6 +12,7 @@ import {
   validateInquiryDraft,
 } from '../lib/validation';
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
+import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
@@ -35,6 +36,7 @@ interface InquiryFormProps {
   isMugOrder?: boolean;
   selectedMugPackaging?: 'no-box' | 'with-box';
   onMugPackagingChange?: (packaging: 'no-box' | 'with-box') => void;
+  onBoardSizeChange?: (size: string) => void;
   onServiceChange?: (serviceId: string) => void;
   existingInquiry?: Inquiry;
   onSubmitted?: (inquiry: Inquiry) => void;
@@ -175,6 +177,7 @@ export function InquiryForm({
   isMugOrder: initialIsMugOrder = false,
   selectedMugPackaging,
   onMugPackagingChange,
+  onBoardSizeChange,
   onServiceChange,
   existingInquiry,
   onSubmitted,
@@ -250,6 +253,7 @@ export function InquiryForm({
   );
   const isMugOrder = showServiceOrderFields && draft.serviceId === 'mug-customization';
   const isDocumentPrintingOrder = showServiceOrderFields && draft.serviceId === 'document-printing';
+  const isSintraBoardOrder = showServiceOrderFields && draft.serviceId === 'sintra-board';
 
   useEffect(() => {
     if (addressChooserOpen) {
@@ -445,6 +449,7 @@ export function InquiryForm({
 
   function handleServiceFieldChange(key: string, value: string) {
     if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
+    if (key === 'boardSize') onBoardSizeChange?.(value);
     const nextValues = {
       ...(serviceFieldValues[draft.serviceId] ?? activeServiceFieldValues),
       [key]: value,
@@ -1260,7 +1265,7 @@ export function InquiryForm({
           <section className={`${mugOrderCardClass} space-y-4`} aria-labelledby={`service-order-fields-title-${mode}`}>
             <header>
               <h3 id={`service-order-fields-title-${mode}`} className="text-base font-semibold text-[#222222]">{t('Service options')}</h3>
-              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(selectedService.inquiryGuidance)}</p>
+              <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(isSintraBoardOrder ? 'Choose a board size and orientation, then describe or attach your artwork.' : selectedService.inquiryGuidance)}</p>
             </header>
             <div className="grid gap-4 sm:grid-cols-2">
               {renderedServiceOrderFields.map((field) => {
@@ -1273,10 +1278,45 @@ export function InquiryForm({
                   && !(field.requiredWithoutArtwork && hasAttachedArtwork);
                 return (
                   <div key={field.key} className={`flex min-w-0 flex-col gap-2 ${field.kind === 'textarea' || field.kind === 'artwork' ? 'sm:col-span-2' : ''}`}>
-                    {field.kind !== 'checkbox' && <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
-                      {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
-                    </label>}
-                    {field.kind === 'checkbox' ? (
+                    {field.kind !== 'checkbox' && (field.key === 'boardSize' && isSintraBoardOrder ? (
+                      <span id={`${fieldId}-label`} className="text-sm font-semibold text-[#222222]">
+                        {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                      </span>
+                    ) : (
+                      <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
+                        {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
+                      </label>
+                    ))}
+                    {field.key === 'boardSize' && isSintraBoardOrder ? (
+                      <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                        {field.options?.map((option) => {
+                          const visual = getSintraBoardSizeVisual(option);
+                          const selected = fieldValue === option;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              aria-label={`${t('Select board size')} ${t(option)}`}
+                              aria-pressed={selected}
+                              aria-invalid={Boolean(fieldError)}
+                              aria-describedby={fieldError ? `${fieldId}-error` : undefined}
+                              onClick={() => handleServiceFieldChange(field.key, option)}
+                              className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
+                            >
+                              <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
+                                <span
+                                  className="block max-h-[90%] max-w-[82%] overflow-hidden rounded-[2px] border-[3px] border-white bg-white shadow-[0_2px_7px_rgba(22,52,62,0.22)]"
+                                  style={{ height: `${visual.thumbnailHeightPx}px`, aspectRatio: visual.aspectRatio }}
+                                >
+                                  <img src={selectedService.imageSrc || '/services/sintra-board.jpg'} alt="" aria-hidden="true" className="h-full w-full object-cover" />
+                                </span>
+                              </span>
+                              <span className={`text-xs font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : field.kind === 'checkbox' ? (
                       <label htmlFor={fieldId} className={`flex min-h-11 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm text-[#333333] ${fieldError ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}>
                         <input id={fieldId} name={field.key} type="checkbox" checked={fieldValue === 'true'} onChange={(event) => handleServiceFieldChange(field.key, event.target.checked ? 'true' : 'false')} aria-invalid={Boolean(fieldError)} aria-required={fieldRequired} className="h-4 w-4 accent-[#0799bf]" />
                         <span>{t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}</span>
@@ -1331,7 +1371,7 @@ export function InquiryForm({
                     {field.kind === 'artwork' && uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
                     {field.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
                     {field.kind === 'artwork' && <p className="text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>}
-                    {fieldError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
+                    {fieldError && <p id={`${fieldId}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
                   </div>
                 );
               })}

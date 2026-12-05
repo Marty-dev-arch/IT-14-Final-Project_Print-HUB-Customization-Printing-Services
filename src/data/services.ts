@@ -118,7 +118,7 @@ const DEFAULT_SERVICES: readonly ServiceItem[] = [
     imageSrc: '/services/sintra-board.jpg',
     sizeNote: 'A4 · A3 · 8×10 in',
     description: 'Lightweight, vibrant boards for signs, displays, and events.',
-    inquiryGuidance: 'Choose board size, thickness, and attach your photo or design.',
+    inquiryGuidance: 'Choose a board size and orientation, then describe or attach your artwork.',
     isActive: true,
   },
   {

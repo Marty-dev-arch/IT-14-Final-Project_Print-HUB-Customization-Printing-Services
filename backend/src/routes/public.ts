@@ -1216,6 +1216,40 @@ export function createPublicRouter(store: BackendStore): Router {
     );
     const configuredDocumentPrintNotes = configuredServiceFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
     const configuredDocumentPrintArtwork = configuredServiceFields.find((field) => field.kind === 'artwork');
+    const configuredSintraBoardSize = configuredServiceFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
+    const sintraCatalogSizes = selectedService?.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean).filter((size) => !/custom|ask about|made to|sizes vary/i.test(size)) ?? [];
+    const sintraBoardSizeOptions = configuredSintraBoardSize?.options?.length
+      ? configuredSintraBoardSize.options
+      : sintraCatalogSizes.length ? sintraCatalogSizes : ['A4', 'A3', '8×10 in'];
+    const sintraRemainingFields = configuredServiceFields.filter((field) =>
+      field.key !== 'boardSize'
+        && field.key !== 'boardThickness'
+        && field.key !== 'holographicFinish'
+        && !['board thickness', 'holographic finish'].includes(field.label.trim().toLowerCase())
+        && field.key !== 'preferredDate'
+        && !field.label.trim().toLowerCase().startsWith('preferred date'),
+    );
+    const sintraFallbackFields: ServiceOrderFieldRecord[] = [
+      { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Portrait', 'Landscape'], required: true },
+      { key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', placeholder: 'Describe the artwork, text, or display use.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+    ];
+    const sintraFields: ServiceOrderFieldRecord[] = [
+      {
+        ...(configuredSintraBoardSize ?? {}),
+        key: 'boardSize',
+        label: 'Board size',
+        kind: 'select',
+        options: sintraBoardSizeOptions,
+        required: true,
+        defaultValue: configuredSintraBoardSize?.defaultValue && sintraBoardSizeOptions.includes(configuredSintraBoardSize.defaultValue)
+          ? configuredSintraBoardSize.defaultValue
+          : sintraBoardSizeOptions[0],
+      },
+      ...(sintraRemainingFields.length ? sintraRemainingFields : sintraFallbackFields),
+    ];
+    if (!sintraFields.some((field) => field.kind === 'artwork')) {
+      sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: false, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
+    }
     const selectedServiceOrderFields: ServiceOrderFieldRecord[] = selectedServiceId === 'document-printing' && selectedService
       ? [
           { key: 'paperType', label: 'Paper Type', kind: 'select' as const, options: ['A2', 'A4', 'A3', 'Short', 'Long'], required: true },
@@ -1243,9 +1277,9 @@ export function createPublicRouter(store: BackendStore): Router {
             helperText: 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP.',
           },
         ]
-      : selectedService?.orderFormConfigured
-        ? [...configuredServiceFields]
-        : configuredServiceFields;
+      : selectedServiceId === 'sintra-board' && selectedService
+        ? sintraFields
+        : [...configuredServiceFields];
     for (let index = selectedServiceOrderFields.length - 1; index >= 0; index -= 1) {
       const field = selectedServiceOrderFields[index];
       if (field?.key === 'preferredDate' || field?.label.trim().toLowerCase().startsWith('preferred date')) {
@@ -1266,7 +1300,10 @@ export function createPublicRouter(store: BackendStore): Router {
         const answer = raw as Record<string, unknown>;
         const key = typeof answer.key === 'string' ? answer.key : '';
         const label = typeof answer.label === 'string' ? answer.label.trim().toLowerCase() : '';
-        return key !== 'preferredDate' && !label.startsWith('preferred date');
+        return key !== 'preferredDate'
+          && !(selectedServiceId === 'sintra-board' && ['boardThickness', 'holographicFinish'].includes(key))
+          && !label.startsWith('preferred date')
+          && !(selectedServiceId === 'sintra-board' && ['board thickness', 'holographic finish'].includes(label));
       })
       : [];
     const submittedOrderValues = new Map(rawOrderAnswers.flatMap((raw) => {
@@ -1276,6 +1313,14 @@ export function createPublicRouter(store: BackendStore): Router {
         ? [[answer.key, answer.value] as const]
         : [];
     }));
+    const submittedMessage = cleanText(body.message);
+    const savedMessage = selectedServiceId === 'sintra-board'
+      ? submittedMessage.split(/\r?\n/)
+        .filter((line) => !/^\s*[•*-]?\s*(?:board thickness|holographic finish)\s*:/i.test(line))
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+      : submittedMessage;
     if (!selectedService?.orderFormConfigured && hasLegacyServiceFields && selectedServiceId === 'mug-customization' && !selectedServiceOrderFields.some((field) => field.key === 'mugPackaging')) {
       selectedServiceOrderFields.push({
         key: 'mugPackaging',
@@ -1330,9 +1375,9 @@ export function createPublicRouter(store: BackendStore): Router {
     }
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
-      body.orderFieldAnswers,
+      selectedServiceId === 'sintra-board' ? rawOrderAnswers : body.orderFieldAnswers,
       Boolean(sanitizedAttachment?.startsWith('data:')),
-      Boolean(selectedService && selectedServiceId !== 'document-printing' && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
+      Boolean(selectedService && !['document-printing', 'sintra-board'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
     if (configuredAnswers.error) {
       res.status(400).json({ error: configuredAnswers.error });
@@ -1367,7 +1412,7 @@ export function createPublicRouter(store: BackendStore): Router {
         contactInfo,
         email: signedInCustomer?.email ?? (cleanText(body.email) || undefined),
         serviceId: cleanText(body.serviceId),
-        message: cleanText(body.message),
+        message: savedMessage,
         referenceCode: typeof body.referenceCode === 'string' ? cleanText(body.referenceCode) : undefined,
         submissionKey: submissionKey || undefined,
         avatarUrl: signedInCustomer?.avatarUrl ?? sanitizeAvatarUrl(body.avatarUrl),

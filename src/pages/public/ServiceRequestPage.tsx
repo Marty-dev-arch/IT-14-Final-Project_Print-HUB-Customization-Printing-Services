@@ -4,11 +4,13 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { ALL_SERVICES } from '../../data/services';
 import { InquiryForm } from '../../components/InquiryForm';
 import { ServiceReviewsSection } from '../../components/ServiceReviewsSection';
+import { getServiceOrderFields } from '../../data/serviceOrderFields';
 import { InquiryConfirmationDialog } from './InquiryConfirmationPage';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { ChatDraftPayload } from '../../types/domain';
 import type { Inquiry } from '../../types/domain';
+import { getSintraBoardSizeVisual } from '../../lib/sintraBoardSizeVisual';
 import './service-request-page.css';
 
 interface RequestPageState {
@@ -24,6 +26,7 @@ export function ServiceRequestPage() {
   const { services, customerSession } = useAppStore();
   const [shareNotice, setShareNotice] = useState('');
   const [mugPackaging, setMugPackaging] = useState<'no-box' | 'with-box'>('no-box');
+  const [selectedSintraBoardSize, setSelectedSintraBoardSize] = useState('A4');
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const state = location.state as RequestPageState | null;
   const routeService = services.find((item) => item.id === state?.serviceId)
@@ -31,6 +34,12 @@ export function ServiceRequestPage() {
   const [selectedServiceId, setSelectedServiceId] = useState(routeService?.id ?? '');
   const service = services.find((item) => item.id === selectedServiceId) ?? routeService;
   const isMugOrder = service?.id === 'mug-customization';
+  const isSintraBoardOrder = service?.id === 'sintra-board';
+  const sintraBoardSizeField = isSintraBoardOrder
+    ? getServiceOrderFields(service).find((field) => field.key === 'boardSize')
+    : undefined;
+  const sintraBoardSizeOptions = sintraBoardSizeField?.options ?? [];
+  const defaultSintraBoardSize = sintraBoardSizeField?.defaultValue ?? sintraBoardSizeOptions[0] ?? 'A4';
   const defaultServiceImage = ALL_SERVICES.find((item) => item.id === service?.id)?.imageSrc;
   const hasCustomServiceImage = Boolean(service?.imageSrc && service.imageSrc !== defaultServiceImage);
   const draft = state?.draft ?? (routeService ? {
@@ -54,6 +63,10 @@ export function ServiceRequestPage() {
     setMugPackaging('no-box');
     setMugImageSelection(isMugOrder && hasCustomServiceImage ? 'service' : 'no-box');
   }, [location.key, service?.id, service?.imageSrc, isMugOrder, hasCustomServiceImage]);
+
+  useEffect(() => {
+    setSelectedSintraBoardSize(isSintraBoardOrder ? defaultSintraBoardSize : 'A4');
+  }, [isSintraBoardOrder, defaultSintraBoardSize, location.key]);
 
   if (!service || !draft) return <Navigate to="/services" replace />;
 
@@ -118,11 +131,29 @@ export function ServiceRequestPage() {
       <div className="service-request-article grid min-w-0 grid-cols-1 gap-4 lg:gap-4">
         <section aria-label={t('Product preview')} className="service-request-preview-panel min-w-0 rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:p-6">
           <div className="service-request-preview-frame flex aspect-square max-h-[38rem] items-center justify-center overflow-hidden rounded-sm border border-[#eeeeee] bg-[#fafafa]">
-            <img
-              src={serviceImage}
-              alt={isMugOrder ? `${productTitle} — ${t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')}` : `${productTitle} ${t('preview')}`}
-              className="h-full w-full object-contain"
-            />
+            {isSintraBoardOrder ? (
+              <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(145deg,#f8fbfc,#edf4f6)] p-3 sm:p-5">
+                <div
+                  className="relative max-h-[92%] max-w-[88%] overflow-hidden rounded-[3px] border-[7px] border-white bg-white shadow-[0_16px_34px_rgba(34,61,72,0.22)] sm:border-[9px]"
+                  style={{ height: `${getSintraBoardSizeVisual(selectedSintraBoardSize).previewHeightPercent}%`, aspectRatio: getSintraBoardSizeVisual(selectedSintraBoardSize).aspectRatio }}
+                >
+                  <img
+                    src={serviceImage}
+                    alt={`${productTitle}, ${t(selectedSintraBoardSize)} board preview`}
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="absolute bottom-2 right-2 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-[#087fa1] shadow-sm">
+                    {t(selectedSintraBoardSize)}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <img
+                src={serviceImage}
+                alt={isMugOrder ? `${productTitle} — ${t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')}` : `${productTitle} ${t('preview')}`}
+                className="h-full w-full object-contain"
+              />
+            )}
           </div>
           {isMugOrder ? (
             <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={t('Mug packaging images')}>
@@ -160,7 +191,7 @@ export function ServiceRequestPage() {
                 </button>
               )}
             </div>
-          ) : (
+          ) : !isSintraBoardOrder ? (
             <div className="mt-3 flex items-center gap-3">
               <div className="h-16 w-16 overflow-hidden rounded-sm border-2 border-[#0799bf] bg-[#fafafa] p-1">
                 <img src={serviceImage} alt="" aria-hidden="true" className="h-full w-full object-contain" />
@@ -170,7 +201,7 @@ export function ServiceRequestPage() {
                 <p className="mt-0.5 text-xs text-[#777777]">{t('Your 3D preview is included with the request.')}</p>
               </div>
             </div>
-          )}
+          ) : null}
         </section>
 
         <section className="service-request-details min-w-0 rounded-md border border-[#e6e6e6] bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.06)] sm:p-5 lg:p-6" aria-label={t('Service request details')}>
@@ -280,6 +311,7 @@ export function ServiceRequestPage() {
               isMugOrder={isMugOrder}
               selectedMugPackaging={mugPackaging}
               onMugPackagingChange={setMugPackaging}
+              onBoardSizeChange={setSelectedSintraBoardSize}
               onServiceChange={setSelectedServiceId}
               messageLabel={isMugOrder ? 'Instruction (Optional)' : undefined}
               submitText={t(customerSession ? 'Request Now' : 'Sign Up')}
