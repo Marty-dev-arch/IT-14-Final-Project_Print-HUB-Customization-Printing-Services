@@ -43,7 +43,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChan
     <article className="keychain-product-card" aria-label="Custom photo keychain product card">
       <div className="keychain-product-card__preview-wrap">
         {loadPreview ? (
-          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading />}>
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractivePhotoKeychain
               active={active}
               renderPreview={renderPreview}
@@ -54,7 +54,7 @@ export function PhotoKeychainProductCard({ active, renderPreview, onDraggingChan
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder imageSrc="/services/custom-keychains.jpg" loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={active && renderPreview} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

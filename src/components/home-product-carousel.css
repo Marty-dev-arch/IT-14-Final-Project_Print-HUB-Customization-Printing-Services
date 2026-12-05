@@ -673,20 +673,7 @@
   pointer-events: none;
 }
 
-.interactive-three-placeholder img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 7%;
-  object-fit: contain;
-  opacity: .82;
-}
-
 .interactive-three-placeholder span {
-  position: absolute;
-  left: 50%;
-  bottom: 18%;
-  transform: translateX(-50%);
   border-radius: 999px;
   background: rgb(255 255 255 / 90%);
   padding: .45rem .8rem;

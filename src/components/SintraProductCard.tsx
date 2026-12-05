@@ -49,7 +49,7 @@ export function SintraProductCard({ active, renderPreview, onDraggingChange, onR
     <article className="sintra-product-card" aria-label="Custom A4 Sintra board product card">
       <div className="sintra-product-card__preview-wrap">
         {loadPreview ? (
-          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/sintra-board.jpg" loading />}>
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveSintraBoard
               active={active}
               renderPreview={renderPreview}
@@ -63,7 +63,7 @@ export function SintraProductCard({ active, renderPreview, onDraggingChange, onR
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder imageSrc="/services/sintra-board.jpg" loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={active && renderPreview} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

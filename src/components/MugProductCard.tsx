@@ -42,7 +42,7 @@ export function MugProductCard({ active, renderPreview, onDraggingChange, onRequ
     <article className="mug-product-card" aria-label="Quaff Mug - Customize product card">
       <div className="mug-product-card__preview-wrap">
         {loadPreview ? (
-          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/products/mug-no-box.png" loading />}>
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveMug
               active={active}
               renderPreview={renderPreview}
@@ -53,7 +53,7 @@ export function MugProductCard({ active, renderPreview, onDraggingChange, onRequ
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder imageSrc="/products/mug-no-box.png" loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={active && renderPreview} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />

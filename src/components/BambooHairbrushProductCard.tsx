@@ -62,11 +62,11 @@ export function BambooHairbrushProductCard({
     <article className="keychain-product-card bamboo-hairbrush-product-card" aria-label="Custom bamboo hairbrush product card">
       <div className="keychain-product-card__preview-wrap bamboo-hairbrush-product-card__preview-wrap">
         {loadPreview ? (
-          <Suspense fallback={<ThreePreviewPlaceholder imageSrc="/services/laser-engraving.jpg" loading />}>
+          <Suspense fallback={<ThreePreviewPlaceholder loading />}>
             <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder imageSrc="/services/laser-engraving.jpg" loading={active && renderPreview} />
+          <ThreePreviewPlaceholder loading={active && renderPreview} />
         )}
         <span className="mug-product-card__preview-label" aria-hidden="true">
           <Sparkles size={13} aria-hidden="true" />
