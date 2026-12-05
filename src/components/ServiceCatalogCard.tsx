@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Heart } from 'lucide-react';
+import { ArrowRight, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -124,6 +124,9 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
               </>
             )}
           </div>
+          <span className="service-catalog-card__arrow" aria-hidden="true">
+            <ArrowRight size={19} strokeWidth={2} />
+          </span>
         </footer>
       </div>
     </article>

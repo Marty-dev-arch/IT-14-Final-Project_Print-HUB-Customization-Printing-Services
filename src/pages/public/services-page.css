@@ -512,18 +512,48 @@
   min-height: 58px;
   flex: none;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 10px;
   border-top: 1px solid #e7edef;
 }
 
 .service-catalog-card__price {
   display: grid;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   grid-template-columns: auto 1fr;
   align-items: baseline;
   column-gap: 6px;
+}
+
+.service-catalog-card__arrow {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #e7f7fb;
+  color: #078caf;
+  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
+}
+
+.service-catalog-card:hover .service-catalog-card__arrow,
+.service-catalog-card:focus-within .service-catalog-card__arrow {
+  background: #35b9df;
+  color: #10262d;
+}
+
+.service-catalog-card__arrow svg {
+  transition: transform 180ms ease;
+}
+
+.service-catalog-card:hover .service-catalog-card__arrow svg,
+.service-catalog-card:focus-within .service-catalog-card__arrow svg {
+  transform: rotate(-45deg);
 }
 
 .service-catalog-card__price > span {
@@ -859,6 +889,11 @@
     margin-top: 5px;
   }
 
+  .service-catalog-card__arrow {
+    width: 36px;
+    height: 36px;
+  }
+
   .service-catalog-card__price strong {
     font-size: 16px;
   }
@@ -903,6 +938,11 @@
   .service-catalog-card__footer {
     min-height: 52px;
     gap: 5px;
+  }
+
+  .service-catalog-card__arrow {
+    width: 34px;
+    height: 34px;
   }
 
   .service-catalog-card__price strong {
@@ -955,6 +995,8 @@
   .service-catalog-card,
   .service-catalog-card__image,
   .service-catalog-card__favorite,
+  .service-catalog-card__arrow,
+  .service-catalog-card__arrow svg,
   .what-we-print-filters button,
   .home-services-showcase__view-all,
   .home-services-showcase__more {
