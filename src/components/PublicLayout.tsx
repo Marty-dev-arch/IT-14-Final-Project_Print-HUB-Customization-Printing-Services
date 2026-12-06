@@ -66,6 +66,7 @@ export function PublicLayout() {
     && ['addresses', 'password'].includes(new URLSearchParams(location.search).get('tab') ?? '');
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   useEffect(() => {
+    setHeaderHidden(false);
     const matchedTitle =
       ROUTE_TITLES[location.pathname] ??
       (location.pathname.startsWith('/services/') ? 'Service details — Print HUB' : 'Print HUB');
@@ -241,7 +242,7 @@ export function PublicLayout() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className={`relative z-40 bg-transparent py-3.5 transition-transform duration-300 ease-out lg:sticky lg:top-0 ${headerHidden ? 'lg:-translate-y-full' : 'lg:translate-y-0'}`}>
+      <header className={`sticky top-0 z-40 bg-transparent py-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none focus-within:translate-y-0 ${headerHidden ? '-translate-y-full' : 'translate-y-0'}`}>
         <div className="public-header-content relative mx-auto flex max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6">
           {/* Brand stays on the left while the navigation is centered independently. */}
           <div className="flex shrink-0 items-center">
