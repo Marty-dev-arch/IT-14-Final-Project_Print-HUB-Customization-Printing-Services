@@ -79,8 +79,10 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
     required: Boolean(field.required),
     ...(field.key === 'calendarYear' ? { validation: field.validation ?? 'calendar-year', maxLength: field.maxLength ?? 4 } : {}),
   }));
-  if (service.id === 'mug-customization' && !normalized.some((field) => field.key === mugPackagingField.key)) {
-    normalized = [mugPackagingField, ...normalized];
+  if (service.id === 'mug-customization') {
+    const configuredPackagingField = normalized.find((field) => field.key === mugPackagingField.key);
+    const packagingField = configuredPackagingField ?? mugPackagingField;
+    normalized = [packagingField, ...normalized.filter((field) => field.key !== mugPackagingField.key)];
   }
   return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
 }
