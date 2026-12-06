@@ -513,7 +513,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization',
         message: 'Checking delivery schedule for custom mugs.',
         imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
-        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
+        attachmentFileName: 'mug-design.png',
+        orderFieldAnswers: [{ key: 'artworkUpload', label: 'Upload Photo / Design', value: 'mug-design.png' }],
       });
     expect(inqRes.status).toBe(201);
     const inquiryId = inqRes.body.inquiry.id as string;
@@ -586,7 +587,13 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         wantsReservation: true,
         message: '3 pcs A4 Sintra Board with reservation.',
         imageDataUrl: avatarA,
-        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
+        attachmentFileName: 'sintra-board.png',
+        orderFieldAnswers: [
+          { key: 'boardSize', label: 'Board size', value: 'A4' },
+          { key: 'orientation', label: 'Orientation', value: 'Portrait' },
+          { key: 'artworkDetails', label: 'Artwork or display details', value: 'Sintra board design attached.' },
+          { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' },
+        ],
       });
     const inqB = await request(ctx.app)
       .post('/api/inquiries')
@@ -599,7 +606,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 2,
         message: '2 pcs white ceramic mugs.',
         imageDataUrl: avatarB,
-        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
+        attachmentFileName: 'mug-design.png',
+        orderFieldAnswers: [{ key: 'artworkUpload', label: 'Upload Photo / Design', value: 'mug-design.png' }],
       });
     expect(inqA.status).toBe(201);
     expect(inqB.status).toBe(201);
@@ -728,7 +736,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         quantity: 1,
         message: 'Adding a follow-up mug inquiry on the same Gmail.',
         imageDataUrl: avatarA,
-        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
+        attachmentFileName: 'alice-follow-up-design.png',
+        orderFieldAnswers: [{ key: 'artworkUpload', label: 'Upload Photo / Design', value: 'alice-follow-up-design.png' }],
       });
     expect(secondAlice.status).toBe(201);
     expect(secondAlice.body.inquiry.id).not.toBe(inqA.body.inquiry.id);
@@ -784,13 +793,12 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         customerName: 'Email Only Google User',
         contactInfo: 'emailonly@gmail.com',
         email: 'emailonly@gmail.com',
-        serviceId: 'lamination',
-        message: 'Lamination inquiry submitted from signed-in chat.',
+        serviceId: 'mug-customization',
+        message: 'Mug request submitted from signed-in chat.',
+        imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
+        attachmentFileName: 'mug-artwork.png',
         orderFieldAnswers: [
-          { key: 'sheetSize', label: 'Sheet size', value: 'A4' },
-          { key: 'finish', label: 'Lamination finish', value: 'Matte' },
-          { key: 'artworkDetails', label: 'Document or artwork details', value: 'Please laminate my document.' },
-          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+          { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'mug-artwork.png' },
         ],
       });
     expect(emailOnlyInq.status).toBe(400);
@@ -927,7 +935,13 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'sintra-board',
         message: 'Please print an A4 Sintra board for pickup.',
         imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
-        orderFieldAnswers: [{ key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() }],
+        attachmentFileName: 'sintra-board.png',
+        orderFieldAnswers: [
+          { key: 'boardSize', label: 'Board size', value: 'A4' },
+          { key: 'orientation', label: 'Orientation', value: 'Portrait' },
+          { key: 'artworkDetails', label: 'Artwork or display details', value: 'Sintra board artwork attached.' },
+          { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' },
+        ],
       });
     expect(custRes.status).toBe(201);
     const inqId = custRes.body.inquiry.id as string;
@@ -1087,9 +1101,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       orderFieldAnswers: [
         { key: 'boardSize', label: 'Board size', value: 'A4' },
         { key: 'orientation', label: 'Orientation', value: 'Portrait' },
-        { key: 'boardThickness', label: 'Board thickness', value: '5' },
-        { key: 'holographicFinish', label: 'Holographic finish', value: 'Yes' },
         { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
+        { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-artwork.png' },
       ],
     };
 
@@ -1110,7 +1123,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(sintraRequest.body.inquiry.responses[0].imageDataUrl).toBe(image);
     expect(sintraRequest.body.inquiry.responses[0].attachmentFileName).toBe('sintra-artwork.png');
     expect(sintraRequest.body.inquiry.orderFieldAnswers['sintra-board'].map((answer: { key: string }) => answer.key)).toEqual([
-      'boardSize', 'orientation', 'boardThickness', 'holographicFinish', 'artworkDetails',
+      'boardSize', 'orientation', 'artworkDetails', 'artworkUpload',
     ]);
 
     const sintraRetry = await request(ctx.app).post('/api/inquiries').send(sintraPayload);
@@ -1139,7 +1152,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         message: 'Please print two personalized mugs.', imageDataUrl: image, attachmentFileName: 'alice-design.pdf',
         orderFieldAnswers: [
           { key: 'mugPackaging', label: 'Mug packaging', value: 'With Box' },
-          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+          { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'alice-design.png' },
         ],
       });
     expect(aliceRequest.status).toBe(201);
@@ -1160,8 +1173,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
           { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
         ],
       });
-    expect(missingUpload.status).toBe(201);
-    expect(missingUpload.body.inquiry.responses).toHaveLength(0);
+    expect(missingUpload.status).toBe(400);
+    expect(missingUpload.body.error).toContain('Upload a photo or file before submitting');
 
     const bobRequest = await request(ctx.app)
       .post('/api/inquiries')
@@ -1171,9 +1184,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         serviceId: 'mug-customization', quantity: 2, totalPrice: 999,
         message: 'Please print two mugs without a box.',
         imageDataUrl: image,
+        attachmentFileName: 'bob-design.png',
         orderFieldAnswers: [
           { key: 'mugPackaging', label: 'Mug packaging', value: 'No Box' },
-          { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
+          { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'bob-design.png' },
         ],
       });
     expect(bobRequest.status).toBe(201);
@@ -1271,14 +1285,12 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(customerRecordsAfterReopen.body.clients.some((client: { id: string }) => client.id === completedCustomerId)).toBe(true);
   }, 20_000);
 
-  it('19. Follows each service upload rule for optional, text-or-artwork, and required artwork submissions', async () => {
+  it('19. Requires customer artwork uploads and preserves uploaded files in order details', async () => {
     const service = (await ctx.store.getServices()).find((item) => item.id === 'sintra-board');
     expect(service).toBeDefined();
     const optionalArtworkFields: ServiceOrderFieldRecord[] = [
       { key: 'boardSize', label: 'Board size', kind: 'select', options: ['A4', 'A3'], required: true },
       { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Portrait', 'Landscape'], required: true },
-      { key: 'boardThickness', label: 'Board thickness', kind: 'text', required: true },
-      { key: 'holographicFinish', label: 'Holographic finish', kind: 'select', options: ['No', 'Yes'], required: true },
       { key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', required: true, requiredWithoutArtwork: true },
       { key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: false, artworkAccept: 'images' },
     ];
@@ -1307,11 +1319,8 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       orderFieldAnswers: [
         { key: 'boardSize', label: 'Board size', value: 'A4' },
         { key: 'orientation', label: 'Orientation', value: 'Portrait' },
-        { key: 'boardThickness', label: 'Board thickness', value: '5' },
-        { key: 'holographicFinish', label: 'Holographic finish', value: 'No' },
         { key: 'artworkDetails', label: 'Artwork or display details', value: options.artworkDetails },
         ...(options.attach ? [{ key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' }] : []),
-        { key: 'preferredDate', label: 'Preferred Date', value: futurePreferredDate() },
       ],
     });
 
@@ -1319,23 +1328,24 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       customer: 'Sintra Text Only', phone: '09170000001', key: '10000000-0000-4000-8000-000000000001',
       artworkDetails: 'A4 sign with the shop name.',
     }));
-    expect(noAttachment.status).toBe(201);
-    expect(noAttachment.body.inquiry.responses).toHaveLength(0);
+    expect(noAttachment.status).toBe(400);
+    expect(noAttachment.body.error).toContain('Upload a photo or file before submitting');
+    expect((await ctx.store.listInquiries()).some((item) => item.customerNameSnapshot === 'Sintra Text Only')).toBe(false);
 
-    const optionalAttachment = await request(ctx.app).post('/api/inquiries').send(makePayload({
+    const uploadedRequest = await request(ctx.app).post('/api/inquiries').send(makePayload({
       customer: 'Sintra File Only', phone: '09170000002', key: '10000000-0000-4000-8000-000000000002',
       artworkDetails: '', attach: true,
     }));
-    expect(optionalAttachment.status).toBe(201);
-    expect(optionalAttachment.body.inquiry.responses[0].imageDataUrl).toBe(image);
-    expect(optionalAttachment.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
+    expect(uploadedRequest.status).toBe(201);
+    expect(uploadedRequest.body.inquiry.responses[0].imageDataUrl).toBe(image);
+    expect(uploadedRequest.body.inquiry.responses[0].attachmentFileName).toBe('sintra-board.png');
 
     const missingBoth = await request(ctx.app).post('/api/inquiries').send(makePayload({
       customer: 'Sintra Missing Artwork', phone: '09170000003', key: '10000000-0000-4000-8000-000000000003',
       artworkDetails: '',
     }));
     expect(missingBoth.status).toBe(400);
-    expect(missingBoth.body.error).toContain('Artwork or display details is required');
+    expect(missingBoth.body.error).toContain('Upload a photo or file before submitting');
     expect((await ctx.store.listInquiries()).some((item) => item.customerNameSnapshot === 'Sintra Missing Artwork')).toBe(false);
 
     await ctx.store.saveServiceOverride({
@@ -1348,7 +1358,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       artworkDetails: 'A4 sign with text.',
     }));
     expect(requiredMissing.status).toBe(400);
-    expect(requiredMissing.body.error).toContain('Upload Photo / Design is required');
+    expect(requiredMissing.body.error).toContain('Upload a photo or file before submitting');
 
     const requiredAttachment = await request(ctx.app).post('/api/inquiries').send(makePayload({
       customer: 'Sintra Required File', phone: '09170000005', key: '10000000-0000-4000-8000-000000000005',
@@ -1362,7 +1372,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .get('/api/admin/inquiries?status=All')
       .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
     expect(adminOrders.status).toBe(200);
-    expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === noAttachment.body.inquiry.id)).toBe(true);
+    expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === uploadedRequest.body.inquiry.id)).toBe(true);
     expect(adminOrders.body.inquiries.some((item: { id: string }) => item.id === requiredAttachment.body.inquiry.id)).toBe(true);
     expect(JSON.stringify(adminOrders.body)).not.toContain(image);
     const requiredOrderSummary = adminOrders.body.inquiries.find((item: { id: string }) => item.id === requiredAttachment.body.inquiry.id);

@@ -295,6 +295,12 @@ export function createPublicRouter(store: BackendStore): Router {
     res.json({ photos });
   });
 
+  router.get('/blog-posts', async (_req, res) => {
+    const overrides = await store.listBlogPostOverrides();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ overrides });
+  });
+
   router.get('/reviews', async (_req, res) => {
     const reviews = await store.listReviews();
     res.json({ reviews });
@@ -343,16 +349,19 @@ export function createPublicRouter(store: BackendStore): Router {
   router.get('/service-reviews', async (req, res) => {
     const serviceId = cleanText(req.query.serviceId);
     const includeAllServices = cleanText(req.query.scope) === 'all';
+    const summaryOnly = cleanText(req.query.summary) === 'true';
     if (!includeAllServices && !isValidId(serviceId)) {
       res.status(400).json({ error: 'Choose a valid service.' });
       return;
     }
     const reviews = await store.listServiceReviews(includeAllServices ? undefined : serviceId);
     const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
+    const positiveReviewCount = reviews.filter((review) => review.rating >= 4).length;
     res.json({
       averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
       reviewCount: reviews.length,
-      reviews: reviews.map(publicServiceReviewPayload),
+      satisfactionRate: reviews.length ? Math.round((positiveReviewCount / reviews.length) * 100) : null,
+      ...(summaryOnly ? {} : { reviews: reviews.map(publicServiceReviewPayload) }),
     });
   });
 

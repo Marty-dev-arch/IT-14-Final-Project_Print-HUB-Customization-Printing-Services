@@ -1422,7 +1422,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
       <div className="relative z-20 shrink-0">
       {!isBlocked && isComposerFocused && (
         <div
-          className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto rounded-[18px] border border-[#D8EDF5] bg-white/95 p-2.5 shadow-[0_12px_32px_rgba(21,21,21,0.18)] backdrop-blur-sm"
+          className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto bg-transparent p-0"
           role="group"
           aria-label={t('Questions about the shop')}
           data-chat-quick-replies

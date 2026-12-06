@@ -20,6 +20,7 @@ import { ScrollReveal } from '../../components/ScrollReveal';
 import { ServiceCatalogCard } from '../../components/ServiceCatalogCard';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { apiUrl } from '../../lib/api';
 import './services-page.css';
 
 const MARQUEE_ICONS = {
@@ -54,12 +55,51 @@ export function HomePage() {
   const { services, publicInquiryCount, customerSession, session } = useAppStore();
   const navigate = useNavigate();
   const [shopOpen, setShopOpen] = useState(isShopOpenNow);
+  const [satisfactionRate, setSatisfactionRate] = useState<number | null>(null);
   const isSignedIn = Boolean(customerSession || session);
 
   useEffect(() => {
     const updateShopStatus = () => setShopOpen(isShopOpenNow());
     const intervalId = window.setInterval(updateShopStatus, 30_000);
     return () => window.clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let refreshInFlight = false;
+    const refreshSatisfactionRate = async () => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      try {
+        const response = await fetch(apiUrl('/api/service-reviews?scope=all&summary=true'), {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const payload = await response.json().catch(() => ({})) as { satisfactionRate?: unknown };
+        if (!response.ok) throw new Error('Could not refresh satisfaction rate.');
+        setSatisfactionRate(
+          typeof payload.satisfactionRate === 'number' && Number.isFinite(payload.satisfactionRate)
+            ? payload.satisfactionRate
+            : null,
+        );
+      } catch {
+        // Keep the latest saved rate visible if a background refresh briefly fails.
+      } finally {
+        refreshInFlight = false;
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshSatisfactionRate();
+    };
+
+    void refreshSatisfactionRate();
+    const intervalId = window.setInterval(() => void refreshSatisfactionRate(), 60_000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, []);
 
   const reversedServices = [...services.slice(3), ...services.slice(0, 3)];
@@ -128,7 +168,7 @@ export function HomePage() {
               <div className="flex items-stretch gap-6">
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
                 <div className="py-1.5">
-                  <p className="heading-style-h3 tabular-nums">85%</p>
+                  <p className="heading-style-h3 tabular-nums">{satisfactionRate === null ? '—' : `${satisfactionRate}%`}</p>
                   <p className="text-size-regular mt-2.5">{t('Satisfaction Rate')}</p>
                 </div>
               </div>

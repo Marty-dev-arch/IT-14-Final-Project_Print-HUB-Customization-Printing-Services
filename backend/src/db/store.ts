@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   ActivityLogRecord,
+  BlogPostOverrideRecord,
   BlogPhotoRecord,
   AdminRecord,
   AdminSessionRecord,
@@ -363,6 +364,7 @@ interface LocalSnapshot {
   reviews: ReviewRecord[];
   serviceReviews?: ServiceReviewRecord[];
   blogPhotos: BlogPhotoRecord[];
+  blogPostOverrides?: BlogPostOverrideRecord[];
   rateLimits: Record<string, { count: number; resetAt: string }>;
 }
 
@@ -382,6 +384,7 @@ const EMPTY_SNAPSHOT: LocalSnapshot = {
   reviews: [],
   serviceReviews: [],
   blogPhotos: [],
+  blogPostOverrides: [],
   rateLimits: {},
 };
 
@@ -1956,6 +1959,20 @@ export class LocalFileStore implements BackendStore {
     this.persist();
     return photo ?? null;
   }
+
+  async listBlogPostOverrides(): Promise<BlogPostOverrideRecord[]> {
+    return structuredClone(this.data.blogPostOverrides ?? []);
+  }
+
+  async saveBlogPostOverride(post: BlogPostOverrideRecord): Promise<BlogPostOverrideRecord> {
+    const items = this.data.blogPostOverrides ?? [];
+    const index = items.findIndex((item) => item.postId === post.postId);
+    if (index >= 0) items[index] = structuredClone(post);
+    else items.push(structuredClone(post));
+    this.data.blogPostOverrides = items;
+    this.persist();
+    return structuredClone(post);
+  }
 }
 
 function mapAdminRow(row: Record<string, unknown>): AdminRecord {
@@ -1990,6 +2007,20 @@ function mapBlogPhotoRow(row: Record<string, unknown>): BlogPhotoRecord {
     published: Boolean(row.published),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+  };
+}
+
+function mapBlogPostOverrideRow(row: Record<string, unknown>): BlogPostOverrideRecord {
+  return {
+    postId: String(row.post_id),
+    title: (row.title as string | null) ?? null,
+    category: (row.category as string | null) ?? null,
+    readTime: (row.read_time as string | null) ?? null,
+    summary: (row.summary as string | null) ?? null,
+    imageUrl: (row.image_url as string | null) ?? null,
+    photoAlt: (row.photo_alt as string | null) ?? null,
+    deleted: Boolean(row.deleted),
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };
 }
 
@@ -4115,6 +4146,28 @@ export class SupabaseStore implements BackendStore {
     const { data, error } = await this.db.from('blog_photos').delete().eq('id', id).select('*').maybeSingle();
     if (error) throw new Error('Unable to remove this blog photo. Please try again.');
     return data ? mapBlogPhotoRow(data) : null;
+  }
+
+  async listBlogPostOverrides(): Promise<BlogPostOverrideRecord[]> {
+    const { data, error } = await this.db.from('blog_post_overrides').select('*').order('post_id', { ascending: true });
+    if (error) throw new Error('Unable to load blog post settings.');
+    return (data ?? []).map((row) => mapBlogPostOverrideRow(row));
+  }
+
+  async saveBlogPostOverride(post: BlogPostOverrideRecord): Promise<BlogPostOverrideRecord> {
+    const { data, error } = await this.db.from('blog_post_overrides').upsert({
+      post_id: post.postId,
+      title: post.title,
+      category: post.category,
+      read_time: post.readTime,
+      summary: post.summary,
+      image_url: post.imageUrl,
+      photo_alt: post.photoAlt,
+      deleted: post.deleted,
+      updated_at: post.updatedAt,
+    }, { onConflict: 'post_id' }).select('*').single();
+    if (error || !data) throw new Error('Unable to save blog post changes. Please try again.');
+    return mapBlogPostOverrideRow(data);
   }
 }
 

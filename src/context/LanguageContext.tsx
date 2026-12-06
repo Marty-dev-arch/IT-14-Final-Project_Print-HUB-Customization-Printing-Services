@@ -373,7 +373,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Service reviews': 'Mga review sa serbisyo',
   'No reviews yet': 'Wala pang review',
   'Loading service reviews…': 'Nilo-load ang mga review sa serbisyo…',
-  'Customer reviews and success stories': 'Mga review at kuwento ng customer',
+  'Customer reviews': 'Mga review ng customer',
   'Add a Review': 'Magdagdag ng review',
   'No customer reviews yet.': 'Wala pang review mula sa customer.',
   'Customers can leave a review after a completed order.': 'Maaaring mag-iwan ng review ang mga customer kapag kumpleto na ang order.',

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { BackendStore, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
+import type { BackendStore, BlogPostOverrideRecord, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
 import {
   getClientIp,
   requireAdminSession,
@@ -339,6 +339,119 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       res.json({ photos });
     },
   );
+
+  router.get('/blog-posts', async (_req, res) => {
+    const overrides = await store.listBlogPostOverrides();
+    res.json({ overrides });
+  });
+
+  router.patch('/blog-posts/:id', async (req: AuthenticatedAdminRequest, res) => {
+    const rawId = req.params.id;
+    const postId = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    if (!isValidId(postId)) {
+      res.status(400).json({ error: 'Blog post ID is invalid.' });
+      return;
+    }
+
+    const textFields = [
+      ['title', 120, false],
+      ['category', 24, false],
+      ['readTime', 40, false],
+      ['summary', 500, true],
+      ['photoAlt', 300, true],
+    ] as const;
+    for (const [key, maxLength, allowEmpty] of textFields) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+      const value = cleanText(body[key]);
+      if ((!allowEmpty && value.length < 1) || value.length > maxLength || !isSafeText(value)) {
+        res.status(400).json({ error: `Enter valid ${key === 'photoAlt' ? 'image alt text' : key} (up to ${maxLength} characters).` });
+        return;
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'category')
+      && !new Set(['Design', 'Printing', 'Keepsakes']).has(cleanText(body.category))) {
+      res.status(400).json({ error: 'Choose Design, Printing, or Keepsakes for the post category.' });
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'readTime') && !/^\d{1,2} minutes?$/.test(cleanText(body.readTime))) {
+      res.status(400).json({ error: 'Reading time must use a format such as “4 minutes”.' });
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'deleted') && typeof body.deleted !== 'boolean') {
+      res.status(400).json({ error: 'Choose whether the blog post is visible.' });
+      return;
+    }
+
+    const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    const resetImage = body.resetImage === true;
+    if (body.imageDataUrl !== undefined && typeof body.imageDataUrl !== 'string') {
+      res.status(400).json({ error: 'Choose a valid JPG, PNG, or WebP image.' });
+      return;
+    }
+    if (body.resetImage !== undefined && typeof body.resetImage !== 'boolean') {
+      res.status(400).json({ error: 'Choose a valid image action.' });
+      return;
+    }
+    if (imageDataUrl && (resetImage || imageDataUrl.length > 700_000 || !imageDataUrl.startsWith('data:image/') || !isAllowedServiceImage(imageDataUrl))) {
+      res.status(400).json({ error: 'Choose a valid JPG, PNG, or WebP image up to 450 KB after optimization.' });
+      return;
+    }
+
+    const overrides = await store.listBlogPostOverrides();
+    const previous = overrides.find((item) => item.postId === postId);
+    const next: BlogPostOverrideRecord = {
+      postId,
+      title: previous?.title ?? null,
+      category: previous?.category ?? null,
+      readTime: previous?.readTime ?? null,
+      summary: previous?.summary ?? null,
+      imageUrl: previous?.imageUrl ?? null,
+      photoAlt: previous?.photoAlt ?? null,
+      deleted: previous?.deleted ?? false,
+      updatedAt: new Date().toISOString(),
+    };
+    for (const [key] of textFields) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+      const value = cleanText(body[key]);
+      (next as unknown as Record<string, unknown>)[key] = value || null;
+    }
+    if (typeof body.deleted === 'boolean') next.deleted = body.deleted;
+
+    let uploadedImageUrl = '';
+    try {
+      if (imageDataUrl) {
+        uploadedImageUrl = await store.savePublicImage('blog-posts', imageDataUrl);
+        next.imageUrl = uploadedImageUrl;
+      } else if (resetImage) {
+        next.imageUrl = null;
+      }
+      const saved = await store.saveBlogPostOverride(next);
+      if (previous?.imageUrl && previous.imageUrl !== saved.imageUrl) {
+        try { await store.deletePublicImage(previous.imageUrl); } catch (error) {
+          console.warn('[backend] Blog post updated, but its previous image could not be cleaned up.', error);
+        }
+      }
+      try {
+        await store.appendActivityLog({
+          actorType: 'admin', actorId: req.admin!.id, actorIdentity: req.admin!.email,
+          category: 'blog', action: saved.deleted ? 'BLOG_POST_REMOVED' : 'BLOG_POST_UPDATED',
+          description: saved.deleted ? 'Removed a built-in Blog post.' : 'Updated a built-in Blog post.',
+          targetType: 'blog_post', targetId: saved.postId, metadata: {},
+        });
+      } catch (error) {
+        console.warn('[backend] Blog post saved but activity log could not be saved.', error);
+      }
+      res.json({ override: saved });
+    } catch (error) {
+      if (uploadedImageUrl) {
+        try { await store.deletePublicImage(uploadedImageUrl); } catch { /* Retain the original save error. */ }
+      }
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to save blog post changes. Please try again.' });
+    }
+  });
 
   router.post(
     '/blog-photos',

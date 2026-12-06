@@ -489,7 +489,7 @@ export function InteractiveSintraBoard({
       camera.aspect = width / height;
       const previousMugFrameHeight = window.matchMedia('(max-width: 520px)').matches
         ? 220
-        : height * 0.68;
+        : height * 0.6;
       camera.zoom = Math.min(1, previousMugFrameHeight / height);
       camera.position.set(0.04, 0.57, 3.75);
       camera.lookAt(0.04, -0.19, 0);

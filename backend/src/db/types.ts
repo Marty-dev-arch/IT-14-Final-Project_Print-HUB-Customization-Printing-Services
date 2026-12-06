@@ -266,6 +266,18 @@ export interface BlogPhotoRecord {
   updatedAt: string;
 }
 
+export interface BlogPostOverrideRecord {
+  postId: string;
+  title: string | null;
+  category: string | null;
+  readTime: string | null;
+  summary: string | null;
+  imageUrl: string | null;
+  photoAlt: string | null;
+  deleted: boolean;
+  updatedAt: string;
+}
+
 export interface BackendStore {
   getServices(): Promise<ServiceRecord[]>;
   getServiceOverrides(): Promise<ServiceRecord[]>;
@@ -275,6 +287,8 @@ export interface BackendStore {
   createBlogPhoto(input: { imageUrl: string; caption: string; altText: string; published: boolean }): Promise<BlogPhotoRecord>;
   setBlogPhotoPublished(id: string, published: boolean): Promise<BlogPhotoRecord | null>;
   deleteBlogPhoto(id: string): Promise<BlogPhotoRecord | null>;
+  listBlogPostOverrides(): Promise<BlogPostOverrideRecord[]>;
+  saveBlogPostOverride(post: BlogPostOverrideRecord): Promise<BlogPostOverrideRecord>;
   saveServiceOverride(service: ServiceRecord): Promise<void>;
   listAdmins(): Promise<AdminRecord[]>;
   listCustomerAccounts(search?: string): Promise<CustomerAccountRecord[]>;

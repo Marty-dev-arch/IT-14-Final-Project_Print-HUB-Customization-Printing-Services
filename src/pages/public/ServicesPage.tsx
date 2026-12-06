@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { DuotoneHeartIcon } from '../../components/DuotoneIcons';
 import { FilterTabs, type FilterTabItem } from '../../components/FilterTabs';
 import { ScrollReveal } from '../../components/ScrollReveal';
@@ -24,7 +24,32 @@ export function ServicesPage() {
   const { services, favoriteServiceIds } = useAppStore();
   const [filter, setFilter] = useState<ServiceFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const mobileCategoryMenuRef = useRef<HTMLDivElement>(null);
+  const mobileCategoryTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !mobileCategoryMenuRef.current?.contains(event.target)) {
+        setCategoryMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setCategoryMenuOpen(false);
+      mobileCategoryTriggerRef.current?.focus();
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [categoryMenuOpen]);
 
   const orderedServices = useMemo(() => {
     const ranks = new Map(FIRST_ROW_ORDER.map((serviceId, index) => [serviceId, index]));
@@ -68,7 +93,7 @@ export function ServicesPage() {
   const physicalServices = visibleServices.filter((service) => service.category === 'physical-services');
   const otherServices = visibleServices.filter((service) => service.category !== 'physical-services');
   const renderServiceGrid = (items: typeof visibleServices) => (
-    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
       {items.map((service, index) => (
         <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full">
           <ServiceCatalogCard service={service} />
@@ -78,7 +103,7 @@ export function ServicesPage() {
   );
 
   return (
-    <main className="py-14 sm:py-16 lg:py-[4.375rem]">
+    <main className="py-8 pb-24 sm:py-16 sm:pb-16 lg:py-[4.375rem]">
       <section aria-labelledby="what-we-print-title">
         <div className="mx-auto max-w-[90rem] px-4 sm:px-6">
           <header className="mx-auto max-w-xl text-center">
@@ -96,8 +121,50 @@ export function ServicesPage() {
               active={categoryFilter}
               onChange={setCategoryFilter}
               ariaLabel={t('Service categories')}
-              className="justify-center"
+              className="hidden justify-center sm:flex"
             />
+            <div className="relative w-full max-w-md sm:hidden" ref={mobileCategoryMenuRef}>
+              <button
+                ref={mobileCategoryTriggerRef}
+                type="button"
+                onClick={() => setCategoryMenuOpen((open) => !open)}
+                aria-label={`${t('Service categories')}: ${t(categoryTabs.find((tab) => tab.id === categoryFilter)?.label ?? 'All')}`}
+                aria-expanded={categoryMenuOpen}
+                aria-controls="mobile-service-category-options"
+                className="flex min-h-11 w-full items-center justify-between rounded-xl border border-[var(--line)] bg-white px-4 py-2 text-sm font-medium text-black shadow-sm transition-colors hover:border-[#BAE6FD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf]"
+              >
+                <span>{t(categoryTabs.find((tab) => tab.id === categoryFilter)?.label ?? 'All')}</span>
+                <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${categoryMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {categoryMenuOpen && (
+                <div
+                  id="mobile-service-category-options"
+                  role="group"
+                  aria-label={t('Service categories')}
+                  className="absolute left-0 right-0 top-full z-30 mt-2 max-h-64 overflow-y-auto rounded-xl border border-[var(--line)] bg-white p-1.5 shadow-[0_12px_28px_rgba(21,21,21,0.14)]"
+                >
+                  {categoryTabs.map((tab) => {
+                    const selected = categoryFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setCategoryFilter(tab.id);
+                          setCategoryMenuOpen(false);
+                          mobileCategoryTriggerRef.current?.focus();
+                        }}
+                        className={`flex min-h-10 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf] ${selected ? 'bg-[#E8F8FC] font-semibold text-[#087fa1]' : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-black'}`}
+                      >
+                        <span>{t(tab.label)}</span>
+                        {selected && <Check size={16} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="flex w-full flex-wrap items-center justify-between gap-3">
               <label className="what-we-print-search max-w-md">

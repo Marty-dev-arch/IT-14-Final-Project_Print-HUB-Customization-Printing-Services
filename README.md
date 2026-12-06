@@ -97,6 +97,10 @@ This starts **BACKEND (3001)**, **CUSTOMER (5173)** and **ADMIN (5174)** in a si
 
 ## Admin Server Guide
 
+### Admin IP allowlist
+
+The admin website and every `/api/admin/*` endpoint are restricted to the comma-separated IP addresses in `ADMIN_ALLOWED_IPS`. The default is `143.44.185.176`. Set the same `ADMIN_ALLOWED_IPS` value in both the Admin and Backend Vercel projects when changing the allowed address, then redeploy both projects. The customer-facing site and public `/api/*` endpoints remain accessible to everyone. Vercel deployments use Vercel's platform-provided client-IP header; self-hosted reverse proxies must be explicitly listed in `ADMIN_TRUSTED_PROXY_IPS` and overwrite `X-Real-IP`.
+
 1. Open http://localhost:5174
 2. Sign in with the **6-digit Security PIN** set for the owner account.
    - First run: provision the owner account using the script in `backend/src/scripts/` (see `backend/package.json` scripts), which sets the email, password and PIN.

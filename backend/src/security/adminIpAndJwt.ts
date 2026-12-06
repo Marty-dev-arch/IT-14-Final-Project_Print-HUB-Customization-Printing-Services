@@ -1,36 +1,70 @@
 import crypto from 'node:crypto';
+import { isIP } from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
 
-const DEFAULT_ADMIN_IPS = ['143.44.185.30', '127.0.0.1', '::1', '::ffff:127.0.0.1'];
+const DEFAULT_ADMIN_IPS = ['143.44.185.176'];
+
+function normalizeIp(value: string | undefined): string {
+  if (!value) return '';
+  const candidate = value.trim().toLowerCase();
+  const ipv4Mapped = candidate.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)?.[1];
+  const address = ipv4Mapped ?? candidate;
+  if (isIP(address) === 4) return address.split('.').map((octet) => String(Number(octet))).join('.');
+  if (isIP(address) !== 6) return '';
+  try {
+    const hostname = new URL(`http://[${address}]/`).hostname;
+    return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : '';
+  } catch {
+    return '';
+  }
+}
 
 function getAllowedAdminIps(): Set<string> {
-  const extra = (process.env.ADMIN_ALLOWED_IPS ?? '')
-    .split(',')
-    .map((ip) => ip.trim())
+  const configuredIps = process.env.ADMIN_ALLOWED_IPS;
+  const allowed = (configuredIps === undefined ? DEFAULT_ADMIN_IPS : configuredIps.split(','))
+    .map((ip) => normalizeIp(ip))
     .filter(Boolean);
-  return new Set([...DEFAULT_ADMIN_IPS, ...extra]);
+  return new Set(allowed);
+}
+
+function getTrustedProxyIps(): Set<string> {
+  return new Set((process.env.ADMIN_TRUSTED_PROXY_IPS ?? '')
+    .split(',')
+    .map((ip) => normalizeIp(ip))
+    .filter(Boolean));
 }
 
 export function extractRequestIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0]?.trim() ?? '';
+  if (process.env.VERCEL === '1') {
+    // This Vercel-owned header is set at the platform edge. Do not fall back
+    // to generic forwarding headers, which a client or proxy may spoof.
+    const platformForwardedFor = req.get('x-vercel-forwarded-for');
+    return normalizeIp(platformForwardedFor?.split(',')[0]);
   }
-  if (Array.isArray(forwarded) && forwarded[0]) {
-    return forwarded[0].split(',')[0]?.trim() ?? '';
+
+  const remoteAddress = normalizeIp(req.socket?.remoteAddress);
+  if (!remoteAddress) return '';
+
+  // For a self-hosted reverse proxy, trust X-Real-IP only when the immediate
+  // socket peer is explicitly configured as trusted. The proxy must overwrite it.
+  if (getTrustedProxyIps().has(remoteAddress)) {
+    return normalizeIp(req.get('x-real-ip'));
   }
-  return req.ip || req.socket?.remoteAddress || '';
+  return remoteAddress;
 }
 
-/** Blocks non-allowlisted IPs on /api/admin/* with 404 Not Found in production. */
+/** Blocks non-allowlisted IPs before any /api/admin route is handled. */
 export function requireAllowedAdminIp(req: Request, res: Response, next: NextFunction) {
-  if (process.env.NODE_ENV !== 'production') {
+  const localDevelopment = process.env.NODE_ENV === 'development' && process.env.VERCEL !== '1';
+  const localTests = process.env.NODE_ENV === 'test' && process.env.VERCEL !== '1';
+  if (localDevelopment || localTests) {
     next();
     return;
   }
   const ip = extractRequestIp(req);
   if (!ip || !getAllowedAdminIps().has(ip)) {
-    res.status(404).json({ error: 'Not found' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(403).json({ error: 'Access denied.' });
     return;
   }
   next();

@@ -6,6 +6,7 @@ import type {
   AuthStage,
   BackendStore,
 } from '../db/types.js';
+import { extractRequestIp } from '../security/adminIpAndJwt.js';
 import { sha256Hex } from '../security/crypto.js';
 import { SESSION_COOKIE_NAME, verifyDoubleSubmitCsrf } from '../security/csrf.js';
 
@@ -24,11 +25,7 @@ const STAGE_RANK: Record<AuthStage, number> = {
 };
 
 export function getClientIp(req: Request): string {
-  const fwd = req.get('x-forwarded-for');
-  if (fwd) {
-    return fwd.split(',')[0]?.trim() || 'unknown';
-  }
-  return req.ip || 'unknown';
+  return extractRequestIp(req) || 'unknown';
 }
 
 export function requireAdminSession(

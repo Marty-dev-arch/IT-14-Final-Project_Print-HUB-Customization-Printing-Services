@@ -241,34 +241,34 @@ export function PublicLayout() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className="relative z-40 bg-transparent py-3.5 lg:sticky lg:top-0">
+      <header className={`relative z-40 bg-transparent py-3.5 transition-transform duration-300 ease-out lg:sticky lg:top-0 ${headerHidden ? 'lg:-translate-y-full' : 'lg:translate-y-0'}`}>
         <div className="public-header-content relative mx-auto flex max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Restored header pill: brand and primary links together, with account actions on the right. */}
-          <div className="flex items-center gap-8 rounded-xl border border-white/70 bg-white/75 px-5 py-2.5 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
+          {/* Brand stays on the left while the navigation is centered independently. */}
+          <div className="flex shrink-0 items-center">
             <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
               <BrandLogo size="md" className="public-header-brand" />
             </Link>
-
-            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-2">
-              {NAV_LINKS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) =>
-                    `relative rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors after:absolute after:bottom-0 after:left-3 after:h-0.5 after:w-7 after:rounded-full after:bg-[#38BDF8] after:transition-transform hover:bg-[#F3F4F6] hover:text-black ${
-                      isActive ? 'font-semibold text-black after:scale-x-100' : 'text-[#525252] after:scale-x-0'
-                    }`
-                  }
-                >
-                  {t(item.label)}
-                </NavLink>
-              ))}
-            </nav>
           </div>
 
+          <nav aria-label="Primary navigation" className="absolute left-1/2 top-1/2 hidden h-14 -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-4 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl lg:flex">
+            {NAV_LINKS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  `public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors hover:bg-[#F3F4F6] hover:text-black ${
+                    isActive ? 'font-semibold text-black' : 'text-[#525252]'
+                  }`
+                }
+              >
+                {t(item.label)}
+              </NavLink>
+            ))}
+          </nav>
+
           {/* Right floating glassmorphic pill: Notifications + profile OR plain Log In + black Sign Up */}
-          <div className="flex items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-3 py-2 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl shrink-0">
+          <div className="flex h-14 shrink-0 items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-3 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
             {isSignedIn ? (
               <>
             <div className="relative max-[360px]:hidden">
@@ -278,7 +278,7 @@ export function PublicLayout() {
                 aria-expanded={notificationsOpen}
                 aria-label={unreadNotifications ? `${t('Notifications')}, ${unreadNotifications} ${t('unread')}` : t('Notifications')}
                 title={t('Notifications')}
-                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[#e8f1ed] text-[var(--ink-strong)] transition-colors hover:bg-[#dde9e4] cursor-pointer ${notificationsOpen ? 'bg-[#dde9e4]' : ''}`}
+                className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-[#dde9e4] cursor-pointer ${notificationsOpen ? 'bg-[#dde9e4]' : ''}`}
               >
                 <DuotoneBellIcon className="h-5 w-5" aria-hidden="true" />
                 {unreadNotifications > 0 && customerSession && (

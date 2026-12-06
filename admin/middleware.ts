@@ -1,19 +1,37 @@
-const DEFAULT_ALLOWED_IPS = ['143.44.185.30', '127.0.0.1', '::1'];
+const DEFAULT_ALLOWED_IPS = ['143.44.185.176'];
+
+function normalizeIp(value: string): string {
+  const candidate = value.trim().toLowerCase();
+  const ipv4 = candidate.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)?.[1] ?? candidate;
+  const octets = ipv4.split('.');
+  if (octets.length === 4 && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)) {
+    return octets.map((octet) => String(Number(octet))).join('.');
+  }
+  if (candidate.includes(':')) {
+    try {
+      const hostname = new URL(`http://[${candidate}]/`).hostname;
+      if (hostname.startsWith('[') && hostname.endsWith(']')) return hostname.slice(1, -1);
+    } catch {
+      // Invalid IP header: fail closed.
+    }
+  }
+  return '';
+}
 
 function getAllowedIps(): Set<string> {
-  const envIps = (process.env.ADMIN_ALLOWED_IPS ?? '')
-    .split(',')
-    .map((ip) => ip.trim())
+  const configuredIps = process.env.ADMIN_ALLOWED_IPS;
+  const envIps = (configuredIps === undefined ? DEFAULT_ALLOWED_IPS : configuredIps.split(','))
+    .map(normalizeIp)
     .filter(Boolean);
-  return new Set([...DEFAULT_ALLOWED_IPS, ...envIps]);
+  return new Set(envIps);
 }
 
 function getClientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0]?.trim() ?? '';
-  }
-  return request.headers.get('x-real-ip')?.trim() ?? '';
+  // Vercel overwrites its platform client-IP header at the edge. Never trust
+  // caller-supplied X-Forwarded-For or X-Real-IP headers for the allowlist.
+  const platformForwardedFor = request.headers.get('x-vercel-forwarded-for');
+  if (!platformForwardedFor) return '';
+  return normalizeIp(platformForwardedFor.split(',')[0] ?? '');
 }
 
 export default function middleware(request: Request) {
@@ -21,9 +39,12 @@ export default function middleware(request: Request) {
   const allowed = getAllowedIps();
 
   if (!clientIp || !allowed.has(clientIp)) {
-    return new Response('404 Not Found', {
-      status: 404,
-      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    return new Response('Access denied.', {
+      status: 403,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+      },
     });
   }
 

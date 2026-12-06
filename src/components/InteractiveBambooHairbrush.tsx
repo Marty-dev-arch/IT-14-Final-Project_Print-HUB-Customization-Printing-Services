@@ -439,7 +439,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       const isCompact = window.matchMedia('(max-width: 520px)').matches;
-      const frameHeight = isCompact ? 240 : height * 0.68;
+      const frameHeight = isCompact ? 240 : height * 0.6;
       camera.zoom = Math.min(1, frameHeight / height);
       camera.position.set(0.04, 0.57, 3.75);
       camera.lookAt(0.04, isCompact ? -1.2 : -0.76, 0);

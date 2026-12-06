@@ -21,6 +21,16 @@ const BLOG_TABS: readonly FilterTabItem<FilterTab>[] = [
 ];
 
 type BlogPhoto = { id: string; imageUrl: string; caption: string; altText: string };
+type BlogPostOverride = {
+  postId: string;
+  title: string | null;
+  category: GuideCategory | null;
+  readTime: string | null;
+  summary: string | null;
+  imageUrl: string | null;
+  photoAlt: string | null;
+  deleted: boolean;
+};
 
 export function BlogPage() {
   const { t } = useLanguage();
@@ -28,6 +38,7 @@ export function BlogPage() {
   const [activeTab, setActiveTab] = useState<FilterTab>('All Blog');
   const [selectedGuide, setSelectedGuide] = useState<PrintGuide | null>(null);
   const [studioPhotos, setStudioPhotos] = useState<BlogPhoto[]>([]);
+  const [guides, setGuides] = useState<PrintGuide[]>([...PRINT_GUIDES]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,10 +54,37 @@ export function BlogPage() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(apiUrl('/api/blog-posts'), { signal: controller.signal, credentials: 'omit', cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Blog posts are unavailable.');
+        const payload = await response.json() as { overrides?: BlogPostOverride[] };
+        const overrides = new Map((Array.isArray(payload.overrides) ? payload.overrides : []).map((item) => [item.postId, item]));
+        setGuides(PRINT_GUIDES.flatMap((guide) => {
+          const override = overrides.get(guide.id);
+          if (override?.deleted) return [];
+          return [{
+            ...guide,
+            title: override?.title ?? guide.title,
+            category: override?.category ?? guide.category,
+            readTime: override?.readTime ?? guide.readTime,
+            summary: override?.summary ?? guide.summary,
+            photoSrc: override?.imageUrl ?? guide.photoSrc,
+            photoAlt: override?.photoAlt ?? guide.photoAlt,
+          }];
+        }));
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      });
+    return () => controller.abort();
+  }, []);
+
   const visibleGuides =
     activeTab === 'All Blog'
-      ? PRINT_GUIDES
-      : PRINT_GUIDES.filter((guide) => guide.category === activeTab);
+      ? guides
+      : guides.filter((guide) => guide.category === activeTab);
 
   function openGuide(guide: PrintGuide) {
     if (!isAuthenticated) {
