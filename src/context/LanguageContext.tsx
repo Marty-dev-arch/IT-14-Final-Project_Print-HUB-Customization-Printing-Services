@@ -510,6 +510,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Choose where to engrave the selected item.': 'Piliin kung saan iuukit sa napiling bagay.',
   'Choose a board size and orientation, then describe or attach your artwork.': 'Pumili ng laki at oryentasyon ng board, pagkatapos ay ilarawan o ilakip ang iyong artwork.',
   'Upload a photo or file to submit this request.': 'Mag-upload ng larawan o file para maisumite ang request na ito.',
+  'A photo or design is optional for this request.': 'Opsyonal ang larawan o disenyo para sa request na ito.',
   'Upload a photo or file before submitting this request.': 'Mag-upload ng larawan o file bago isumite ang request na ito.',
   'Laser Engraving': 'Laser Engraving',
   'Mug Printing': 'Paglimbag sa Mug',

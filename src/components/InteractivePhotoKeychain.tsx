@@ -880,7 +880,7 @@ export function InteractivePhotoKeychain({
         : modelVariant === 'clear-acrylic'
           ? createClearAcrylicKeychain()
           : createKeychain();
-    const displayScale = 2.02 / (keychain.top - keychain.bottom);
+    const displayScale = 1.9 / (keychain.top - keychain.bottom);
     keychain.group.scale.setScalar(displayScale);
     keychain.group.position.y = 0.03 - ((keychain.top + keychain.bottom) / 2) * displayScale;
     keychain.group.rotation.set(targetRef.current.x, targetRef.current.y, 0);

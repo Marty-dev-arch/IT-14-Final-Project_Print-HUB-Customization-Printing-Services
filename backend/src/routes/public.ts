@@ -298,7 +298,10 @@ export function createPublicRouter(store: BackendStore): Router {
   router.get('/blog-posts', async (_req, res) => {
     const overrides = await store.listBlogPostOverrides();
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ overrides });
+    res.json({ overrides: overrides.map((post) => ({
+      ...post,
+      imageUrl: post.imageHidden ? null : post.imageUrl,
+    })) });
   });
 
   router.get('/reviews', async (_req, res) => {
@@ -356,11 +359,13 @@ export function createPublicRouter(store: BackendStore): Router {
     }
     const reviews = await store.listServiceReviews(includeAllServices ? undefined : serviceId);
     const ratingTotal = reviews.reduce((sum, review) => sum + review.rating, 0);
-    const positiveReviewCount = reviews.filter((review) => review.rating >= 4).length;
+    const satisfactionRate = reviews.length
+      ? Math.round((ratingTotal / (reviews.length * 5)) * 100)
+      : null;
     res.json({
       averageRating: reviews.length ? Math.round((ratingTotal / reviews.length) * 10) / 10 : null,
       reviewCount: reviews.length,
-      satisfactionRate: reviews.length ? Math.round((positiveReviewCount / reviews.length) * 100) : null,
+      satisfactionRate,
       ...(summaryOnly ? {} : { reviews: reviews.map(publicServiceReviewPayload) }),
     });
   });
@@ -1219,6 +1224,37 @@ export function createPublicRouter(store: BackendStore): Router {
 
     const hasLegacyServiceFields = Boolean(selectedService?.orderFields?.length);
     const configuredServiceFields = selectedService?.orderFields ?? [];
+    const configuredKeychainFields = configuredServiceFields.filter((field) =>
+      field.key !== 'keychainStyle'
+        && field.label.trim().toLowerCase() !== 'keychain style'
+        && field.key !== 'preferredDate'
+        && !field.label.trim().toLowerCase().startsWith('preferred date'),
+    );
+    const configuredKeychainSize = configuredKeychainFields.find((field) => field.key === 'keychainDimensions');
+    const keychainSizeOptions = ['3.3 × 8.3 cm', '3.6 × 6.2 cm'];
+    const keychainSizeField: ServiceOrderFieldRecord = {
+      ...(configuredKeychainSize ?? {}),
+      key: 'keychainDimensions',
+      label: 'Keychain size',
+      kind: 'select',
+      options: keychainSizeOptions,
+      defaultValue: configuredKeychainSize?.defaultValue && keychainSizeOptions.includes(configuredKeychainSize.defaultValue)
+        ? configuredKeychainSize.defaultValue
+        : keychainSizeOptions[0],
+      required: true,
+    };
+    const keychainFields: ServiceOrderFieldRecord[] = configuredKeychainFields.length
+      ? configuredKeychainSize
+        ? configuredKeychainFields.map((field) => field.key === 'keychainDimensions' ? keychainSizeField : field)
+        : [...configuredKeychainFields, keychainSizeField]
+      : [
+          keychainSizeField,
+          { key: 'printSides', label: 'Printed sides', kind: 'select', options: ['Front only', 'Front and back'], required: true },
+          { key: 'artworkDetails', label: 'Artwork or personalization details', kind: 'textarea', placeholder: 'Add names, text, colors, or front/back design notes.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
+        ];
+    if (!keychainFields.some((field) => field.kind === 'artwork')) {
+      keychainFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
+    }
     const activeCalendarTemplates = selectedService?.calendarTemplates?.filter((template) => template.isActive) ?? [];
     const calendarFields: ServiceOrderFieldRecord[] = selectedServiceId === 'a4-calendar' && selectedService
       ? [
@@ -1405,6 +1441,8 @@ export function createPublicRouter(store: BackendStore): Router {
         ]
       : selectedServiceId === 'sintra-board' && selectedService
         ? sintraFields
+        : selectedServiceId === 'custom-keychains' && selectedService
+          ? keychainFields
         : selectedServiceId === 'laser-engraving' && selectedService
           ? laserFields
         : [...configuredServiceFields];
@@ -1467,6 +1505,7 @@ export function createPublicRouter(store: BackendStore): Router {
       });
     }
     if (selectedService) {
+      const artworkIsRequired = selectedServiceId !== 'souvenir-making';
       const artworkFields = selectedServiceOrderFields
         .map((field, index) => ({ field, index }))
         .filter(({ field }) => field.kind === 'artwork');
@@ -1476,7 +1515,7 @@ export function createPublicRouter(store: BackendStore): Router {
           key: 'artworkUpload',
           label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
           kind: 'artwork',
-          required: true,
+          required: artworkIsRequired,
           artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
           maxFileSizeMb: 5,
           helperText: isDocumentPrint
@@ -1487,7 +1526,7 @@ export function createPublicRouter(store: BackendStore): Router {
         for (const { field, index } of artworkFields) {
           selectedServiceOrderFields[index] = {
             ...field,
-            required: true,
+            required: artworkIsRequired,
             requiredWithoutArtwork: false,
             condition: undefined,
             maxFileSizeMb: field.maxFileSizeMb ?? 5,
@@ -1524,7 +1563,8 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const hasUploadedArtworkAnswer = Boolean(visibleArtworkField && submittedOrderValues.get(visibleArtworkField.key)?.trim());
-    if (selectedService && (!visibleArtworkField || !sanitizedAttachment || !hasUploadedArtworkAnswer)) {
+    if (selectedService && selectedServiceId !== 'souvenir-making'
+      && (!visibleArtworkField || !sanitizedAttachment || !hasUploadedArtworkAnswer)) {
       res.status(400).json({ error: 'Upload a photo or file before submitting this request.' });
       return;
     }

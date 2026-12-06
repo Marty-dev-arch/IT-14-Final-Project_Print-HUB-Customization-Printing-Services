@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export type DeferredPreviewStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -11,14 +11,30 @@ export function useDeferredPreview(
   loadPreviewModule: () => Promise<unknown>,
 ): DeferredPreviewStatus {
   const [status, setStatus] = useState<DeferredPreviewStatus>('idle');
+  const moduleLoadedRef = useRef(false);
 
   useEffect(() => {
-    if (shouldPreload) void loadPreviewModule().catch(() => undefined);
+    if (!shouldPreload) return;
+    let cancelled = false;
+    void loadPreviewModule()
+      .then(() => {
+        moduleLoadedRef.current = true;
+        if (!cancelled) setStatus('ready');
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [loadPreviewModule, shouldPreload]);
 
   useEffect(() => {
     if (!enabled) {
-      setStatus('idle');
+      if (!moduleLoadedRef.current) setStatus('idle');
+      return;
+    }
+
+    if (moduleLoadedRef.current) {
+      setStatus('ready');
       return;
     }
 
@@ -31,6 +47,7 @@ export function useDeferredPreview(
 
     void loadPreviewModule()
       .then(() => {
+        moduleLoadedRef.current = true;
         window.clearTimeout(timeout);
         frame = window.requestAnimationFrame(() => {
           if (!cancelled) setStatus('ready');
@@ -48,5 +65,5 @@ export function useDeferredPreview(
     };
   }, [enabled, loadPreviewModule]);
 
-  return enabled ? status : 'idle';
+  return enabled || shouldPreload || moduleLoadedRef.current ? status : 'idle';
 }

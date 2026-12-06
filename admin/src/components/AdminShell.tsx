@@ -36,7 +36,7 @@ const NAV_ITEMS = [
   { to: '/messages', label: 'Messages & chat', icon: DuotoneMessageIcon },
   { to: '/clients', label: 'Customer records', icon: DuotoneClientsIcon },
   { to: '/services-setup', label: 'Services setup', icon: DuotoneWrenchIcon, ownerOnly: true },
-  { to: '/blog-photos', label: 'Blog photos', icon: DuotoneImagesIcon },
+  { to: '/blog-photos', label: 'Blog Post Images', icon: DuotoneImagesIcon },
   { to: '/users', label: 'User management', icon: DuotoneUsersIcon },
 ] as const;
 
@@ -82,8 +82,8 @@ const GUIDE_SECTIONS = [
   },
   {
     id: 'blog-photos',
-    title: 'Blog Photos',
-    body: 'Owners can upload optimized studio or product photos, add captions and alt text, publish or hide photos, and remove them from the customer Blog page.',
+    title: 'Blog Post Images',
+    body: 'Owners can create and edit Blog posts, preview or replace post images, add captions and alt text, and publish or remove posts. Older studio gallery photos remain manageable here.',
   },
 ] as const;
 

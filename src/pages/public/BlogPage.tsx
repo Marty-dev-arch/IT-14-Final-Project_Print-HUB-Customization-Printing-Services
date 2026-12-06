@@ -29,6 +29,11 @@ type BlogPostOverride = {
   summary: string | null;
   imageUrl: string | null;
   photoAlt: string | null;
+  photoCaption: string | null;
+  imageHidden: boolean;
+  isCustom: boolean;
+  serviceId: string | null;
+  points: string[];
   deleted: boolean;
 };
 
@@ -61,19 +66,35 @@ export function BlogPage() {
         if (!response.ok) throw new Error('Blog posts are unavailable.');
         const payload = await response.json() as { overrides?: BlogPostOverride[] };
         const overrides = new Map((Array.isArray(payload.overrides) ? payload.overrides : []).map((item) => [item.postId, item]));
-        setGuides(PRINT_GUIDES.flatMap((guide) => {
+        const builtInGuides = PRINT_GUIDES.flatMap((guide) => {
           const override = overrides.get(guide.id);
-          if (override?.deleted) return [];
+          if (override?.deleted || override?.isCustom) return [];
           return [{
             ...guide,
             title: override?.title ?? guide.title,
             category: override?.category ?? guide.category,
             readTime: override?.readTime ?? guide.readTime,
             summary: override?.summary ?? guide.summary,
-            photoSrc: override?.imageUrl ?? guide.photoSrc,
+            photoSrc: override?.imageHidden ? undefined : override?.imageUrl ?? guide.photoSrc,
             photoAlt: override?.photoAlt ?? guide.photoAlt,
+            photoCaption: override?.photoCaption ?? undefined,
           }];
-        }));
+        });
+        const customGuides: PrintGuide[] = (Array.isArray(payload.overrides) ? payload.overrides : [])
+          .filter((post) => post.isCustom && !post.deleted && post.title && post.category && post.serviceId)
+          .map((post) => ({
+            id: post.postId,
+            title: post.title!,
+            category: post.category!,
+            readTime: post.readTime ?? '3 minutes',
+            summary: post.summary ?? '',
+            serviceId: post.serviceId!,
+            photoSrc: post.imageHidden ? undefined : post.imageUrl ?? undefined,
+            photoAlt: post.photoAlt ?? '',
+            photoCaption: post.photoCaption ?? undefined,
+            points: Array.isArray(post.points) ? post.points : [],
+          }));
+        setGuides([...builtInGuides, ...customGuides]);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -172,6 +193,7 @@ export function BlogPage() {
                         <h2 className="heading-style-h6 mt-3 group-hover:underline">
                           {t(guide.title)}
                         </h2>
+                        {guide.photoSrc && guide.photoCaption && <p className="mt-2 text-sm leading-5 text-[var(--ink-muted)]">{t(guide.photoCaption)}</p>}
                       </button>
                     </article>
                   </ScrollReveal>
@@ -237,6 +259,8 @@ export function BlogPage() {
             <span className="inline-block rounded-md border border-[var(--line)] bg-[var(--surface-soft)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)]">
               {t(selectedGuide.category)}
             </span>
+
+            {selectedGuide.photoSrc && selectedGuide.photoCaption && <p className="text-sm leading-5 text-[var(--ink-muted)]">{t(selectedGuide.photoCaption)}</p>}
 
             <p className="text-base leading-6 text-[var(--ink-muted)]">
               {t(selectedGuide.summary)}

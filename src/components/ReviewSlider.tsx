@@ -136,7 +136,7 @@ export function ReviewSlider() {
                           {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                         </span>
                         <span className="mt-4 line-clamp-4 block text-sm leading-6 text-[var(--ink-muted)]">{review.reviewText}</span>
-                        {review.photoUrls[0] && <span className="mt-4 block h-24 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:h-28"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
+                        {review.photoUrls[0] && <span className="mt-4 block aspect-square w-36 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:w-40"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
                       </span>
 
                       <span className="mt-8 flex w-full items-end justify-between gap-3">

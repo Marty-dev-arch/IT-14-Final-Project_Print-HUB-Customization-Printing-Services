@@ -2032,6 +2032,11 @@ function mapBlogPostOverrideRow(row: Record<string, unknown>): BlogPostOverrideR
     summary: (row.summary as string | null) ?? null,
     imageUrl: (row.image_url as string | null) ?? null,
     photoAlt: (row.photo_alt as string | null) ?? null,
+    photoCaption: (row.photo_caption as string | null) ?? null,
+    imageHidden: Boolean(row.image_hidden),
+    isCustom: Boolean(row.is_custom),
+    serviceId: (row.service_id as string | null) ?? null,
+    points: Array.isArray(row.points) ? row.points.filter((point): point is string => typeof point === 'string') : [],
     deleted: Boolean(row.deleted),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };
@@ -4202,6 +4207,11 @@ export class SupabaseStore implements BackendStore {
       summary: post.summary,
       image_url: post.imageUrl,
       photo_alt: post.photoAlt,
+      photo_caption: post.photoCaption,
+      image_hidden: post.imageHidden,
+      is_custom: post.isCustom,
+      service_id: post.serviceId,
+      points: post.points,
       deleted: post.deleted,
       updated_at: post.updatedAt,
     }, { onConflict: 'post_id' }).select('*').single();

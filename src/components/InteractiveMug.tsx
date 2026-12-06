@@ -24,37 +24,63 @@ const PRINT_START_ANGLE = HANDLE_ANGLE + (Math.PI * 2 - PRINT_ARC) / 2;
 const PRINT_HEIGHT = (8 / 9.5) * MUG_HEIGHT;
 const DEFAULT_MUG_ARTWORK = '/products/mug-default-artwork.png';
 
-function loadArtworkTexture(source: string, adjustment: MugArtworkAdjustment): Promise<THREE.CanvasTexture> {
+let defaultMugArtworkImagePromise: Promise<HTMLImageElement> | undefined;
+
+function loadArtworkImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1200;
-      canvas.height = 480;
-      const context = canvas.getContext('2d');
-      if (!context) {
-        reject(new Error('Unable to create the mug artwork preview.'));
-        return;
-      }
-
-      // Cover the 20 × 8 cm print canvas and retain the image aspect ratio.
-      const scale = Math.max(canvas.width / image.width, canvas.height / image.height) * adjustment.zoom;
-      const width = image.width * scale;
-      const height = image.height * scale;
-      const overflowX = Math.max(0, width - canvas.width) / 2;
-      const overflowY = Math.max(0, height - canvas.height) / 2;
-      const x = (canvas.width - width) / 2 + (adjustment.horizontal / 50) * overflowX;
-      const y = (canvas.height - height) / 2 + (adjustment.vertical / 50) * overflowY;
-      context.drawImage(image, x, y, width, height);
-
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 8;
-      resolve(texture);
-    };
+    image.decoding = 'async';
+    image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('Unable to read the uploaded artwork.'));
     image.src = source;
+    if (image.complete && image.naturalWidth > 0) resolve(image);
   });
+}
+
+function loadDefaultMugArtworkImage(): Promise<HTMLImageElement> {
+  if (!defaultMugArtworkImagePromise) {
+    defaultMugArtworkImagePromise = loadArtworkImage(DEFAULT_MUG_ARTWORK)
+      .then(async (image) => {
+        if (typeof image.decode === 'function') await image.decode().catch(() => undefined);
+        return image;
+      })
+      .catch((error: unknown) => {
+        defaultMugArtworkImagePromise = undefined;
+        throw error;
+      });
+  }
+  return defaultMugArtworkImagePromise;
+}
+
+/** Load and decode the showcase artwork while the preview is idle, before the mug is selected. */
+export async function preloadInteractiveMugAssets(): Promise<void> {
+  await loadDefaultMugArtworkImage();
+}
+
+async function loadArtworkTexture(source: string, adjustment: MugArtworkAdjustment): Promise<THREE.CanvasTexture> {
+  const image = source === DEFAULT_MUG_ARTWORK
+    ? await loadDefaultMugArtworkImage()
+    : await loadArtworkImage(source);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 480;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create the mug artwork preview.');
+
+  // Cover the 20 × 8 cm print canvas and retain the image aspect ratio.
+  const scale = Math.max(canvas.width / image.width, canvas.height / image.height) * adjustment.zoom;
+  const width = image.width * scale;
+  const height = image.height * scale;
+  const overflowX = Math.max(0, width - canvas.width) / 2;
+  const overflowY = Math.max(0, height - canvas.height) / 2;
+  const x = (canvas.width - width) / 2 + (adjustment.horizontal / 50) * overflowX;
+  const y = (canvas.height - height) / 2 + (adjustment.vertical / 50) * overflowY;
+  context.drawImage(image, x, y, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
 }
 
 function createPrintSurface(texture: THREE.Texture | null) {

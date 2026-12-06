@@ -1420,7 +1420,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
 
       {/* Docked message composer footer */}
       <div className="relative z-20 shrink-0">
-      {!isBlocked && isComposerFocused && (
+      {!isBlocked && isComposerFocused && !messageText.trim() && (
         <div
           className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto bg-transparent p-0"
           role="group"

@@ -274,6 +274,11 @@ export interface BlogPostOverrideRecord {
   summary: string | null;
   imageUrl: string | null;
   photoAlt: string | null;
+  photoCaption: string | null;
+  imageHidden: boolean;
+  isCustom: boolean;
+  serviceId: string | null;
+  points: string[];
   deleted: boolean;
   updatedAt: string;
 }

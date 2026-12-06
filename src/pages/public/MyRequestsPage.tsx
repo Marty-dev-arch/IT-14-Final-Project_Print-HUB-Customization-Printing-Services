@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ClipboardList, Clock3, FileText, RotateCcw, Star } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronDown, ClipboardList, Clock3, FileText, RotateCcw, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '../../components/StatusBadge';
 import { VerifiedServiceReviewForm } from '../../components/VerifiedServiceReviewForm';
@@ -40,6 +40,10 @@ export function MyRequestsPage() {
   const [reviewEligibilityError, setReviewEligibilityError] = useState('');
   const [reviewEligibilityReload, setReviewEligibilityReload] = useState(0);
   const [selectedStatus, setSelectedStatus] = useState<RequestStatusFilter>('All');
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const mobileStatusMenuRef = useRef<HTMLDivElement>(null);
+  const mobileStatusTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileStatusOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const email = customerSession?.email.trim().toLowerCase() ?? '';
   const completedOrderIds = useMemo(() => inquiries
     .filter((inquiry) => inquiry.status === 'Completed')
@@ -95,6 +99,28 @@ export function MyRequestsPage() {
       if (selectedStatus === 'Complete') return inquiry.status === 'Completed';
       return inquiry.status === selectedStatus;
     });
+  const selectedStatusIndex = REQUEST_STATUS_FILTERS.indexOf(selectedStatus);
+
+  useEffect(() => {
+    if (!isStatusMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !mobileStatusMenuRef.current?.contains(event.target)) {
+        setIsStatusMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsStatusMenuOpen(false);
+        mobileStatusTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isStatusMenuOpen]);
 
   return (
     <main className="mx-auto w-full max-w-[75rem] flex-1 px-4 py-12 sm:px-6 sm:py-16">
@@ -140,7 +166,71 @@ export function MyRequestsPage() {
             <button type="button" onClick={() => setReviewEligibilityReload((value) => value + 1)} className="min-h-9 rounded-lg border border-[#e7b4a9] bg-white px-3 text-xs font-semibold">Try again</button>
           </p>}
           <section aria-label={t('Filter requests by status')}>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="relative z-20 sm:hidden" ref={mobileStatusMenuRef}>
+              <span id="request-status-filter-label" className="sr-only">{t('Filter requests by status')}</span>
+              <button
+                ref={mobileStatusTriggerRef}
+                type="button"
+                aria-labelledby="request-status-filter-label request-status-filter-value"
+                aria-haspopup="listbox"
+                aria-expanded={isStatusMenuOpen}
+                aria-controls="request-status-filter-options"
+                onClick={() => setIsStatusMenuOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setIsStatusMenuOpen(true);
+                    requestAnimationFrame(() => mobileStatusOptionRefs.current[selectedStatusIndex]?.focus());
+                  }
+                }}
+                className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-[#dce7eb] bg-white/90 px-4 text-left text-sm font-semibold text-[#263942] shadow-sm outline-none transition hover:border-[#b9d7e0] focus-visible:border-[#8dd9eb] focus-visible:ring-2 focus-visible:ring-[#bdeaf5]"
+              >
+                <span id="request-status-filter-value">{t(selectedStatus)}</span>
+                <span className="flex items-center gap-3">
+                  <span className="min-w-7 rounded-full bg-[#f0f6f8] px-2 py-0.5 text-center text-xs tabular-nums text-[#71838b]">{requestCounts[selectedStatus]}</span>
+                  <ChevronDown size={17} aria-hidden="true" className={`text-[#617781] transition-transform ${isStatusMenuOpen ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
+              {isStatusMenuOpen && <div
+                id="request-status-filter-options"
+                role="listbox"
+                aria-labelledby="request-status-filter-label"
+                className="absolute left-0 right-0 top-[calc(100%+8px)] max-h-64 w-full overflow-y-auto rounded-xl border border-[#dce7eb] bg-white p-1.5 shadow-[0_14px_36px_rgba(24,55,69,0.16)]"
+              >
+                {REQUEST_STATUS_FILTERS.map((status, index) => {
+                  const isSelected = selectedStatus === status;
+                  return <button
+                    key={status}
+                    ref={(element) => { mobileStatusOptionRefs.current[index] = element; }}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setSelectedStatus(status);
+                      setIsStatusMenuOpen(false);
+                      mobileStatusTriggerRef.current?.focus();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        const direction = event.key === 'ArrowDown' ? 1 : -1;
+                        const nextIndex = (index + direction + REQUEST_STATUS_FILTERS.length) % REQUEST_STATUS_FILTERS.length;
+                        mobileStatusOptionRefs.current[nextIndex]?.focus();
+                      } else if (event.key === 'Home' || event.key === 'End') {
+                        event.preventDefault();
+                        const targetIndex = event.key === 'Home' ? 0 : REQUEST_STATUS_FILTERS.length - 1;
+                        mobileStatusOptionRefs.current[targetIndex]?.focus();
+                      }
+                    }}
+                    className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0] ${isSelected ? 'bg-[#e7f7fc] text-[#116d86]' : 'text-[#536b75] hover:bg-[#f4f9fa]'}`}
+                  >
+                    <span>{t(status)}</span>
+                    <span className={`min-w-7 rounded-full px-2 py-0.5 text-center text-xs tabular-nums ${isSelected ? 'bg-white/80 text-[#167d99]' : 'bg-[#f0f6f8] text-[#71838b]'}`}>{requestCounts[status]}</span>
+                  </button>;
+                })}
+              </div>}
+            </div>
+            <div className="hidden grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-5">
               {REQUEST_STATUS_FILTERS.map((status) => {
                 const isSelected = selectedStatus === status;
                 return (

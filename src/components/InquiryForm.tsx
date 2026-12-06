@@ -406,6 +406,9 @@ export function InquiryForm({
     artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues)
     && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
   );
+  const emptyArtworkPrompt = artworkUploadIsRequired
+    ? 'Upload a photo or file to submit this request.'
+    : 'A photo or design is optional for this request.';
   const canUploadDocuments = Boolean(
     selectedService && showServiceOrderFields
     && (artworkField?.artworkAccept === 'documents-and-images'
@@ -486,6 +489,32 @@ export function InquiryForm({
   const selectedDeliveryPhone = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
     ? selectedSavedAddress.phoneNumber?.replace(/\D/g, '').match(/^09\d{9}$/)?.[0] || customerPhoneNumber
     : customerPhoneNumber;
+  const requiredServiceFieldsAreFilled = visibleServiceOrderFields.every((field) => {
+    if (!isServiceOrderFieldRequired(field, activeServiceFieldValues)) return true;
+    if (field.kind === 'artwork') return hasCustomerUpload;
+    if (field.requiredWithoutArtwork && hasAttachedArtwork) return true;
+    const value = (field.key === 'mugPackaging'
+      ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+      : field.key === 'engravingItem'
+        ? laserEngravingItem
+        : field.key === 'engravingPlacement'
+          ? laserEngravingPlacement
+          : field.key === 'keychainDimensions'
+            ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
+            : activeServiceFieldValues[field.key] ?? '').trim();
+    return field.kind === 'checkbox' ? value === 'true' : Boolean(value);
+  });
+  const requestFormValidation = validateInquiryDraft(
+    { ...draft, message: showServiceOrderFields ? 'Service request details' : draft.message },
+    {
+      requireService: !isContact,
+      requireEmail: isContact,
+      requirePhPhone: !hideContactFields || showCustomerPhoneField,
+    },
+  );
+  const isRequestFormComplete = !hasValidationErrors(requestFormValidation)
+    && (!showServiceOrderFields || requiredServiceFieldsAreFilled)
+    && (effectiveFulfillmentMethod !== 'delivery' || Boolean(selectedSavedAddress));
 
   useEffect(() => {
     if (!isDeliveryAvailable && fulfillmentMethod === 'delivery') {
@@ -1665,7 +1694,7 @@ export function InquiryForm({
                 ) : null}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign?.name ?? (draft.imageDataUrl ? t('Product preview attached to request') : t('No file or image selected'))}</p>
-                  <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t('Upload a photo or file to submit this request.')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t(emptyArtworkPrompt)}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
@@ -1690,7 +1719,7 @@ export function InquiryForm({
                 <img src={draft.imageDataUrl} alt={t('Product preview attached to request')} className="h-20 w-20 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-[#333333]">{t('Product preview attached to request')}</p>
-                  <p className="mt-1 text-xs text-[#6b7280]">{t('Upload a photo or file to submit this request.')}</p>
+                  <p className="mt-1 text-xs text-[#6b7280]">{t(emptyArtworkPrompt)}</p>
                 </div>
                 <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
               </div>
@@ -1857,26 +1886,33 @@ export function InquiryForm({
             </p>
             <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               {selectedSavedAddress ? (
-                <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[var(--ink-strong)]">
+                <button
+                  type="button"
+                  onClick={() => setAddressChooserOpen(true)}
+                  disabled={effectiveFulfillmentMethod !== 'delivery'}
+                  aria-label={`${t('Delivery Address')}: ${typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}. ${t('Change')}`}
+                  aria-haspopup="dialog"
+                  className="grid w-full min-w-0 appearance-none gap-3 rounded-lg border-0 bg-transparent p-0 text-left font-[inherit] text-inherit disabled:cursor-default disabled:opacity-100 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4 enabled:cursor-pointer enabled:transition-colors enabled:hover:bg-white/60 enabled:focus-visible:outline enabled:focus-visible:outline-2 enabled:focus-visible:outline-offset-2 enabled:focus-visible:outline-[#0799bf]"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-[var(--ink-strong)]">
                       {draft.customerName || customerSession?.fullName || t('Customer')}
-                    </p>
+                    </span>
                     {selectedDeliveryPhone && (
-                      <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                      <span className="mt-1 block text-sm text-[var(--ink-muted)]">
                         {formatPhAddressPhone(selectedDeliveryPhone)}
-                      </p>
+                      </span>
                     )}
-                  </div>
-                  <p className="min-w-0 break-words text-sm leading-5 text-[var(--ink-strong)]">
+                  </span>
+                  <span className="min-w-0 break-words text-sm leading-5 text-[var(--ink-strong)]">
                     {typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}
-                  </p>
+                  </span>
                   {selectedAddressIndex === 0 && (
                     <span className="w-fit rounded-md border border-[#1683a2]/30 bg-[#38BDF8]/15 px-2 py-1 text-xs font-semibold text-[#087da5]">
                       {t('Default')}
                     </span>
                   )}
-                </div>
+                </button>
               ) : (
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                   <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
@@ -1987,7 +2023,11 @@ export function InquiryForm({
               </p>
             </div>
           )}
-          <button type="submit" disabled={isSaving} className={`${submitClassName ?? 'btn-lime-clean w-full'} ${submitText && !isContact ? 'sm:w-1/2' : ''} disabled:cursor-wait disabled:opacity-60`}>
+          <button
+            type="submit"
+            disabled={isSaving || (Boolean(submitText && showServiceOrderFields && !isContact) && !isRequestFormComplete)}
+            className={`${submitClassName ?? 'btn-lime-clean w-full'} ${submitText && !isContact ? 'sm:w-1/2' : ''} disabled:cursor-not-allowed disabled:opacity-60 ${isSaving ? 'cursor-wait' : ''}`}
+          >
             {t(isSaving ? 'Saving request…' : existingInquiry ? 'Save changes' : submitText ?? (isContact ? 'Send message' : 'Submit order request'))}
           </button>
         </div>

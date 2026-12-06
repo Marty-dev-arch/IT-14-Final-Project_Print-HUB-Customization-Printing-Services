@@ -93,7 +93,7 @@ export function HomePage() {
     };
 
     void refreshSatisfactionRate();
-    const intervalId = window.setInterval(() => void refreshSatisfactionRate(), 60_000);
+    const intervalId = window.setInterval(() => void refreshSatisfactionRate(), 30_000);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       controller.abort();

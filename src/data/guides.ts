@@ -9,6 +9,7 @@ export interface PrintGuide {
   serviceId: string;
   photoSrc?: string;
   photoAlt?: string;
+  photoCaption?: string;
   points: readonly string[];
 }
 

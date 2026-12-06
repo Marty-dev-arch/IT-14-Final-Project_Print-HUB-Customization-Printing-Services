@@ -49,11 +49,12 @@ const mugPackagingField: ServiceOrderField = {
 
 function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): ServiceOrderField[] {
   const isDocumentPrint = service.id === 'document-printing';
+  const artworkIsRequired = service.id !== 'souvenir-making';
   if (fields.some((field) => field.kind === 'artwork')) return fields.map((field) => field.kind === 'artwork'
     ? {
         ...field,
         ...(isDocumentPrint ? { key: 'artworkUpload', label: 'Upload File or Image', artworkAccept: 'documents-and-images' as const } : { artworkAccept: field.artworkAccept ?? 'images' }),
-        required: true,
+        required: artworkIsRequired,
         requiredWithoutArtwork: false,
         condition: undefined,
         maxFileSizeMb: field.maxFileSizeMb ?? 5,
@@ -63,7 +64,7 @@ function withArtworkUpload(fields: ServiceOrderField[], service: ServiceItem): S
     key: 'artworkUpload',
     label: isDocumentPrint ? 'Upload File or Image' : 'Upload Photo / Design',
     kind: 'artwork',
-    required: true,
+    required: artworkIsRequired,
     artworkAccept: isDocumentPrint ? 'documents-and-images' : 'images',
     maxFileSizeMb: 5,
     helperText: isDocumentPrint
@@ -147,7 +148,9 @@ function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
 }
 
 function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
-  const configuredFields = service.orderFields ?? [];
+  const configuredFields = (service.orderFields ?? []).filter((field) =>
+    field.key !== 'keychainStyle' && field.label.trim().toLowerCase() !== 'keychain style',
+  );
   const configuredSize = configuredFields.find((field) => field.key === 'keychainDimensions');
   const sizeOptions: string[] = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
   const sizeField: ServiceOrderField = {
@@ -166,7 +169,6 @@ function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
       ? configuredFields.map((field) => field.key === 'keychainDimensions' ? sizeField : field).filter((field) => !isPreferredDateField(field))
       : [...configuredFields.filter((field) => !isPreferredDateField(field)), sizeField]
     : [
-        select('keychainStyle', 'Keychain style', ['Photo keychain', 'Clear acrylic keychain', 'Custom shape']),
         sizeField,
         select('printSides', 'Printed sides', ['Front only', 'Front and back']),
         artworkNotes('Artwork or personalization details', 'Add names, text, colors, or front/back design notes.'),

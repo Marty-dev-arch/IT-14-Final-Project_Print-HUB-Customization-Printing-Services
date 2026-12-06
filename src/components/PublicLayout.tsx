@@ -124,6 +124,23 @@ export function PublicLayout() {
     window.addEventListener('scroll', closeOnScrollDown, { passive: true });
     return () => window.removeEventListener('scroll', closeOnScrollDown);
   }, [notificationsOpen]);
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+
+    let previousScrollY = window.scrollY;
+    const closeOnScrollDown = () => {
+      const currentScrollY = window.scrollY;
+      if (currentScrollY > previousScrollY) {
+        setProfileMenuOpen(false);
+        setSettingsMenuOpen(false);
+        setLanguageMenuOpen(false);
+      }
+      previousScrollY = currentScrollY;
+    };
+
+    window.addEventListener('scroll', closeOnScrollDown, { passive: true });
+    return () => window.removeEventListener('scroll', closeOnScrollDown);
+  }, [profileMenuOpen]);
   const {
     services,
     inquiries,

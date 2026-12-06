@@ -922,27 +922,33 @@
   left: 0;
   display: flex;
   box-sizing: border-box;
-  height: 34%;
+  height: auto;
+  max-height: 70%;
   min-height: 0;
   flex-direction: column;
   overflow-y: auto;
   background: transparent;
   padding: 16px 18px 13px;
   transition: opacity 140ms ease;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mug-product-card__details::-webkit-scrollbar {
+  display: none;
 }
 
 .sintra-product-card__details {
-  height: 42%;
+  height: auto;
+  max-height: 70%;
   padding-top: 13px;
 }
 
 .keychain-product-card__details {
-  height: 34%;
   padding-top: 15px;
 }
 
 .bamboo-hairbrush-product-card__details {
-  height: 34%;
   padding: 16px 18px 13px;
 }
 
@@ -1808,7 +1814,8 @@
   .mug-product-card__details,
   .keychain-product-card__details,
   .bamboo-hairbrush-product-card__details {
-    height: 50%;
+    height: auto;
+    max-height: 70%;
     overflow-y: auto;
     border-top: 1px solid rgb(21 25 27 / 8%);
     background: linear-gradient(180deg, rgb(255 255 255 / 88%), rgb(255 255 255 / 98%) 24%, #fff 100%);
@@ -1818,7 +1825,8 @@
   }
 
   .sintra-product-card__details {
-    height: 54%;
+    height: auto;
+    max-height: 70%;
   }
 
   .mug-product-card__heading-row {
@@ -1865,7 +1873,8 @@
   }
 
   .mug-product-card__details {
-    height: 34%;
+    height: auto;
+    max-height: 70%;
   }
 
   .sintra-product-card__details {

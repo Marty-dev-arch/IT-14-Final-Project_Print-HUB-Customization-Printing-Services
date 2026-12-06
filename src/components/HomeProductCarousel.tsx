@@ -8,6 +8,51 @@ import './home-product-carousel.css';
 const SLIDES = ['Quaff Mug - Customize', 'A4 Sintra board', 'Custom photo keychain', 'Clear acrylic keychain', 'Personalized acrylic magnet', 'Flexible magnetic sheet', 'Custom bamboo hairbrush', 'More Services'] as const;
 const SLIDE_KEYS = ['mug', 'board', 'keychain', 'clear-keychain', 'magnet', 'flexible-sheet', 'bamboo-hairbrush', 'more-services'] as const;
 
+const previewLoaders: Array<() => Promise<unknown>> = [
+  () => import('./InteractiveMug').then((module) => module.preloadInteractiveMugAssets()),
+  () => import('./InteractiveSintraBoard'),
+  () => import('./InteractivePhotoKeychain'),
+  () => import('./InteractiveClearAcrylicKeychain'),
+  () => import('./InteractiveAcrylicMagnet'),
+  () => import('./InteractiveFlexibleMagneticSheet'),
+  () => import('./InteractiveBambooHairbrush'),
+];
+const preloadedPreviewSlides = new Set<number>();
+const previewPreloadPromises = new Map<number, Promise<void>>();
+
+function preloadPreviewSlide(index: number): Promise<void> {
+  if (preloadedPreviewSlides.has(index)) return Promise.resolve();
+  const pending = previewPreloadPromises.get(index);
+  if (pending) return pending;
+
+  const loader = previewLoaders[index];
+  if (!loader) return Promise.resolve();
+  const preload = loader();
+  const promise = preload.then(() => {
+    preloadedPreviewSlides.add(index);
+  }).catch((error: unknown) => {
+    previewPreloadPromises.delete(index);
+    throw error;
+  });
+  previewPreloadPromises.set(index, promise);
+  return promise;
+}
+
+function scheduleIdleWork(work: () => void): () => void {
+  const idleWindow = window as Window & {
+    requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    cancelIdleCallback?: (handle: number) => void;
+  };
+
+  if (idleWindow.requestIdleCallback) {
+    const handle = idleWindow.requestIdleCallback(work, { timeout: 2000 });
+    return () => idleWindow.cancelIdleCallback?.(handle);
+  }
+
+  const handle = window.setTimeout(work, 350);
+  return () => window.clearTimeout(handle);
+}
+
 function getSlidePosition(index: number, activeSlide: number) {
   const offset = index - activeSlide;
   return {
@@ -41,8 +86,8 @@ export function HomeProductCarousel() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
-  const [isCarouselNearViewport, setIsCarouselNearViewport] = useState(false);
   const [isCarouselVisible, setIsCarouselVisible] = useState(false);
+  const [warmedPreviewSlides, setWarmedPreviewSlides] = useState(() => new Set(preloadedPreviewSlides));
   const carouselRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
@@ -51,27 +96,65 @@ export function HomeProductCarousel() {
     const carousel = carouselRef.current;
     if (!carousel) return;
     if (typeof IntersectionObserver === 'undefined') {
-      setIsCarouselNearViewport(true);
       setIsCarouselVisible(true);
       return;
     }
 
-    const nearViewportObserver = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      setIsCarouselNearViewport(true);
-      nearViewportObserver.disconnect();
-    }, { rootMargin: '480px 0px' });
     const visibilityObserver = new IntersectionObserver((entries) => {
       setIsCarouselVisible(entries.some((entry) => entry.isIntersecting));
     }, { threshold: 0.01 });
 
-    nearViewportObserver.observe(carousel);
     visibilityObserver.observe(carousel);
     return () => {
-      nearViewportObserver.disconnect();
       visibilityObserver.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isCarouselVisible) return;
+
+    let cancelled = false;
+    let cancelScheduledWork: (() => void) | undefined;
+    setWarmedPreviewSlides((slides) => {
+      const newlyWarmedSlides = [...preloadedPreviewSlides].filter((index) => !slides.has(index));
+      if (newlyWarmedSlides.length === 0) return slides;
+      return new Set([...slides, ...newlyWarmedSlides]);
+    });
+    const queue = previewLoaders
+      .map((_, index) => index)
+      .filter((index) => index !== activeSlide && !preloadedPreviewSlides.has(index))
+      .sort((a, b) => Math.abs(a - activeSlide) - Math.abs(b - activeSlide));
+
+    const preloadNext = () => {
+      if (cancelled || queue.length === 0) return;
+      cancelScheduledWork = scheduleIdleWork(() => {
+        if (cancelled) return;
+        const index = queue.shift();
+        if (index === undefined) return;
+        void preloadPreviewSlide(index)
+          .catch(() => undefined)
+          .then(() => {
+            if (preloadedPreviewSlides.has(index)) {
+              setWarmedPreviewSlides((slides) => {
+                if (slides.has(index)) return slides;
+                const nextSlides = new Set(slides);
+                nextSlides.add(index);
+                return nextSlides;
+              });
+            }
+          })
+          .finally(() => {
+            if (!cancelled) preloadNext();
+          });
+      });
+    };
+
+    preloadNext();
+    return () => {
+      cancelled = true;
+      cancelScheduledWork?.();
+    };
+  }, [activeSlide, isCarouselVisible]);
 
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
     const requestState = { serviceId, draft };
@@ -128,12 +211,8 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  const connection = typeof navigator === 'undefined'
-    ? undefined
-    : (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  const isSlowConnection = Boolean(connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType ?? ''));
-  const shouldPreloadPreview = (index: number) => isCarouselNearViewport
-    && (index === activeSlide || (!isSlowConnection && Math.abs(index - activeSlide) === 1));
+  // Background imports are scheduled by distance from the active slide after the carousel is visible.
+  const shouldPreloadPreview = (index: number) => warmedPreviewSlides.has(index);
   const shouldRenderPreview = (index: number) => isCarouselVisible && index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
@@ -154,7 +233,7 @@ export function HomeProductCarousel() {
           aria-label={`1 of ${SLIDES.length}: ${SLIDES[0]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 0}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the mug preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <MugProductCard
               active={activeSlide === 0}
               renderPreview={shouldRenderPreview(0)}
@@ -174,7 +253,7 @@ export function HomeProductCarousel() {
           aria-label={`2 of ${SLIDES.length}: ${SLIDES[1]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 1}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the Sintra board preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <SintraProductCard
               active={activeSlide === 1}
               renderPreview={shouldRenderPreview(1)}
@@ -194,7 +273,7 @@ export function HomeProductCarousel() {
           aria-label={`3 of ${SLIDES.length}: ${SLIDES[2]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 2}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the photo keychain preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <PhotoKeychainProductCard
               active={activeSlide === 2}
               renderPreview={shouldRenderPreview(2)}
@@ -214,7 +293,7 @@ export function HomeProductCarousel() {
           aria-label={`4 of ${SLIDES.length}: ${SLIDES[3]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 3}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the clear acrylic keychain preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <ClearAcrylicKeychainProductCard
               active={activeSlide === 3}
               renderPreview={shouldRenderPreview(3)}
@@ -234,7 +313,7 @@ export function HomeProductCarousel() {
           aria-label={`5 of ${SLIDES.length}: ${SLIDES[4]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 4}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the acrylic magnet preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <AcrylicMagnetProductCard
               active={activeSlide === 4}
               renderPreview={shouldRenderPreview(4)}
@@ -254,7 +333,7 @@ export function HomeProductCarousel() {
           aria-label={`6 of ${SLIDES.length}: ${SLIDES[5]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 5}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the flexible magnetic sheet preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <FlexibleMagneticSheetProductCard
               active={activeSlide === 5}
               renderPreview={shouldRenderPreview(5)}
@@ -274,7 +353,7 @@ export function HomeProductCarousel() {
           aria-label={`7 of ${SLIDES.length}: ${SLIDES[6]}, interactive 3D preview`}
           aria-hidden={activeSlide !== 6}
         >
-          <Suspense fallback={<div className="mug-product-card-loading" role="status">Preparing the bamboo hairbrush preview…</div>}>
+          <Suspense fallback={<div className="mug-product-card-loading" aria-hidden="true" />}>
             <BambooHairbrushProductCard
               active={activeSlide === 6}
               renderPreview={shouldRenderPreview(6)}
