@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
+import { ContainedDropdown } from './ContainedDropdown';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
 
 interface BambooHairbrushEngravingControlsProps {
@@ -82,10 +83,10 @@ export function BambooHairbrushEngravingControls({
           <div className="bamboo-hairbrush-engraving-controls__select-row">
             <label className="bamboo-hairbrush-engraving-controls__field">
               <span>Placement</span>
-              <select
+              <ContainedDropdown
                 value={engraving.placement}
-                onChange={(event) => {
-                  const placement = event.currentTarget.value as BambooHairbrushPlacement;
+                onChange={(nextValue) => {
+                  const placement = nextValue as BambooHairbrushPlacement;
                   onEngravingChange({
                     ...engraving,
                     placement,
@@ -94,22 +95,20 @@ export function BambooHairbrushEngravingControls({
                 }}
                 disabled={!active}
                 aria-label="Engraving placement"
-              >
-                {PLACEMENTS.map((placement) => (
-                  <option key={placement.value} value={placement.value}>{placement.label}</option>
-                ))}
-              </select>
+                className="h-8 min-h-8 w-full rounded-[7px] border border-[#d8d4ca] bg-white px-2 py-1 text-xs text-[#20211e]"
+                options={PLACEMENTS}
+              />
             </label>
             <label className="bamboo-hairbrush-engraving-controls__field">
               <span>Font family</span>
-              <select
+              <ContainedDropdown
                 value={engraving.fontFamily}
-                onChange={(event) => onEngravingChange({ ...engraving, fontFamily: event.currentTarget.value })}
+                onChange={(fontFamily) => onEngravingChange({ ...engraving, fontFamily })}
                 disabled={!active}
                 aria-label="Engraving font family"
-              >
-                {FONT_FAMILIES.map((font) => <option key={font} value={font}>{font}</option>)}
-              </select>
+                className="h-8 min-h-8 w-full rounded-[7px] border border-[#d8d4ca] bg-white px-2 py-1 text-xs text-[#20211e]"
+                options={FONT_FAMILIES.map((font) => ({ value: font, label: font }))}
+              />
             </label>
           </div>
 

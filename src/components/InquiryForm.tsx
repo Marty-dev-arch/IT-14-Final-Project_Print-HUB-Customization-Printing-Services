@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, CheckCircle2, FileText, MapPin, Minus, Plus, Upload, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { CustomerAddressMapPicker } from './CustomerAddressMapPicker';
+import { ContainedDropdown } from './ContainedDropdown';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { getInitialServiceOrderValues, getServiceOrderFields, isServiceOrderFieldRequired, getVisibleServiceOrderFields } from '../data/serviceOrderFields';
@@ -1213,24 +1214,23 @@ export function InquiryForm({
 
         {!isContact && !hideServiceSelect && (
           <div className="flex flex-col gap-2">
-            <label htmlFor={`inquiry-service-${mode}`} className="text-sm font-medium text-[#222222]">
+            <label id={`inquiry-service-label-${mode}`} htmlFor={`inquiry-service-${mode}`} className="text-sm font-medium text-[#222222]">
               {t('Service of Interest')}
             </label>
-            <select
+            <ContainedDropdown
               id={`inquiry-service-${mode}`}
               name="serviceId"
               value={draft.serviceId}
-              onChange={(event) => handleServiceChange(event.target.value)}
-              aria-invalid={Boolean(errors.serviceId)}
+              onChange={handleServiceChange}
+              ariaLabelledBy={`inquiry-service-label-${mode}`}
+              invalid={Boolean(errors.serviceId)}
+              placeholder={t('Select a service...')}
+              options={services.map((service) => ({
+                value: service.id,
+                label: `${t(service.serviceName)} (${service.pricePhp})`,
+              }))}
               className={inputClass(Boolean(errors.serviceId))}
-            >
-              <option value="">{t('Select a service...')}</option>
-              {services.map((service) => (
-                <option key={service.id} value={service.id}>
-                  {t(service.serviceName)} ({service.pricePhp})
-                </option>
-              ))}
-            </select>
+            />
             {errors.serviceId && <p className="text-xs font-medium text-[#A3003D]">{t(errors.serviceId)}</p>}
             {selectedService && !errors.serviceId && (
               <p className="text-xs text-[var(--ink-muted)] tabular-nums">
@@ -1368,29 +1368,29 @@ export function InquiryForm({
 
             <div className={`${mugOrderCardClass} space-y-2`}>
               <label htmlFor={`mug-payment-${mode}`} className="block text-sm font-semibold text-[#222222]">{t('Payment method')}</label>
-              <select
+              <ContainedDropdown
                 id={`mug-payment-${mode}`}
                 name="mugPayment"
                 value={paymentMethod}
-                onChange={(event) => setPaymentMethod(event.target.value as 'cash')}
+                onChange={(nextValue) => setPaymentMethod(nextValue as 'cash')}
+                options={[{ value: 'cash', label: t('Cash') }]}
                 className="h-11 w-full rounded-lg border border-[#dedede] bg-white px-3 text-sm text-[#333333] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20"
-              >
-                <option value="cash">{t('Cash')}</option>
-              </select>
+              />
             </div>
 
             <div className={`${mugOrderCardClass} space-y-2`}>
               <label htmlFor={`mug-fulfillment-${mode}`} className="block text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
-              <select
+              <ContainedDropdown
                 id={`mug-fulfillment-${mode}`}
                 name="fulfillmentMethod"
                 value={effectiveFulfillmentMethod}
-                onChange={(event) => setFulfillmentMethod(event.target.value as 'delivery' | 'pickup')}
+                onChange={(nextValue) => setFulfillmentMethod(nextValue as 'delivery' | 'pickup')}
+                options={[
+                  ...(isDeliveryAvailable ? [{ value: 'delivery', label: t('Delivery') }] : []),
+                  { value: 'pickup', label: t('Pick-up') },
+                ]}
                 className="h-11 w-full rounded-lg border border-[#dedede] bg-white px-3 text-sm text-[#333333] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20"
-              >
-                {isDeliveryAvailable && <option value="delivery">{t('Delivery')}</option>}
-                <option value="pickup">{t('Pick-up')}</option>
-              </select>
+              />
               {!isDeliveryAvailable && (
                 <p className="text-xs font-medium leading-5 text-[#b42318]">
                   {selectedSavedAddress
@@ -1432,7 +1432,7 @@ export function InquiryForm({
                         {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
                       </span>
                     ) : (
-                      <label htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
+                      <label id={`${fieldId}-label`} htmlFor={fieldId} className="text-sm font-semibold text-[#222222]">
                         {t(field.label)}{fieldRequired && <span className="ml-1 text-[#087fa1]">*</span>}
                       </label>
                     ))}
@@ -1588,18 +1588,19 @@ export function InquiryForm({
                       </label>
                     ) : field.kind === 'select' ? (
                       <>
-                        <select
+                        <ContainedDropdown
                           id={fieldId}
                           name={field.key}
                           value={fieldValue}
-                          onChange={(event) => handleServiceFieldChange(field.key, event.target.value)}
-                          aria-invalid={Boolean(fieldError)}
-                          aria-required={fieldRequired}
+                          onChange={(nextValue) => handleServiceFieldChange(field.key, nextValue)}
+                          ariaLabelledBy={`${fieldId}-label`}
+                          ariaDescribedBy={fieldError ? `${fieldId}-error` : undefined}
+                          invalid={Boolean(fieldError)}
+                          required={fieldRequired}
+                          placeholder={t('Select an option')}
+                          options={(field.options ?? []).map((option) => ({ value: option, label: t(option) }))}
                           className={inputClass(Boolean(fieldError))}
-                        >
-                          <option value="">{t('Select an option')}</option>
-                          {field.options?.map((option) => <option key={option} value={option}>{t(option)}</option>)}
-                        </select>
+                        />
                       </>
                     ) : field.kind === 'textarea' ? (
                       <textarea
@@ -1803,29 +1804,29 @@ export function InquiryForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-2">
                   <label htmlFor={`service-payment-${mode}`} className="text-sm font-semibold text-[#222222]">{t('Payment method')}</label>
-                  <select
+                  <ContainedDropdown
                     id={`service-payment-${mode}`}
                     name="paymentMethod"
                     value={paymentMethod}
-                    onChange={(event) => setPaymentMethod(event.target.value as 'cash')}
+                    onChange={(nextValue) => setPaymentMethod(nextValue as 'cash')}
+                    options={[{ value: 'cash', label: t('Cash') }]}
                     className={inputClass(false)}
-                  >
-                    <option value="cash">{t('Cash')}</option>
-                  </select>
+                  />
                   <p className="text-xs leading-5 text-[#6b7280]">{t('No payment is due when you send this request.')}</p>
                 </div>
                 <div className="flex flex-col gap-2">
                   <label htmlFor={`service-fulfillment-${mode}`} className="text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
-                  <select
+                  <ContainedDropdown
                     id={`service-fulfillment-${mode}`}
                     name="fulfillmentMethod"
                     value={effectiveFulfillmentMethod}
-                    onChange={(event) => setFulfillmentMethod(event.target.value as 'delivery' | 'pickup')}
+                    onChange={(nextValue) => setFulfillmentMethod(nextValue as 'delivery' | 'pickup')}
+                    options={[
+                      ...(isDeliveryAvailable ? [{ value: 'delivery', label: t('Delivery') }] : []),
+                      { value: 'pickup', label: t('Pick-up') },
+                    ]}
                     className={inputClass(false)}
-                  >
-                    {isDeliveryAvailable && <option value="delivery">{t('Delivery')}</option>}
-                    <option value="pickup">{t('Pick-up')}</option>
-                  </select>
+                  />
                   {!isDeliveryAvailable && (
                     <p className="text-xs font-medium leading-5 text-[#b42318]">
                       {selectedSavedAddress
