@@ -1,5 +1,29 @@
 const DEFAULT_ALLOWED_IPS = ['143.44.185.176'];
 
+const ACCESS_DENIED_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>403 — Access denied</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; padding: 24px; display: grid; place-items: center; background: #fff; color: #444; font-family: Arial, Helvetica, sans-serif; text-align: center; }
+    main { width: min(100%, 920px); }
+    .error-code { margin: 0; font-size: clamp(9rem, 25vw, 19rem); font-weight: 600; line-height: .95; letter-spacing: -.055em; }
+    h1 { margin: clamp(2.5rem, 7vw, 5rem) 0 2rem; font-size: clamp(2.25rem, 5vw, 3.5rem); font-weight: 400; }
+    p:last-child { margin: 0; color: #666; font-size: clamp(1rem, 2.4vw, 1.5rem); line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="error-code">403</p>
+    <h1>Access denied</h1>
+    <p>This admin site is only available from an approved IP address.</p>
+  </main>
+</body>
+</html>`;
+
 function normalizeIp(value: string): string {
   const candidate = value.trim().toLowerCase();
   const ipv4 = candidate.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)?.[1] ?? candidate;
@@ -39,10 +63,10 @@ export default function middleware(request: Request) {
   const allowed = getAllowedIps();
 
   if (!clientIp || !allowed.has(clientIp)) {
-    return new Response('Access denied.', {
+    return new Response(ACCESS_DENIED_HTML, {
       status: 403,
       headers: {
-        'content-type': 'text/plain; charset=utf-8',
+        'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
       },
     });
