@@ -505,9 +505,9 @@ export function AdminShell() {
                 aria-expanded={notificationsOpen}
                 aria-haspopup="dialog"
                 title="Notifications"
-                className={`relative flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-colors hover:bg-white ${notificationsOpen ? 'bg-white' : ''}`}
+                className="relative flex h-11 w-11 items-center justify-center rounded-full text-[#151515] transition-opacity hover:opacity-75"
               >
-                <DuotoneBellIcon className="h-[21px] w-[21px]" aria-hidden="true" />
+                <DuotoneBellIcon className="h-6 w-6" aria-hidden="true" />
                 {unreadNotifications.length > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#F5FAFC] bg-[#D95C48] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications.length > 9 ? '9+' : unreadNotifications.length}
@@ -728,11 +728,11 @@ export function AdminShell() {
         </AdminModal>
       )}
 
-      {/* User Guide Modal: fits screen, internal scroll, bottom sheet on mobile */}
+      {/* Left Slide-Over User Guide Modal */}
       {guideOpen && (
-        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-end justify-center p-0 sm:items-center sm:p-4">
+        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-stretch justify-start p-0">
           <div
-            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE8ED] bg-white shadow-2xl sm:rounded-2xl"
+            className="flex h-[100dvh] w-full max-w-xl flex-col overflow-hidden border-r border-[#DCE8ED] bg-white shadow-2xl"
           >
             <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-6 sm:py-5">
               <div>

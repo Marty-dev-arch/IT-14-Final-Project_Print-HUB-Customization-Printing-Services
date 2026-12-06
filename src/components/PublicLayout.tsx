@@ -280,7 +280,7 @@ export function PublicLayout() {
                 title={t('Notifications')}
                 className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-[#dde9e4] cursor-pointer ${notificationsOpen ? 'bg-[#dde9e4]' : ''}`}
               >
-                <DuotoneBellIcon className="h-5 w-5" aria-hidden="true" />
+                <DuotoneBellIcon className="h-6 w-6" aria-hidden="true" />
                 {unreadNotifications > 0 && customerSession && (
                   <span className="absolute right-1.5 top-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#ec4899] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                     {unreadNotifications > 9 ? '9+' : unreadNotifications}
@@ -561,7 +561,8 @@ export function PublicLayout() {
             open={favoritesOpen}
             onClose={() => setFavoritesOpen(false)}
             title={`${t('Favorites')} (${favoriteServices.length})`}
-            variant="dialog"
+            variant="drawer"
+            widthClass="max-w-[32rem]"
             ariaLabel={t('Saved favorite services')}
             footer={
               favoriteServices.length > 0 ? (
