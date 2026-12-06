@@ -6,7 +6,6 @@ import type { BackendStore } from './db/types.js';
 import { createAdminAuthRouter } from './routes/adminAuth.js';
 import { createAdminOpsRouter } from './routes/adminOps.js';
 import { createPublicRouter } from './routes/public.js';
-import { requireAllowedAdminIp } from './security/adminIpAndJwt.js';
 import { securityHeadersMiddleware } from './security/headers.js';
 
 export function createApp(customStore?: BackendStore, app: Express = express()): Express {
@@ -25,9 +24,6 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
 
   app.disable('x-powered-by');
   app.use(securityHeadersMiddleware);
-  // Gate the full admin API surface, including preflight and sign-in requests,
-  // before CORS and body parsing. Customer-facing /api routes remain public.
-  app.use('/api/admin', requireAllowedAdminIp);
   app.use(
     cors({
       origin(origin, cb) {

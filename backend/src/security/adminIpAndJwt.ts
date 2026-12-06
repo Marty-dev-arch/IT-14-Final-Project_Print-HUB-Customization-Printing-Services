@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
-import type { NextFunction, Request, Response } from 'express';
-
-const DEFAULT_ADMIN_IPS = ['143.44.185.176'];
+import type { Request } from 'express';
 
 function normalizeIp(value: string | undefined): string {
   if (!value) return '';
@@ -17,14 +15,6 @@ function normalizeIp(value: string | undefined): string {
   } catch {
     return '';
   }
-}
-
-function getAllowedAdminIps(): Set<string> {
-  const configuredIps = process.env.ADMIN_ALLOWED_IPS;
-  const allowed = (configuredIps === undefined ? DEFAULT_ADMIN_IPS : configuredIps.split(','))
-    .map((ip) => normalizeIp(ip))
-    .filter(Boolean);
-  return new Set(allowed);
 }
 
 function getTrustedProxyIps(): Set<string> {
@@ -51,23 +41,6 @@ export function extractRequestIp(req: Request): string {
     return normalizeIp(req.get('x-real-ip'));
   }
   return remoteAddress;
-}
-
-/** Blocks non-allowlisted IPs before any /api/admin route is handled. */
-export function requireAllowedAdminIp(req: Request, res: Response, next: NextFunction) {
-  const localDevelopment = process.env.NODE_ENV === 'development' && process.env.VERCEL !== '1';
-  const localTests = process.env.NODE_ENV === 'test' && process.env.VERCEL !== '1';
-  if (localDevelopment || localTests) {
-    next();
-    return;
-  }
-  const ip = extractRequestIp(req);
-  if (!ip || !getAllowedAdminIps().has(ip)) {
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(403).json({ error: 'Access denied.' });
-    return;
-  }
-  next();
 }
 
 function getJwtSecret(): string {

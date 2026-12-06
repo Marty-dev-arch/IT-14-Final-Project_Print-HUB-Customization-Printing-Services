@@ -1,4 +1,4 @@
-import request from 'supertest';
+import supertestRequest from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../createApp.js';
 import { LocalFileStore } from '../db/store.js';
@@ -13,6 +13,10 @@ import {
   sha256Hex,
 } from '../security/crypto.js';
 import { IDLE_TIMEOUT_MS } from '../middleware/auth.js';
+
+function request(app: ReturnType<typeof createApp>) {
+  return supertestRequest(app);
+}
 
 function extractCookie(setCookies: string | string[] | undefined, name: string): string {
   const lines = Array.isArray(setCookies) ? setCookies : setCookies ? [setCookies] : [];
@@ -139,6 +143,18 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .post('/api/admin/auth/register')
       .send({ email: 'attacker@example.com', password: 'Password@12345' });
     expect(reg.status).toBe(403);
+  });
+
+  it('keeps customer APIs public while Admin APIs still require the PIN-created session', async () => {
+    const services = await request(ctx.app).get('/api/services');
+    expect(services.status).toBe(200);
+
+    const dashboard = await request(ctx.app).get('/api/admin/dashboard');
+    expect(dashboard.status).toBe(401);
+
+    const pinLogin = await request(ctx.app).post('/api/admin/auth/pin-login').send({ pin: '246810' });
+    expect(pinLogin.status).toBe(200);
+    expect(pinLogin.body.stage).toBe('authenticated');
   });
 
   it('2. Uses uniform errors for unknown emails vs wrong passwords (prevents user enumeration)', async () => {
@@ -457,13 +473,31 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
 
     // Fresh store/router verifies direct PIN sign-in opens authenticated session
     const fresh = await setupEnv();
-    const ok = await request(fresh.app)
-      .post('/api/admin/auth/pin-login')
-      .send({ pin: '246810' });
-    expect(ok.status).toBe(200);
-    expect(ok.body.stage).toBe('authenticated');
+    const previousNodeEnv = process.env.NODE_ENV;
+    let loginStatus = 0;
+    let loginStage = '';
+    let sessionCookieHeader = '';
+    try {
+      process.env.NODE_ENV = 'production';
+      const ok = await request(fresh.app)
+        .post('/api/admin/auth/pin-login')
+        .send({ pin: '246810' });
+      loginStatus = ok.status;
+      loginStage = ok.body.stage;
+      const cookies = Array.isArray(ok.headers['set-cookie']) ? ok.headers['set-cookie'] : [ok.headers['set-cookie'] ?? ''];
+      sessionCookieHeader = cookies.find((cookie) => cookie.startsWith('rjhub_admin_session=')) ?? '';
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+    expect(loginStatus).toBe(200);
+    expect(loginStage).toBe('authenticated');
+    expect(sessionCookieHeader).toContain('HttpOnly');
+    expect(sessionCookieHeader).toContain('Secure');
+    expect(sessionCookieHeader).toContain('SameSite=Strict');
+    expect(sessionCookieHeader).toContain('Max-Age=28800');
 
-    const sess = extractCookie(ok.headers['set-cookie'], 'rjhub_admin_session');
+    const sess = sessionCookieHeader.split(';')[0]!.slice('rjhub_admin_session='.length);
     expect(sess).not.toBe('');
     const dash = await request(fresh.app)
       .get('/api/admin/dashboard')

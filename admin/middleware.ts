@@ -1,78 +1,67 @@
-const DEFAULT_ALLOWED_IPS = ['143.44.185.176'];
+declare const process: { env: { ADMIN_SESSION_VERIFY_URL?: string; ADMIN_BACKEND_ORIGIN?: string } };
 
-const ACCESS_DENIED_HTML = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>403 — Access denied</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { min-height: 100vh; margin: 0; padding: 24px; display: grid; place-items: center; background: #fff; color: #444; font-family: Arial, Helvetica, sans-serif; text-align: center; }
-    main { width: min(100%, 920px); }
-    .error-code { margin: 0; font-size: clamp(9rem, 25vw, 19rem); font-weight: 600; line-height: .95; letter-spacing: -.055em; }
-    h1 { margin: clamp(2.5rem, 7vw, 5rem) 0 2rem; font-size: clamp(2.25rem, 5vw, 3.5rem); font-weight: 400; }
-    p:last-child { margin: 0; color: #666; font-size: clamp(1rem, 2.4vw, 1.5rem); line-height: 1.5; }
-  </style>
-</head>
-<body>
-  <main>
-    <p class="error-code">403</p>
-    <h1>Access denied</h1>
-    <p>This admin site is only available from an approved IP address.</p>
-  </main>
-</body>
-</html>`;
+const SESSION_COOKIE = 'rjhub_admin_session';
+// Keep this default aligned with the /api rewrite in admin/vercel.json. These
+// values are public deployment addresses, not credentials or PIN secrets.
+const DEFAULT_BACKEND_ORIGIN = 'https://rj-print-hub-lnq1.vercel.app';
 
-function normalizeIp(value: string): string {
-  const candidate = value.trim().toLowerCase();
-  const ipv4 = candidate.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)?.[1] ?? candidate;
-  const octets = ipv4.split('.');
-  if (octets.length === 4 && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)) {
-    return octets.map((octet) => String(Number(octet))).join('.');
-  }
-  if (candidate.includes(':')) {
-    try {
-      const hostname = new URL(`http://[${candidate}]/`).hostname;
-      if (hostname.startsWith('[') && hostname.endsWith(']')) return hostname.slice(1, -1);
-    } catch {
-      // Invalid IP header: fail closed.
-    }
+function getCookie(request: Request, name: string): string {
+  const prefix = `${name}=`;
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const item = part.trim();
+    if (item.startsWith(prefix)) return item.slice(prefix.length);
   }
   return '';
 }
 
-function getAllowedIps(): Set<string> {
-  const configuredIps = process.env.ADMIN_ALLOWED_IPS;
-  const envIps = (configuredIps === undefined ? DEFAULT_ALLOWED_IPS : configuredIps.split(','))
-    .map(normalizeIp)
-    .filter(Boolean);
-  return new Set(envIps);
+function isPublicAsset(pathname: string): boolean {
+  return pathname === '/favicon.ico'
+    || pathname.startsWith('/assets/')
+    || /\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf)$/i.test(pathname);
 }
 
-function getClientIp(request: Request): string {
-  // Vercel overwrites its platform client-IP header at the edge. Never trust
-  // caller-supplied X-Forwarded-For or X-Real-IP headers for the allowlist.
-  const platformForwardedFor = request.headers.get('x-vercel-forwarded-for');
-  if (!platformForwardedFor) return '';
-  return normalizeIp(platformForwardedFor.split(',')[0] ?? '');
+function loginRedirect(request: Request): Response {
+  return Response.redirect(new URL('/login', request.url), 307);
 }
 
-export default function middleware(request: Request) {
-  const clientIp = getClientIp(request);
-  const allowed = getAllowedIps();
+function getSessionVerifyUrl(): string {
+  const configured = process.env.ADMIN_SESSION_VERIFY_URL?.trim();
+  if (configured) return configured;
+  const backendOrigin = process.env.ADMIN_BACKEND_ORIGIN?.trim() || DEFAULT_BACKEND_ORIGIN;
+  return new URL('/api/admin/auth/me', backendOrigin).toString();
+}
 
-  if (!clientIp || !allowed.has(clientIp)) {
-    return new Response(ACCESS_DENIED_HTML, {
-      status: 403,
+export default async function middleware(request: Request) {
+  const { pathname } = new URL(request.url);
+
+  // Public APIs, including customer APIs, are served by their own backend
+  // routes. Admin APIs enforce the same session independently on the server.
+  if (pathname.startsWith('/api/') || isPublicAsset(pathname) || pathname === '/login') return undefined;
+
+  const sessionToken = getCookie(request, SESSION_COOKIE);
+  if (!sessionToken) return loginRedirect(request);
+
+  try {
+    const verified = await fetch(getSessionVerifyUrl(), {
+      method: 'GET',
       headers: {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
+        accept: 'application/json',
+        cookie: `${SESSION_COOKIE}=${sessionToken}`,
       },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5_000),
     });
+    if (!verified.ok) return loginRedirect(request);
+
+    const session = await verified.json() as { stage?: unknown };
+    if (session.stage === 'authenticated') return undefined;
+  } catch {
+    // If the session verifier is unavailable, return the visitor to the PIN
+    // screen instead of serving a protected Admin page.
   }
 
-  return undefined;
+  return loginRedirect(request);
 }
 
 export const config = {

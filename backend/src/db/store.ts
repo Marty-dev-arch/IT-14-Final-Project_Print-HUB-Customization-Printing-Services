@@ -1861,6 +1861,19 @@ export class LocalFileStore implements BackendStore {
     return next;
   }
 
+  async getRateLimit(key: string): Promise<{ count: number; resetAt: string } | null> {
+    const bucket = this.data.rateLimits[key];
+    if (!bucket || new Date(bucket.resetAt).getTime() <= Date.now()) return null;
+    return { ...bucket };
+  }
+
+  async deleteRateLimit(key: string): Promise<void> {
+    if (this.data.rateLimits[key]) {
+      delete this.data.rateLimits[key];
+      this.persist();
+    }
+  }
+
   async listReviews(): Promise<ReviewRecord[]> {
     const accountsByName = new Map<string, string>();
     for (const acc of this.data.customerAccounts ?? []) {
@@ -3999,12 +4012,38 @@ export class SupabaseStore implements BackendStore {
     });
     const row = Array.isArray(data) ? data[0] : data;
     if (error || !row) {
-      return { count: 1, resetAt: new Date(Date.now() + windowSeconds * 1000).toISOString() };
+      // Fail closed: an unavailable persistent limiter must never grant an
+      // authentication attempt by pretending it is the first one.
+      return { count: Number.MAX_SAFE_INTEGER, resetAt: new Date(Date.now() + windowSeconds * 1000).toISOString() };
     }
-    return {
-      count: Number(row.current_count ?? 1),
-      resetAt: String(row.bucket_reset ?? new Date(Date.now() + windowSeconds * 1000).toISOString()),
-    };
+    const count = Number(row.current_count);
+    const resetAt = String(row.bucket_reset);
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(new Date(resetAt).getTime())) {
+      return { count: Number.MAX_SAFE_INTEGER, resetAt: new Date(Date.now() + windowSeconds * 1000).toISOString() };
+    }
+    return { count, resetAt };
+  }
+
+  async getRateLimit(key: string): Promise<{ count: number; resetAt: string } | null> {
+    const { data, error } = await this.db
+      .from('rate_limit_buckets')
+      .select('count, reset_at')
+      .eq('bucket_key', key)
+      .maybeSingle();
+    if (error) throw new Error('Persistent rate limit storage is unavailable.');
+    if (!data) return null;
+    const count = Number(data.count);
+    const resetAt = String(data.reset_at ?? '');
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(new Date(resetAt).getTime())) {
+      throw new Error('Persistent rate limit storage returned an invalid bucket.');
+    }
+    if (new Date(resetAt).getTime() <= Date.now()) return null;
+    return { count, resetAt };
+  }
+
+  async deleteRateLimit(key: string): Promise<void> {
+    const { error } = await this.db.from('rate_limit_buckets').delete().eq('bucket_key', key);
+    if (error) throw new Error('Persistent rate limit storage is unavailable.');
   }
 
   async listReviews(): Promise<ReviewRecord[]> {

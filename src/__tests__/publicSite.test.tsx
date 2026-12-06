@@ -55,8 +55,9 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getByRole('link', { name: /^privacy policy$/i })).toHaveAttribute('href', '/privacy');
 
     signInCustomerOnPage('Clarisse Google');
-    fireEvent.click(screen.getByRole('button', { name: /add a review/i }));
-    expect(screen.getByLabelText(/your name/i)).toHaveValue('Clarisse Google');
+    expect(screen.queryByRole('button', { name: /add a review/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /open profile/i }));
+    expect(screen.getByText('Clarisse Google')).toBeInTheDocument();
   });
 
   it('opens Favorites modal with thumbnail, name, category, remove, and attaches photo when starting chat', async () => {
@@ -103,7 +104,7 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
       }),
     );
     await waitFor(() => {
-      expect(screen.getByText(/you can attach a jpg, jpeg, png, or webp image in this chat/i)).toBeInTheDocument();
+      expect(chatInput).toHaveValue('What image files can I share?');
     });
 
     fireEvent.focus(chatInput);

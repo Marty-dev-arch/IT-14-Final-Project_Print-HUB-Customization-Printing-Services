@@ -81,7 +81,6 @@ function sanitizeAdminPublic(admin: AdminRecord, authStage?: AuthStage) {
 
 export function createAdminAuthRouter(store: BackendStore): Router {
   const router = Router();
-  const pinIpLocks = new Map<string, number>();
 
   // Disabled public admin registration explicitly
   router.post('/register', (_req, res) => {
@@ -100,17 +99,17 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       return;
     }
 
-    const lockedUntilMs = pinIpLocks.get(ip);
-    if (lockedUntilMs && lockedUntilMs > Date.now()) {
-      const retrySec = Math.ceil((lockedUntilMs - Date.now()) / 1000);
-      res.setHeader('Retry-After', String(Math.max(1, retrySec)));
-      res.status(423).json({
-        error: `PIN sign-in temporarily locked for ${COOLDOWN_MINUTES} minutes. Try again later.`,
-      });
+    const failKey = `admin_pin_fail:${ip}`;
+    let rate: Awaited<ReturnType<typeof enforceRateLimit>>;
+    let failedAttempts: { count: number; resetAt: string } | null;
+    try {
+      rate = await enforceRateLimit(store, 'admin_pin_login', [ip], 10, COOLDOWN_MINUTES * 60);
+      failedAttempts = await store.getRateLimit(failKey);
+    } catch {
+      res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
       return;
     }
 
-    const rate = await enforceRateLimit(store, 'admin_pin_login', [ip], 10, COOLDOWN_MINUTES * 60);
     if (!rate.allowed) {
       await store.appendSecurityLog({
         eventType: 'PIN_RATE_LIMITED',
@@ -126,6 +125,15 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       return;
     }
 
+    if (failedAttempts && failedAttempts.count >= MAX_PIN_ATTEMPTS) {
+      const retryAfterSec = Math.max(1, Math.ceil((new Date(failedAttempts.resetAt).getTime() - Date.now()) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(423).json({
+        error: `Maximum ${MAX_PIN_ATTEMPTS} PIN attempts exceeded. Cooldown active for ${COOLDOWN_MINUTES} minutes.`,
+      });
+      return;
+    }
+
     const pin = cleanText(body.pin);
     const admins = await store.listAdmins();
     let matched: AdminRecord | null = null;
@@ -137,11 +145,14 @@ export function createAdminAuthRouter(store: BackendStore): Router {
     }
 
     if (!matched) {
-      const failBucket = await store.incrementRateLimit(`admin_pin_fail:${ip}`, COOLDOWN_MINUTES * 60);
-      const locked = failBucket.count >= MAX_PIN_ATTEMPTS;
-      if (locked) {
-        pinIpLocks.set(ip, Date.now() + COOLDOWN_MINUTES * 60 * 1000);
+      let failBucket: { count: number; resetAt: string };
+      try {
+        failBucket = await store.incrementRateLimit(failKey, COOLDOWN_MINUTES * 60);
+      } catch {
+        res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
+        return;
       }
+      const locked = failBucket.count >= MAX_PIN_ATTEMPTS;
       await store.appendSecurityLog({
         eventType: locked ? 'PIN_LOCKOUT_TRIGGERED' : 'PIN_FAILED',
         severity: locked ? 'critical' : 'warn',
@@ -175,7 +186,12 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       return;
     }
 
-    pinIpLocks.delete(ip);
+    try {
+      await store.deleteRateLimit(failKey);
+    } catch {
+      res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
+      return;
+    }
     const rawSession = randomToken(32);
     const rawCsrf = randomToken(24);
     const nowIso = new Date().toISOString();

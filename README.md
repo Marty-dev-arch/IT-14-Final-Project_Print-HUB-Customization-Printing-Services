@@ -97,13 +97,14 @@ This starts **BACKEND (3001)**, **CUSTOMER (5173)** and **ADMIN (5174)** in a si
 
 ## Admin Server Guide
 
-### Admin IP allowlist
+### Admin PIN access
 
-The admin website and every `/api/admin/*` endpoint are restricted to the comma-separated IP addresses in `ADMIN_ALLOWED_IPS`. The default is `143.44.185.176`. Set the same `ADMIN_ALLOWED_IPS` value in both the Admin and Backend Vercel projects when changing the allowed address, then redeploy both projects. The customer-facing site and public `/api/*` endpoints remain accessible to everyone. Vercel deployments use Vercel's platform-provided client-IP header; self-hosted reverse proxies must be explicitly listed in `ADMIN_TRUSTED_PROXY_IPS` and overwrite `X-Real-IP`.
+Open the Admin URL to reach the **6-digit Security PIN** screen directly from any network. The PIN is stored only as an Argon2id hash in the server-side administrator record. Successful PIN verification creates the existing secure, time-limited Admin session; all Admin APIs continue to require that session. Wrong attempts are rate-limited using the server-side rate-limit store. Customer pages and customer APIs remain public.
 
-1. Open http://localhost:5174
-2. Sign in with the **6-digit Security PIN** set for the owner account.
-   - First run: provision the owner account using the script in `backend/src/scripts/` (see `backend/package.json` scripts), which sets the email, password and PIN.
+For production, keep the backend connected to the persistent Supabase store so PIN hashes, sessions, and rate limits are shared across Vercel instances. The Admin middleware checks sessions through the backend `/api/admin/auth/me` endpoint; it uses the backend origin in `admin/vercel.json`, with optional server-only overrides `ADMIN_SESSION_VERIFY_URL` or `ADMIN_BACKEND_ORIGIN` for other deployments. These are deployment addresses, not secrets. Do not use a `VITE_` variable for them.
+
+1. Provision the owner account using `npm --prefix backend run provision-admin`; the script stores the PIN as a hash in the private administrator table.
+2. Open the Admin link and enter the **6-digit Security PIN**. No IP allowlist or unlock link is required.
 3. Pages:
    - **Dashboard** — total inquiries, pending, completed, charts (auto-refresh every 5s).
    - **Message Management** — reply to customers, **Accept** (creates a Client Record) or **Decline** (moves to Message History). *Delete All* clears Message History.

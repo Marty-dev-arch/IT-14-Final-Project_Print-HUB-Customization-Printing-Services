@@ -5,8 +5,7 @@ import App from './App';
 import { loadServiceNames } from './lib/api';
 import './index.css';
 
-async function startAdmin() {
-  await loadServiceNames();
+function startAdmin() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <BrowserRouter>
@@ -14,6 +13,7 @@ async function startAdmin() {
       </BrowserRouter>
     </StrictMode>,
   );
+  void loadServiceNames();
 }
 
-void startAdmin();
+startAdmin();

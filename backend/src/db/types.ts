@@ -431,6 +431,8 @@ export interface BackendStore {
     pageSize?: number;
   }): Promise<{ items: SecurityLogRecord[]; total: number }>;
   incrementRateLimit(key: string, windowSeconds: number): Promise<{ count: number; resetAt: string }>;
+  getRateLimit(key: string): Promise<{ count: number; resetAt: string } | null>;
+  deleteRateLimit(key: string): Promise<void>;
   listReviews(): Promise<ReviewRecord[]>;
   createReview(input: {
     author: string;
