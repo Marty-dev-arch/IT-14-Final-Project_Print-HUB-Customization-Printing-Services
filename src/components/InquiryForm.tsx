@@ -389,6 +389,15 @@ export function InquiryForm({
   const documentPrintPricePerCopy = documentPrintBlackAndWhitePages * 5 + documentPrintColoredPages * 10;
   const documentPrintEstimatedTotal = documentPrintPricePerCopy * documentPrintCopies;
   const artworkField = visibleServiceOrderFields.find((field) => field.kind === 'artwork');
+  const mugPackagingServiceField = visibleServiceOrderFields.find((field) => field.key === 'mugPackaging')
+    ?? (isMugOrder ? {
+      key: 'mugPackaging',
+      label: 'Mug Packaging',
+      kind: 'select' as const,
+      options: ['No Box', 'With Box'],
+      required: true,
+      defaultValue: 'No Box',
+    } : undefined);
   const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
     .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
   const hasCustomerUpload = Boolean(uploadedDesign?.dataUrl);
@@ -410,7 +419,9 @@ export function InquiryForm({
     ? visibleServiceOrderFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea')
     : undefined;
   const renderedServiceOrderFields = visibleServiceOrderFields.filter((field) =>
-    field.kind !== 'artwork' && field !== documentPrintDetailsField,
+    field.kind !== 'artwork'
+    && field !== documentPrintDetailsField
+    && !(isMugOrder && field.key === 'mugPackaging'),
   );
   useEffect(() => {
     if (!draft.serviceId || !showServiceOrderFields) return;
@@ -1235,18 +1246,44 @@ export function InquiryForm({
               <h3 className="text-base font-semibold text-[#222222]">{t('Customize your mug')}</h3>
               <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t('Add a design and include any optional instructions.')}</p>
             </header>
-            {!serviceOrderFields.some((field) => field.key === 'mugPackaging') && !selectedService?.orderFormConfigured && <fieldset className={`${mugOrderCardClass} space-y-3`}>
-              <legend className="text-sm font-semibold text-[#222222]">{t('Mug Packaging')}</legend>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {MUG_PACKAGING_OPTIONS.map((option) => (
-                  <label key={option.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${mugPackaging === option.value ? 'border-[#0799bf] bg-[#eaf8fd]' : 'border-[#dedede] bg-white hover:border-[#9dcfe0]'}`}>
-                    <img src={option.image} alt="" aria-hidden="true" className="h-14 w-14 shrink-0 rounded-lg border border-[#e7e7e7] bg-white object-contain" />
-                    <input type="radio" name="mugPackaging" value={option.value} checked={mugPackaging === option.value} onChange={() => handleMugPackagingChange(option.value)} className="h-4 w-4 shrink-0 accent-[#0799bf]" />
-                    <span className="min-w-0"><span className="block text-sm font-semibold text-[#333333]">{t(option.title)}</span><span className="mt-1 block text-xs text-[#6b7280]">₱{option.pricePhp} {t('per mug')}</span></span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>}
+            {mugPackagingServiceField && (
+              <fieldset className={`${mugOrderCardClass} space-y-3`}>
+                <legend className="text-sm font-semibold text-[#222222]">
+                  {t(mugPackagingServiceField.label)}
+                  {isServiceOrderFieldRequired(mugPackagingServiceField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}
+                </legend>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label={t(mugPackagingServiceField.label)}>
+                  {MUG_PACKAGING_OPTIONS.map((option) => {
+                    const selected = mugPackaging === option.value;
+                    const optionEnabled = !mugPackagingServiceField.options?.length || mugPackagingServiceField.options.includes(option.title);
+                    if (!optionEnabled) return null;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-label={`${t(option.title)}, ₱${option.pricePhp} ${t('per mug')}`}
+                        aria-pressed={selected}
+                        aria-invalid={Boolean(serviceFieldErrors[mugPackagingServiceField.key])}
+                        aria-describedby={serviceFieldErrors[mugPackagingServiceField.key] ? `service-order-${mode}-mugPackaging-error` : undefined}
+                        onClick={() => handleMugPackagingChange(option.value)}
+                        className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${serviceFieldErrors[mugPackagingServiceField.key] ? 'border-[#C8004B]' : ''}`}
+                      >
+                        <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
+                          <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                        </span>
+                        <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
+                        <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {serviceFieldErrors[mugPackagingServiceField.key] && (
+                  <p id={`service-order-${mode}-mugPackaging-error`} role="alert" className="text-xs font-medium text-[#A3003D]">
+                    {t(serviceFieldErrors[mugPackagingServiceField.key] ?? '')}
+                  </p>
+                )}
+              </fieldset>
+            )}
 
             <div className="space-y-4">
               <div className={`${mugOrderCardClass} space-y-3`}>
