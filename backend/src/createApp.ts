@@ -23,7 +23,20 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
   );
 
   app.disable('x-powered-by');
+  // Express uses these validators to return 304 responses when an admin
+  // browser revalidates an unchanged JSON response.
+  app.set('etag', 'weak');
   app.use(securityHeadersMiddleware);
+  app.use('/api/admin', (req, res, next) => {
+    // Keep authenticated admin data private, while allowing the browser to
+    // revalidate it with ETags instead of retransmitting unchanged bodies.
+    // Authentication endpoints retain the stricter no-store policy.
+    if ((req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/auth/')) {
+      res.setHeader('Cache-Control', 'private, no-cache, must-revalidate');
+      res.removeHeader('Pragma');
+    }
+    next();
+  });
   app.use(
     cors({
       origin(origin, cb) {

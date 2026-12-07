@@ -101,6 +101,9 @@ async function fetchApi<T>(path: string, options: { method: string; body?: unkno
       method,
       headers,
       credentials: 'include',
+      // Revalidate API responses so the browser can use ETags and avoid
+      // downloading an unchanged response body during the live refresh.
+      cache: method === 'GET' ? 'no-cache' : 'no-store',
       signal: controller.signal,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
