@@ -1436,7 +1436,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
 
     let items = await store.listClients();
     const historyByClient = new Map<string, Awaited<ReturnType<typeof store.listInquirySummaries>>>();
-    const inquirySummaries = await store.listInquirySummaries();
+    const inquirySummaries = await store.listInquirySummaries({ includeResponses: false });
     for (const inquiry of inquirySummaries) {
       if (!inquiry.customerId) continue;
       const history = historyByClient.get(inquiry.customerId) ?? [];

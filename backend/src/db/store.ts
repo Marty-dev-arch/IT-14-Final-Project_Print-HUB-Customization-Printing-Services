@@ -1240,11 +1240,12 @@ export class LocalFileStore implements BackendStore {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
 
-  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]> {
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; includeResponses?: boolean }): Promise<InquiryRecord[]> {
     const inquiries = await this.listInquiries(filters);
     return inquiries.map((inquiry) => {
-      const lastResponse = inquiry.responses[inquiry.responses.length - 1];
-      const hasAdminResponse = inquiry.responses.some((response) => response.senderRole === 'admin');
+      const responsesIncluded = filters?.includeResponses !== false;
+      const lastResponse = responsesIncluded ? inquiry.responses[inquiry.responses.length - 1] : undefined;
+      const hasAdminResponse = responsesIncluded && inquiry.responses.some((response) => response.senderRole === 'admin');
       const avatarUrl = inquiry.customerAvatarUrl?.startsWith('data:') ? undefined : inquiry.customerAvatarUrl;
       return {
         ...inquiry,
@@ -3196,7 +3197,7 @@ export class SupabaseStore implements BackendStore {
       );
   }
 
-  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]> {
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; includeResponses?: boolean }): Promise<InquiryRecord[]> {
     const summaryColumns = 'id,reference_code,customer_id,customer_name_snapshot,customer_contact_snapshot,is_customer_archived,service_id,order_item,message,quantity,total_price,reservation_fee,admin_seen_at,accepted_at,archived_to_history,is_archived,is_blocked,status,submitted_at,completed_at,updated_at';
     let query = this.db.from('inquiries').select(summaryColumns).order('updated_at', { ascending: false });
     if (filters?.status && filters.status !== 'All') query = query.eq('status', filters.status);
@@ -3209,29 +3210,31 @@ export class SupabaseStore implements BackendStore {
     if (error) throw new Error(error.message || 'Unable to load customer request summaries.');
     if (!inquiries?.length) return [];
 
-    const inquiryIds = inquiries.map((inquiry) => String(inquiry.id));
-    const { data: responseRows, error: responseError } = await this.db
-      .from('responses')
-      .select('id,inquiry_id,admin_id,sender_role,response_text,responded_at')
-      .in('inquiry_id', inquiryIds)
-      .order('responded_at', { ascending: true });
-    if (responseError) throw new Error(responseError.message || 'Unable to load request summaries.');
-
     const latestResponseByInquiry = new Map<string, InquiryResponseRecord>();
     const adminResponseInquiries = new Set<string>();
-    for (const row of responseRows ?? []) {
-      const inquiryId = String(row.inquiry_id);
-      const senderRole = (row.sender_role as 'admin' | 'customer') ?? 'admin';
-      if (senderRole === 'admin') adminResponseInquiries.add(inquiryId);
-      latestResponseByInquiry.set(inquiryId, {
-        id: String(row.id),
-        inquiryId,
-        adminId: (row.admin_id as string | null) ?? null,
-        adminDisplayName: senderRole === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
-        senderRole,
-        responseText: String(row.response_text).slice(0, 280),
-        respondedAt: String(row.responded_at),
-      });
+    if (filters?.includeResponses !== false) {
+      const inquiryIds = inquiries.map((inquiry) => String(inquiry.id));
+      const { data: responseRows, error: responseError } = await this.db
+        .from('responses')
+        .select('id,inquiry_id,admin_id,sender_role,response_text,responded_at')
+        .in('inquiry_id', inquiryIds)
+        .order('responded_at', { ascending: true });
+      if (responseError) throw new Error(responseError.message || 'Unable to load request summaries.');
+
+      for (const row of responseRows ?? []) {
+        const inquiryId = String(row.inquiry_id);
+        const senderRole = (row.sender_role as 'admin' | 'customer') ?? 'admin';
+        if (senderRole === 'admin') adminResponseInquiries.add(inquiryId);
+        latestResponseByInquiry.set(inquiryId, {
+          id: String(row.id),
+          inquiryId,
+          adminId: (row.admin_id as string | null) ?? null,
+          adminDisplayName: senderRole === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
+          senderRole,
+          responseText: String(row.response_text).slice(0, 280),
+          respondedAt: String(row.responded_at),
+        });
+      }
     }
 
     const search = filters?.search?.trim().toLowerCase() ?? '';

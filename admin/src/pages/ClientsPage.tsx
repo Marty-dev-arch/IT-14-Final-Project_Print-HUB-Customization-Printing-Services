@@ -56,7 +56,10 @@ function formatDateInput(value: string): string {
 }
 
 async function fetchAllMatchingCustomerRecords(searchValue: string): Promise<ClientItem[]> {
-  const pageSize = 100;
+  // Keep export requests at the same page size as the visible records table.
+  // The backend enriches each page, so asking for 100 at once can time out on
+  // production data even though the smaller customer-list requests succeed.
+  const pageSize = 15;
   const clients: ClientItem[] = [];
   let total = 0;
   let page = 1;
@@ -68,7 +71,7 @@ async function fetchAllMatchingCustomerRecords(searchValue: string): Promise<Cli
       page: String(page),
       pageSize: String(pageSize),
     });
-    const result = await apiRequest<{ clients: ClientItem[]; total: number }>(`/api/admin/clients?${query.toString()}`);
+    const result = await apiRequest<{ clients: ClientItem[]; total: number }>(`/api/admin/clients?${query.toString()}`, { timeoutMs: 45_000 });
     clients.push(...result.clients);
     total = result.total;
     page += 1;
@@ -86,6 +89,7 @@ async function fetchCustomerExportOrderItems(clients: ClientItem[]): Promise<Map
       client,
       detail: await apiRequest<{ client: ClientItem; inquiries: InquiryItem[]; profile?: ClientDetailProfile }>(
         `/api/admin/clients/${encodeURIComponent(client.id)}`,
+        { timeoutMs: 45_000 },
       ),
     })));
 
