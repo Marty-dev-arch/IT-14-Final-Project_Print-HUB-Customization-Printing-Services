@@ -39,6 +39,7 @@ export interface InquiryItem {
   customerContactSnapshot: string;
   customerEmail?: string;
   customerAvatarUrl?: string;
+  customerPhoneNumber?: string;
   isCustomerArchived: boolean;
   serviceId: string;
   orderItem?: string;
@@ -124,9 +125,9 @@ export interface DashboardPayload {
   };
   dailyVolume: Array<{ date: string; label: string; count: number }>;
   chartSeries?: {
-    daily: Array<{ label: string; incoming: number; resolved: number }>;
-    weekly: Array<{ label: string; incoming: number; resolved: number }>;
-    monthly: Array<{ label: string; incoming: number; resolved: number }>;
+    daily: Array<{ label: string; incoming: number; resolved: number; completed?: number }>;
+    weekly: Array<{ label: string; incoming: number; resolved: number; completed?: number }>;
+    monthly: Array<{ label: string; incoming: number; resolved: number; completed?: number }>;
   };
   serviceDemand: Array<{ serviceId: string; serviceName: string; count: number }>;
   recentInquiries: InquiryItem[];

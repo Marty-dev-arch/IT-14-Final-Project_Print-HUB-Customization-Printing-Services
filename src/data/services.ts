@@ -116,7 +116,7 @@ const DEFAULT_SERVICES: readonly ServiceItem[] = [
     pricePhp: '₱200 per A4 board',
     reservationFeePhp: '₱200 reservation',
     imageSrc: '/services/sintra-board.jpg',
-    sizeNote: 'A4 · A3 · 8×10 in',
+    sizeNote: 'A4 Sintra Board Stand · A4 Sintra Board Box · A3 Sintra Board Box',
     description: 'Lightweight, vibrant boards for signs, displays, and events.',
     inquiryGuidance: 'Choose a board size and orientation, then describe or attach your artwork.',
     isActive: true,
@@ -355,22 +355,32 @@ export let SERVICE_BY_ID: Readonly<Record<string, ServiceItem>> = Object.fromEnt
   DEFAULT_SERVICES.map((service) => [service.id, service]),
 );
 
-export async function loadServiceOverrides(): Promise<void> {
-  try {
-    const response = await fetch(apiUrl('/api/service-overrides'), { credentials: 'include' });
-    if (!response.ok) return;
-    const payload = (await response.json()) as { overrides?: Array<Partial<ServiceItem> & { id: string }> };
-    const overrides = new Map((payload.overrides ?? []).map((service) => [service.id, service]));
-    const merged = DEFAULT_SERVICES.map((defaults) => ({
+export function syncServiceCatalog(records: readonly (Partial<ServiceItem> & { id: string })[], markMissingInactive = false): void {
+  const updates = new Map(records.map((service) => [service.id, service]));
+  const merged = DEFAULT_SERVICES.map((defaults) => {
+    const update = updates.get(defaults.id);
+    const prior = SERVICE_BY_ID[defaults.id];
+    return {
       ...defaults,
-      ...overrides.get(defaults.id),
+      ...(markMissingInactive && !update ? prior : {}),
+      ...(update ?? {}),
       id: defaults.id,
       slug: defaults.slug,
       code: defaults.code,
-    }));
-    ALL_SERVICES = merged;
-    SERVICES = merged.filter(isCustomerService);
-    SERVICE_BY_ID = Object.fromEntries(merged.map((service) => [service.id, service]));
+      ...(markMissingInactive && !update ? { isActive: false } : {}),
+    };
+  });
+  ALL_SERVICES = merged;
+  SERVICES = merged.filter(isCustomerService);
+  SERVICE_BY_ID = Object.fromEntries(merged.map((service) => [service.id, service]));
+}
+
+export async function loadServiceOverrides(): Promise<void> {
+  try {
+    const response = await fetch(apiUrl('/api/service-overrides'), { credentials: 'include', cache: 'no-cache' });
+    if (!response.ok) return;
+    const payload = (await response.json()) as { overrides?: Array<Partial<ServiceItem> & { id: string }> };
+    syncServiceCatalog(payload.overrides ?? []);
   } catch {
     // The static catalog stays available if the API is offline.
   }

@@ -4,15 +4,17 @@ import {
   localCustomerPrefsService,
   localRepository,
 } from '../services/localRepository';
-import { SERVICE_BY_ID } from '../data/services';
+import { SERVICE_BY_ID, syncServiceCatalog } from '../data/services';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import { apiUrl } from '../lib/api';
+import { isValidPhPhone, sanitizePhPhone } from '../lib/validation';
 import type { InquiryStatusCounts, StoreSnapshot } from '../services/repository';
 import type {
   AdminCreateDraft,
   AdminLoginDraft,
   AdminSession,
   ChatDraftPayload,
+  CustomerAccountProfile,
   ClientDraft,
   Customer,
   CustomerAddress,
@@ -35,6 +37,8 @@ interface AppStoreContextValue {
   statusCounts: InquiryStatusCounts;
   session: AdminSession | null;
   customerSession: CustomerSession | null;
+  customerProfileStatus: 'loading' | 'loaded' | 'error';
+  customerLoginVersion: number;
   isAuthenticated: boolean;
   signInPromptOpen: boolean;
   openSignInPrompt: () => void;
@@ -80,9 +84,11 @@ interface AppStoreContextValue {
   signIn: (credentials: AdminLoginDraft) => AdminSession;
   registerAdmin: (draft: AdminCreateDraft) => AdminSession;
   signOut: () => void;
-  signInCustomerWithGoogle: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
-  signInCustomerWithEmail: (fullName?: string, email?: string, avatarDataUrl?: string) => CustomerSession;
+  signInCustomerWithGoogle: (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => CustomerSession;
+  signInCustomerWithEmail: (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => CustomerSession;
   updateProfile: (patch: ProfileUpdateDraft) => void;
+  saveCustomerOnboarding: (input: { preferredLanguage: 'en' | 'tl'; phoneNumber?: string }) => Promise<CustomerSession>;
+  saveCustomerPhoneNumber: (phoneNumber: string) => Promise<CustomerSession>;
   saveCustomerAddress: (address: CustomerAddress) => Promise<CustomerAddress>;
   removeCustomerAddress: (addressId: string) => Promise<void>;
   signOutCustomer: () => void;
@@ -102,6 +108,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [customerSession, setCustomerSession] = useState<CustomerSession | null>(() =>
     localCustomerPrefsService.getCustomerSession(),
   );
+  const [customerProfileStatus, setCustomerProfileStatus] = useState<'loading' | 'loaded' | 'error'>(() =>
+    !IS_JSDOM_ENV && localCustomerPrefsService.getCustomerSession() ? 'loading' : 'loaded',
+  );
+  const [customerLoginVersion, setCustomerLoginVersion] = useState(0);
   const [favoriteServiceIds, setFavoriteServiceIds] = useState<string[]>(() =>
     localCustomerPrefsService.getFavorites(),
   );
@@ -199,27 +209,46 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') {
+      setCustomerProfileStatus('loaded');
+      return;
+    }
     let active = true;
     void fetch(apiUrl('/api/auth/customer/me'), { credentials: 'include' })
       .then(async (res) => {
         if (!active) return;
         if (!res.ok) {
-          if (customerSession) {
+          if (customerSession && (res.status === 401 || res.status === 403)) {
             localCustomerPrefsService.signOutCustomer();
             setCustomerSession(null);
             setActiveChatInquiryIdState(null);
+            setCustomerProfileStatus('loaded');
+          } else if (customerSession) {
+            setCustomerProfileStatus('error');
           }
           return;
         }
-        const data = (await res.json()) as { customer?: { fullName?: string; email?: string; avatarUrl?: string; emailVerified?: boolean } };
-        if (!data.customer?.email) return;
+        const data = (await res.json()) as { customer?: {
+          fullName?: string;
+          email?: string;
+          avatarUrl?: string;
+          emailVerified?: boolean;
+          provider?: 'google' | 'email';
+          phoneNumber?: string | null;
+          preferredLanguage?: 'en' | 'tl' | null;
+          onboardingCompletedAt?: string | null;
+        } };
+        if (!data.customer?.email) {
+          if (customerSession) setCustomerProfileStatus('error');
+          return;
+        }
         if (!data.customer.emailVerified) {
           if (customerSession) {
             localCustomerPrefsService.signOutCustomer();
             setCustomerSession(null);
             setActiveChatInquiryIdState(null);
           }
+          setCustomerProfileStatus('loaded');
           return;
         }
         const serverEmail = data.customer.email.trim().toLowerCase();
@@ -228,11 +257,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           data.customer.fullName,
           serverEmail,
           data.customer.avatarUrl,
+          {
+            provider: data.customer.provider,
+            phoneNumber: data.customer.phoneNumber,
+            preferredLanguage: data.customer.preferredLanguage,
+            onboardingCompletedAt: data.customer.onboardingCompletedAt,
+          },
         );
         setCustomerSession(hydrated);
+        setCustomerProfileStatus('loaded');
         void syncCustomerAddresses(serverEmail);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active && customerSession) setCustomerProfileStatus('error');
+      });
     return () => { active = false; };
   }, [syncCustomerAddresses]);
 
@@ -378,9 +416,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
     let active = true;
+    let refreshInFlight = false;
     const refreshServices = async () => {
+      if (!active || refreshInFlight) return;
+      refreshInFlight = true;
       try {
-        const response = await fetch(apiUrl('/api/services'), { credentials: 'include' });
+        const response = await fetch(apiUrl('/api/services'), { credentials: 'include', cache: 'no-cache' });
         if (!response.ok) return;
         const payload = await response.json() as { services?: ServiceItem[] };
         if (active && Array.isArray(payload.services)) {
@@ -407,14 +448,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               inquiryGuidance: remoteService.inquiryGuidance || defaults?.inquiryGuidance || 'Share the details of the print you need.',
             };
           });
+          syncServiceCatalog(mergedServices, true);
           setServices((current) => JSON.stringify(current) === JSON.stringify(mergedServices) ? current : mergedServices);
         }
       } catch {
         // Keep the locally bundled catalog available if the service API is offline.
+      } finally {
+        refreshInFlight = false;
       }
     };
     void refreshServices();
-    const stopPolling = startVisiblePolling(refreshServices, 15_000);
+    const stopPolling = startVisiblePolling(refreshServices, 5_000);
     return () => {
       active = false;
       stopPolling();
@@ -708,12 +752,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [customerSession, setActiveChatInquiryId]);
 
   const signInCustomerWithGoogle = useCallback(
-    (fullName?: string, email?: string, avatarDataUrl?: string) => {
-      const nextSession = localCustomerPrefsService.signInWithGoogle(fullName, email, avatarDataUrl);
+    (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => {
+      const nextSession = localCustomerPrefsService.signInWithGoogle(fullName, email, avatarDataUrl, profile);
       if (customerSession && customerSession.email.toLowerCase() !== nextSession.email.toLowerCase()) {
         setActiveChatInquiryId(null);
       }
       setCustomerSession({ ...nextSession, addresses: [] });
+      setCustomerProfileStatus('loaded');
+      setCustomerLoginVersion((version) => version + 1);
       void syncCustomerAddresses(nextSession.email);
       setSignInPromptOpen(false);
       return nextSession;
@@ -722,12 +768,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const signInCustomerWithEmail = useCallback(
-    (fullName?: string, email?: string, avatarDataUrl?: string) => {
-      const nextSession = localCustomerPrefsService.signInWithEmail(fullName, email, avatarDataUrl);
+    (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => {
+      const nextSession = localCustomerPrefsService.signInWithEmail(fullName, email, avatarDataUrl, profile);
       if (customerSession && customerSession.email.toLowerCase() !== nextSession.email.toLowerCase()) {
         setActiveChatInquiryId(null);
       }
       setCustomerSession({ ...nextSession, addresses: [] });
+      setCustomerProfileStatus('loaded');
+      setCustomerLoginVersion((version) => version + 1);
       void syncCustomerAddresses(nextSession.email);
       setSignInPromptOpen(false);
       return nextSession;
@@ -768,12 +816,97 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [customerSession, session],
   );
 
+  const saveCustomerOnboarding = useCallback(async (input: {
+    preferredLanguage: 'en' | 'tl';
+    phoneNumber?: string;
+  }): Promise<CustomerSession> => {
+    if (!customerSession) throw new Error('Sign in to finish setting up your account.');
+
+    let profile: CustomerAccountProfile = {
+      phoneNumber: input.phoneNumber ?? customerSession.phoneNumber ?? null,
+      preferredLanguage: input.preferredLanguage,
+      onboardingCompletedAt: input.phoneNumber || customerSession.phoneNumber || customerSession.provider === 'email'
+        ? new Date().toISOString()
+        : null,
+    };
+
+    if (!IS_JSDOM_ENV && typeof fetch === 'function') {
+      const response = await fetch(apiUrl('/api/auth/onboarding'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          preferredLanguage: input.preferredLanguage,
+          ...(input.phoneNumber ? { phoneNumber: input.phoneNumber } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => ({})) as {
+        customer?: CustomerAccountProfile;
+        error?: string;
+      };
+      if (!response.ok || !data.customer) {
+        throw new Error(data.error || 'Unable to save your onboarding details. Please try again.');
+      }
+      if (input.phoneNumber) {
+        const confirmedPhoneNumber = sanitizePhPhone(data.customer.phoneNumber ?? '');
+        if (!isValidPhPhone(confirmedPhoneNumber) || confirmedPhoneNumber !== sanitizePhPhone(input.phoneNumber)) {
+          throw new Error('Unable to confirm the saved phone number. Please try again.');
+        }
+      }
+      profile = data.customer;
+    }
+
+    const nextCustomer = localCustomerPrefsService.updateCustomerProfile({
+      phoneNumber: profile.phoneNumber ?? '',
+      preferredLanguage: profile.preferredLanguage ?? input.preferredLanguage,
+      onboardingCompletedAt: profile.onboardingCompletedAt ?? null,
+    });
+    setCustomerSession(nextCustomer);
+    setCustomerProfileStatus('loaded');
+    return nextCustomer;
+  }, [customerSession]);
+
+  const saveCustomerPhoneNumber = useCallback(async (value: string): Promise<CustomerSession> => {
+    if (!customerSession) throw new Error('Sign in to save your phone number.');
+    const phoneNumber = sanitizePhPhone(value);
+    if (!isValidPhPhone(phoneNumber)) {
+      throw new Error('Enter an 11-digit Philippine mobile number starting with 09.');
+    }
+
+    let savedPhoneNumber = phoneNumber;
+    if (!IS_JSDOM_ENV && typeof fetch === 'function') {
+      const response = await fetch(apiUrl('/api/auth/profile'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ phoneNumber }),
+      });
+      const data = await response.json().catch(() => ({})) as {
+        customer?: { phoneNumber?: string | null };
+        error?: string;
+      };
+      if (!response.ok || !data.customer) {
+        throw new Error(data.error || 'Unable to save your phone number. Please try again.');
+      }
+      savedPhoneNumber = sanitizePhPhone(data.customer.phoneNumber ?? '');
+      if (!isValidPhPhone(savedPhoneNumber) || savedPhoneNumber !== phoneNumber) {
+        throw new Error('Unable to confirm the saved phone number. Please try again.');
+      }
+    }
+
+    const nextCustomer = localCustomerPrefsService.updateCustomerProfile({ phoneNumber: savedPhoneNumber });
+    setCustomerSession(nextCustomer);
+    setCustomerProfileStatus('loaded');
+    return nextCustomer;
+  }, [customerSession]);
+
   const signOutCustomer = useCallback(() => {
     if (!IS_JSDOM_ENV && typeof fetch === 'function') {
       void fetch(apiUrl('/api/auth/customer/logout'), { method: 'POST', credentials: 'include' }).catch(() => undefined);
     }
     localCustomerPrefsService.signOutCustomer();
     setCustomerSession(null);
+    setCustomerProfileStatus('loaded');
     if (!session) {
       setActiveChatInquiryId(null);
       setIsChatOpen(false);
@@ -829,6 +962,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       statusCounts,
       session,
       customerSession,
+      customerProfileStatus,
+      customerLoginVersion,
       isAuthenticated,
       signInPromptOpen,
       openSignInPrompt,
@@ -866,6 +1001,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      saveCustomerOnboarding,
+      saveCustomerPhoneNumber,
       saveCustomerAddress,
       removeCustomerAddress,
       signOutCustomer,
@@ -879,6 +1016,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       statusCounts,
       session,
       customerSession,
+      customerProfileStatus,
+      customerLoginVersion,
       isAuthenticated,
       signInPromptOpen,
       openSignInPrompt,
@@ -916,6 +1055,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      saveCustomerOnboarding,
+      saveCustomerPhoneNumber,
       saveCustomerAddress,
       removeCustomerAddress,
       signOutCustomer,

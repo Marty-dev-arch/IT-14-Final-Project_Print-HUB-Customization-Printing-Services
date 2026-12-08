@@ -147,7 +147,7 @@ export function BlogPhotosPage() {
   useEffect(() => { void loadPosts(); }, [loadPosts]);
 
   useEffect(() => {
-    if (editingPostId !== '__new__') return;
+    if (!editingPostId) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') cancelEditingPost();
     };
@@ -316,7 +316,7 @@ export function BlogPhotosPage() {
               const previewImage = isEditing && hidePostImage ? undefined : isEditing && resetPostImage ? baseImage : isEditing && postImageDataUrl ? postImageDataUrl : isEditing && post.imageHidden ? baseImage : post.photoSrc;
               const card = (
                 <article key={post.id} className="overflow-hidden rounded-[20px] border border-[#DCE8ED] bg-white shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
-                  <div className={`${post.id === '__new__' ? 'aspect-[16/7] max-h-56' : 'aspect-[4/3]'} overflow-hidden bg-[#F8FBFC]`}>
+                  <div className={`${post.id === '__new__' ? 'w-full aspect-[16/7] max-h-56' : 'aspect-[4/3]'} overflow-hidden bg-[#F8FBFC]`}>
                     {previewImage ? <img src={previewImage} alt={isEditing ? postDraft?.photoAlt ?? '' : post.photoAlt ?? ''} loading="lazy" decoding="async" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-sm text-[#829198]">No image</div>}
                   </div>
                   <div className="space-y-3 p-4">
@@ -342,6 +342,18 @@ export function BlogPhotosPage() {
                       </>
                     ) : (
                       <form onSubmit={(event) => void saveBlogPost(event)} className="space-y-3">
+                        <div className="flex flex-wrap gap-2">
+                          <label className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#E4F8FC] ${preparingPostImage ? 'pointer-events-none opacity-60' : ''}`}>
+                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />{preparingPostImage ? 'Preparing…' : postImageDataUrl ? 'Replace selected image' : previewImage ? 'Replace image' : 'Upload image'}
+                            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={preparingPostImage || Boolean(savingPostId)} onChange={(event) => void selectPostImage(event)} />
+                          </label>
+                          {post.hasImageOverride && !postImageDataUrl && !resetPostImage && <button type="button" onClick={() => { setResetPostImage(true); setHidePostImage(false); setPostImageDataUrl(''); }} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Use original</button>}
+                          {previewImage && <button type="button" onClick={() => { setHidePostImage(true); setResetPostImage(false); setPostImageDataUrl(''); }} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-[#F1D0C7] px-3 text-xs font-semibold text-[#A43A2B]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove image</button>}
+                          {hidePostImage && (post.photoSrc || baseImage) && <button type="button" onClick={() => { setHidePostImage(false); setResetPostImage(false); }} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Keep image</button>}
+                          {postImageDataUrl && <button type="button" onClick={() => setPostImageDataUrl('')} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Clear selection</button>}
+                          {resetPostImage && <button type="button" onClick={() => setResetPostImage(false)} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Keep current</button>}
+                        </div>
+                        <p className="text-[11px] leading-4 text-[#829198]">JPG, PNG, or WebP · up to 8 MB. Image is optimized before saving.</p>
                         <label className="block text-xs font-semibold text-[#536F79]">Post title
                           <input required maxLength={120} value={postDraft.title} onChange={(event) => setPostDraft((current) => current ? { ...current, title: event.target.value } : current)} className={fieldClass} />
                         </label>
@@ -349,9 +361,6 @@ export function BlogPhotosPage() {
                           <select value={postDraft.category} onChange={(event) => setPostDraft((current) => current ? { ...current, category: event.target.value as GuideCategory } : current)} className={fieldClass}>
                             <option value="Design">Design</option><option value="Printing">Printing</option><option value="Keepsakes">Keepsakes</option>
                           </select>
-                        </label>
-                        <label className="block text-xs font-semibold text-[#536F79]">Reading time
-                          <input required maxLength={40} pattern="[0-9]{1,2} minutes?" value={postDraft.readTime} onChange={(event) => setPostDraft((current) => current ? { ...current, readTime: event.target.value } : current)} className={fieldClass} placeholder="3 minutes" />
                         </label>
                         {post.isCustom && <label className="block text-xs font-semibold text-[#536F79]">Related service
                           <select required value={postDraft.serviceId} onChange={(event) => setPostDraft((current) => current ? { ...current, serviceId: event.target.value } : current)} className={fieldClass}>
@@ -370,18 +379,6 @@ export function BlogPhotosPage() {
                         <label className="block text-xs font-semibold text-[#536F79]">Image alt text
                           <input maxLength={300} value={postDraft.photoAlt ?? ''} onChange={(event) => setPostDraft((current) => current ? { ...current, photoAlt: event.target.value } : current)} className={fieldClass} placeholder="Describe the image" />
                         </label>
-                        <div className="flex flex-wrap gap-2">
-                          <label className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#E4F8FC] ${preparingPostImage ? 'pointer-events-none opacity-60' : ''}`}>
-                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />{preparingPostImage ? 'Preparing…' : postImageDataUrl ? 'Replace selected image' : 'Replace image'}
-                            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={preparingPostImage || Boolean(savingPostId)} onChange={(event) => void selectPostImage(event)} />
-                          </label>
-                          {post.hasImageOverride && !postImageDataUrl && !resetPostImage && <button type="button" onClick={() => { setResetPostImage(true); setHidePostImage(false); setPostImageDataUrl(''); }} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Use original</button>}
-                          {previewImage && <button type="button" onClick={() => { setHidePostImage(true); setResetPostImage(false); setPostImageDataUrl(''); }} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-[#F1D0C7] px-3 text-xs font-semibold text-[#A43A2B]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove image</button>}
-                          {hidePostImage && (post.photoSrc || baseImage) && <button type="button" onClick={() => { setHidePostImage(false); setResetPostImage(false); }} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Keep image</button>}
-                          {postImageDataUrl && <button type="button" onClick={() => setPostImageDataUrl('')} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Clear selection</button>}
-                          {resetPostImage && <button type="button" onClick={() => setResetPostImage(false)} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Keep current</button>}
-                        </div>
-                        <p className="text-[11px] leading-4 text-[#829198]">JPG, PNG, or WebP · up to 8 MB. Image is optimized before saving.</p>
                         <div className="flex flex-wrap gap-2 border-t border-[#EDF2F4] pt-3">
                           <button type="submit" disabled={savingPostId === post.id || preparingPostImage} className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#087fa1] px-3 text-xs font-semibold text-white hover:bg-[#076d89] disabled:opacity-60"><Save className="h-3.5 w-3.5" aria-hidden="true" />{savingPostId === post.id ? 'Saving…' : post.isCustom ? post.id === '__new__' ? 'Publish post' : 'Save changes' : 'Save changes'}</button>
                           <button type="button" onClick={cancelEditingPost} disabled={savingPostId === post.id} className="min-h-10 rounded-xl border border-[#DCE8ED] px-3 text-xs font-semibold text-[#536F79]">Cancel</button>
@@ -391,24 +388,27 @@ export function BlogPhotosPage() {
                   </div>
                 </article>
               );
-              if (post.id !== '__new__') return card;
+              if (post.id !== '__new__' && !isEditing) return card;
               return (
                 <AdminModal
-                  key="create-blog-post-modal"
-                  ariaLabelledBy="create-blog-post-title"
+                  key={`${post.id}-blog-post-modal`}
+                  ariaLabelledBy="blog-post-editor-title"
                   onBackdropClick={cancelEditingPost}
                 >
                   <div className="w-full max-w-2xl overflow-hidden rounded-[22px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(10,30,40,0.25)]">
                     <header className="flex items-center justify-between gap-4 border-b border-[#E7EEF1] px-5 py-4 sm:px-6">
                       <div>
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#087fa1]">Blog Post Images</p>
-                        <h2 id="create-blog-post-title" className="mt-1 text-lg font-bold text-[#151515]">Create blog post</h2>
+                        <h2 id="blog-post-editor-title" className="mt-1 text-lg font-bold text-[#151515]">{post.id === '__new__' ? 'Create blog post' : 'Edit blog post'}</h2>
                       </div>
-                      <button type="button" onClick={cancelEditingPost} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] hover:bg-[#F5FAFC]" aria-label="Close create blog post">
+                      <button type="button" onClick={cancelEditingPost} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] hover:bg-[#F5FAFC]" aria-label={post.id === '__new__' ? 'Close create blog post' : 'Close edit blog post'}>
                         <X className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </header>
-                    <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto p-4 sm:p-5">{card}</div>
+                    <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto p-4 sm:p-5">
+                      {postsError && <div role="alert" className="mb-3 rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{postsError}</div>}
+                      {card}
+                    </div>
                   </div>
                 </AdminModal>
               );

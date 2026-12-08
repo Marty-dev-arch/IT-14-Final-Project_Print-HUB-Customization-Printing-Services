@@ -74,6 +74,8 @@ export interface CustomerAccountRecord {
   fullName: string;
   middleName?: string;
   phoneNumber?: string;
+  preferredLanguage?: 'en' | 'tl' | null;
+  onboardingCompletedAt?: string | null;
   passwordHash?: string;
   termsAcceptedAt?: string;
   avatarUrl?: string;
@@ -139,9 +141,12 @@ export interface ServiceRecord {
   reservationFeePhp?: string;
   reservationFeeAmount?: number | null;
   imageSrc?: string;
+  engravingItemImages?: Record<string, string>;
+  sintraBoardSizeImages?: Record<string, string>;
+  imageOptions?: Array<{ id: string; fieldKey: string; label: string; pricePhp: number; imageSrc: string; defaultImageSrc?: string }>;
   sizeNote?: string;
   inquiryGuidance?: string;
-  calendarTemplates?: Array<{ id: string; name: string; imageSrc: string; isActive: boolean }>;
+  calendarTemplates?: Array<{ id: string; name: string; imageSrc: string; isActive: boolean; pricePhp?: number; defaultImageSrc?: string }>;
   orderFields?: ServiceOrderFieldRecord[];
   orderFormConfigured?: boolean;
   isDeleted?: boolean;
@@ -184,6 +189,7 @@ export interface InquiryRecord {
   customerContactSnapshot: string;
   customerEmail?: string;
   customerAvatarUrl?: string;
+  customerPhoneNumber?: string;
   isCustomerArchived: boolean;
   serviceId: string;
   orderItem?: string;
@@ -317,12 +323,18 @@ export interface BackendStore {
   findCustomerAccountById(id: string): Promise<CustomerAccountRecord | null>;
   findCustomerAccountByEmail(email: string): Promise<CustomerAccountRecord | null>;
   updateCustomerEmailVerified(email: string): Promise<void>;
+  updateCustomerOnboarding(input: {
+    email: string;
+    preferredLanguage?: 'en' | 'tl';
+    phoneNumber?: string;
+    onboardingCompletedAt?: string;
+  }): Promise<void>;
   createPasswordCustomer(input: {
     email: string;
     firstName: string;
     middleName?: string;
     lastName: string;
-    phoneNumber: string;
+    phoneNumber?: string;
     passwordHash: string;
   }): Promise<CustomerAccountRecord>;
   updateCustomerPassword(email: string, passwordHash: string): Promise<boolean>;

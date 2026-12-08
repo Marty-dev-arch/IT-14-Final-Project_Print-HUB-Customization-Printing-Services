@@ -112,7 +112,10 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
   const reverseController = useRef<AbortController | null>(null);
   const reverseRequestId = useRef(0);
   const lastWheelZoomAt = useRef(0);
+  const addressLabelInputRef = useRef<HTMLInputElement>(null);
   const [point, setPoint] = useState<GeoPoint>(INITIAL_POINT);
+  const [hasPlacedPin, setHasPlacedPin] = useState(false);
+  const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [zoom, setZoom] = useState(16);
   const [mapSize, setMapSize] = useState({ width: 680, height: 340 });
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -215,6 +218,8 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
 
   function selectPoint(nextPoint: GeoPoint, address?: string) {
     setPoint(nextPoint);
+    setHasPlacedPin(true);
+    setLocationConfirmed(false);
     setDragOffset({ x: 0, y: 0 });
     setSearchResults([]);
     setFormError('');
@@ -362,6 +367,10 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!locationConfirmed || !hasPlacedPin) {
+      setFormError('Place or move the pin and confirm its location before continuing.');
+      return;
+    }
     const cleanLabel = label.trim();
     if (!cleanLabel) {
       setFormError('Add a label for this address.');
@@ -388,6 +397,16 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
     } finally {
       setSaving(false);
     }
+  }
+
+  function confirmLocation() {
+    if (!hasPlacedPin) {
+      setFormError('Place or move the pin and confirm its location before continuing.');
+      return;
+    }
+    setFormError('');
+    setLocationConfirmed(true);
+    window.requestAnimationFrame(() => addressLabelInputRef.current?.focus());
   }
 
   const coordinateText = `${formatCoordinate(point.latitude)}, ${formatCoordinate(point.longitude)}`;
@@ -549,65 +568,86 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
             <MapPin size={21} fill="#38BDF8" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="break-words text-lg font-semibold leading-6 text-[var(--ink-strong)] sm:text-xl">
-              {selectedAddress || t('Selected location')}
+            <h1 aria-live="polite" className="break-words text-lg font-semibold leading-6 text-[var(--ink-strong)] sm:text-xl">
+              {locationConfirmed ? selectedAddress || t('Confirmed location') : t('Choose address location')}
             </h1>
-            <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">{coordinateText}</p>
+            {locationConfirmed && <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">{coordinateText}</p>}
           </div>
         </div>
-        <p className="mt-3 text-sm text-[var(--ink-muted)]">
-          {t('Drag the map or tap a spot to move the pin.')}
-        </p>
-        {addressStatus && <p className="mt-2 text-xs text-[var(--ink-muted)]" role="status">{t(addressStatus)}</p>}
-
-        <form onSubmit={handleSave} className="mt-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="customer-address-label" className="block text-sm font-semibold text-[var(--ink-strong)]">
-                {t('Save as')}
-              </label>
-              <input
-                id="customer-address-label"
-                type="text"
-                value={label}
-                maxLength={40}
-                required
-                onChange={(event) => setLabel(event.target.value)}
-                placeholder={t('Home, Work, or another label')}
-                className="h-12 w-full rounded-xl border border-[var(--line)] bg-[#f8fafb] px-4 text-sm text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="customer-address-phone" className="block text-sm font-semibold text-[var(--ink-strong)]">
-                {t('Phone number')}
-              </label>
-              <input
-                id="customer-address-phone"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel"
-                value={phoneNumber}
-                maxLength={11}
-                required
-                aria-required="true"
-                onChange={(event) => {
-                  setPhoneNumber(sanitizePhPhone(event.target.value));
-                  setFormError('');
-                }}
-                placeholder="09XX XXX XXXX"
-                className="h-12 w-full rounded-xl border border-[var(--line)] bg-[#f8fafb] px-4 text-sm text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
-              />
-            </div>
+        {!locationConfirmed ? (
+          <div className="mt-3">
+            <p className="text-sm text-[var(--ink-muted)]">
+              {t('Move the map or search for a place until the pin marks the right location, then confirm it.')}
+            </p>
+            {addressStatus && <p className="mt-2 text-xs text-[var(--ink-muted)]" role="status">{t(addressStatus)}</p>}
+            {formError && <p className="mt-2 text-xs font-medium text-[#A3003D]" role="alert">{t(formError)}</p>}
+            <button
+              type="button"
+              onClick={confirmLocation}
+              disabled={!hasPlacedPin}
+              className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-[#38BDF8] px-5 text-base font-semibold text-[#063344] transition-colors hover:bg-[#0EA5E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {t('Confirm location')}
+            </button>
           </div>
-          {formError && <p className="text-xs font-medium text-[#A3003D]" role="alert">{t(formError)}</p>}
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex h-12 w-full items-center justify-center rounded-full bg-[#38BDF8] px-5 text-base font-semibold text-[#063344] transition-colors hover:bg-[#0EA5E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] disabled:cursor-wait disabled:opacity-65"
-          >
-            {t(saving ? 'Saving…' : 'Select')}
-          </button>
-        </form>
+        ) : (
+          <>
+            <p className="mt-3 text-sm text-[var(--ink-muted)]">
+              {t('Location confirmed. Add a label and phone number for this address, then select it.')}
+            </p>
+            {addressStatus && <p className="mt-2 text-xs text-[var(--ink-muted)]" role="status">{t(addressStatus)}</p>}
+
+            <form onSubmit={handleSave} className="mt-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="customer-address-label" className="block text-sm font-semibold text-[var(--ink-strong)]">
+                    {t('Save as')}
+                  </label>
+                  <input
+                    ref={addressLabelInputRef}
+                    id="customer-address-label"
+                    type="text"
+                    value={label}
+                    maxLength={40}
+                    required
+                    onChange={(event) => setLabel(event.target.value)}
+                    placeholder={t('Home, Work, or another label')}
+                    className="h-12 w-full rounded-xl border border-[var(--line)] bg-[#f8fafb] px-4 text-sm text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="customer-address-phone" className="block text-sm font-semibold text-[var(--ink-strong)]">
+                    {t('Phone number')}
+                  </label>
+                  <input
+                    id="customer-address-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    value={phoneNumber}
+                    maxLength={11}
+                    required
+                    aria-required="true"
+                    onChange={(event) => {
+                      setPhoneNumber(sanitizePhPhone(event.target.value));
+                      setFormError('');
+                    }}
+                    placeholder="09XX XXX XXXX"
+                    className="h-12 w-full rounded-xl border border-[var(--line)] bg-[#f8fafb] px-4 text-sm text-[var(--ink-strong)] placeholder:text-[var(--ink-muted)] focus:border-[#1683a2] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/25"
+                  />
+                </div>
+              </div>
+              {formError && <p className="text-xs font-medium text-[#A3003D]" role="alert">{t(formError)}</p>}
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex h-12 w-full items-center justify-center rounded-full bg-[#38BDF8] px-5 text-base font-semibold text-[#063344] transition-colors hover:bg-[#0EA5E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2] disabled:cursor-wait disabled:opacity-65"
+              >
+                {t(saving ? 'Saving…' : 'Select')}
+              </button>
+            </form>
+          </>
+        )}
       </section>
     </div>
   ), document.body);

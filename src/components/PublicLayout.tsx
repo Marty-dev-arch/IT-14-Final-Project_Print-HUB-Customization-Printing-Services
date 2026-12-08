@@ -16,6 +16,7 @@ import {
 } from './DuotoneIcons';
 import { GlobalClickEffect } from './GlobalClickEffect';
 import { CookieConsentBanner } from './CookieConsentBanner';
+import { CustomerOnboarding } from './CustomerOnboarding';
 import { InquiryChatWidget } from './InquiryChatWidget';
 import { ProfileAvatar } from './ProfileAvatar';
 import { SignInPromptCard } from './SignInPromptCard';
@@ -154,6 +155,12 @@ export function PublicLayout() {
     isAuthenticated,
     openSignInPrompt,
   } = useAppStore();
+
+  useEffect(() => {
+    if (customerSession?.preferredLanguage) {
+      setLanguage(customerSession.preferredLanguage);
+    }
+  }, [customerSession?.preferredLanguage, setLanguage]);
 
   useEffect(() => {
     if (!customerSession?.email) {
@@ -680,6 +687,7 @@ export function PublicLayout() {
       </main>
 
       <InquiryChatWidget mobileNavHidden={headerHidden} />
+      <CustomerOnboarding />
       <SignInPromptCard />
       <CookieConsentBanner />
 

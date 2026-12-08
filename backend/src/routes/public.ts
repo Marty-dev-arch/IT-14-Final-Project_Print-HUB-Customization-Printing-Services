@@ -1,6 +1,12 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
 import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceOrderFieldRecord, ServiceReviewRecord } from '../db/types.js';
+const SINTRA_BOARD_SIZE_OPTIONS = ['A4 Sintra Board Stand', 'A4 Sintra Board Box', 'A3 Sintra Board Box'];
+
+function imageOptionLabels(service: { imageOptions?: Array<{ fieldKey: string; label: string }> } | undefined, fieldKey: string, fallback: string[]): string[] {
+  const labels = service?.imageOptions?.filter((option) => option.fieldKey === fieldKey).map((option) => option.label) ?? [];
+  return labels.length ? labels : fallback;
+}
 import { getClientIp, IDLE_TIMEOUT_MS } from '../middleware/auth.js';
 import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.js';
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
@@ -49,6 +55,17 @@ function sanitizeAvatarUrl(raw: unknown): string | undefined {
     return trimmed;
   }
   return undefined;
+}
+
+function customerProfilePayload(account: CustomerAccountRecord) {
+  return {
+    provider: account.googleSub ? 'google' as const : 'email' as const,
+    phoneNumber: account.phoneNumber ?? null,
+    preferredLanguage: account.preferredLanguage ?? null,
+    onboardingCompletedAt: account.onboardingCompletedAt === undefined
+      ? account.createdAt
+      : account.onboardingCompletedAt,
+  };
 }
 
 function publicServiceReviewPayload(review: ServiceReviewRecord) {
@@ -282,11 +299,13 @@ export function createPublicRouter(store: BackendStore): Router {
 
   router.get('/services', async (_req, res) => {
     const services = await store.getServices();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ services });
   });
 
   router.get('/service-overrides', async (_req, res) => {
     const overrides = await store.getServiceOverrides();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ overrides });
   });
 
@@ -496,7 +515,7 @@ export function createPublicRouter(store: BackendStore): Router {
         firstName,
         middleName: middleName || undefined,
         lastName,
-        phoneNumber,
+        phoneNumber: phoneNumber || undefined,
         passwordHash: await hashCustomerPassword(password),
       });
     } catch (error) {
@@ -541,7 +560,7 @@ export function createPublicRouter(store: BackendStore): Router {
 
     await issueCustomerSession(account, res);
     res.status(201).json({
-      customer: { id: account.id, fullName: account.fullName, email: account.email },
+      customer: { id: account.id, fullName: account.fullName, email: account.email, ...customerProfilePayload(account) },
       emailVerified,
       verificationRequired: !emailVerified,
       emailSent,
@@ -611,7 +630,7 @@ export function createPublicRouter(store: BackendStore): Router {
     await issueCustomerSession(account, res);
     if (!emailVerified) {
       res.json({
-        customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl },
+        customer: { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl, ...customerProfilePayload(account) },
         emailVerified: false,
         verificationRequired: true,
         message: 'Verify your email before using your customer account. You can resend the verification link below.',
@@ -624,6 +643,7 @@ export function createPublicRouter(store: BackendStore): Router {
         fullName: account.fullName,
         email: account.email,
         avatarUrl: account.avatarUrl,
+        ...customerProfilePayload(account),
       },
     });
   });
@@ -654,7 +674,7 @@ export function createPublicRouter(store: BackendStore): Router {
       verified: emailVerified,
       email: account.email,
       customer: emailVerified
-        ? { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl }
+        ? { id: account.id, fullName: account.fullName, email: account.email, avatarUrl: account.avatarUrl, ...customerProfilePayload(account) }
         : undefined,
     });
   });
@@ -1025,6 +1045,7 @@ export function createPublicRouter(store: BackendStore): Router {
         fullName: account.fullName,
         email: account.email,
         avatarUrl: account.avatarUrl,
+        ...customerProfilePayload(account),
       },
     });
   });
@@ -1044,13 +1065,104 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const avatarUrl = body.avatarUrl === null ? null : (sanitizeAvatarUrl(body.avatarUrl) ?? null);
-    await store.updateCustomerAvatar({
-      email: account.email,
-      fullName: cleanText(body.fullName) || account.fullName,
-      avatarUrl,
+    const hasPhoneNumber = Object.prototype.hasOwnProperty.call(body, 'phoneNumber');
+    const phoneNumber = cleanText(body.phoneNumber).replace(/\D/g, '');
+    if (hasPhoneNumber && !isValidPhPhone(phoneNumber)) {
+      res.status(400).json({ error: 'Enter an 11-digit Philippine mobile number starting with 09.' });
+      return;
+    }
+
+    const hasAvatarUrl = Object.prototype.hasOwnProperty.call(body, 'avatarUrl');
+    const hasFullName = Object.prototype.hasOwnProperty.call(body, 'fullName');
+    let savedPhoneNumber = account.phoneNumber ?? null;
+    try {
+      if (hasAvatarUrl || hasFullName) {
+        const avatarUrl = hasAvatarUrl
+          ? body.avatarUrl === null ? null : sanitizeAvatarUrl(body.avatarUrl) ?? null
+          : account.avatarUrl ?? null;
+        await store.updateCustomerAvatar({
+          email: account.email,
+          fullName: cleanText(body.fullName) || account.fullName,
+          avatarUrl,
+        });
+      }
+      if (hasPhoneNumber) {
+        await store.updateCustomerOnboarding({ email: account.email, phoneNumber });
+        const updatedAccount = await store.findCustomerAccountById(account.id);
+        if (!updatedAccount || updatedAccount.phoneNumber !== phoneNumber) {
+          throw new Error('Saved phone number could not be confirmed.');
+        }
+        savedPhoneNumber = updatedAccount.phoneNumber;
+      }
+    } catch {
+      res.status(503).json({ error: hasPhoneNumber ? 'Unable to save your phone number. Please try again.' : 'Unable to save your profile. Please try again.' });
+      return;
+    }
+
+    res.json({ ok: true, customer: { phoneNumber: savedPhoneNumber } });
+  });
+
+  router.post('/auth/onboarding', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    if (account.onboardingCompletedAt) {
+      res.status(409).json({ error: 'Customer onboarding is already complete.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    const limit = await enforceRateLimit(store, 'pub_customer_onboarding', [ip, account.email], 20, 300);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({ error: 'Too many onboarding updates. Please wait a moment.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const preferredLanguage = body.preferredLanguage;
+    if (preferredLanguage !== 'en' && preferredLanguage !== 'tl') {
+      res.status(400).json({ error: 'Choose English or Tagalog.' });
+      return;
+    }
+
+    const hasPhoneNumber = Object.prototype.hasOwnProperty.call(body, 'phoneNumber');
+    const phoneNumber = cleanText(body.phoneNumber).replace(/\D/g, '');
+    if (hasPhoneNumber && !isValidPhPhone(phoneNumber)) {
+      res.status(400).json({ error: 'Enter an 11-digit Philippine mobile number starting with 09.' });
+      return;
+    }
+
+    const savedPhoneNumber = hasPhoneNumber ? phoneNumber : account.phoneNumber;
+    const needsGooglePhone = Boolean(account.googleSub) && !savedPhoneNumber;
+    const onboardingCompletedAt = needsGooglePhone ? undefined : new Date().toISOString();
+    let updatedAccount: CustomerAccountRecord | null;
+    try {
+      await store.updateCustomerOnboarding({
+        email: account.email,
+        preferredLanguage,
+        ...(hasPhoneNumber ? { phoneNumber } : {}),
+        ...(onboardingCompletedAt ? { onboardingCompletedAt } : {}),
+      });
+      updatedAccount = await store.findCustomerAccountById(account.id);
+      if (!updatedAccount || (hasPhoneNumber && updatedAccount.phoneNumber !== phoneNumber)) {
+        throw new Error('Saved onboarding details could not be confirmed.');
+      }
+    } catch {
+      res.status(503).json({ error: 'Unable to save your onboarding details. Please try again.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      customer: {
+        phoneNumber: updatedAccount.phoneNumber ?? null,
+        preferredLanguage: updatedAccount.preferredLanguage ?? null,
+        onboardingCompletedAt: updatedAccount.onboardingCompletedAt ?? null,
+      },
     });
-    res.json({ ok: true });
   });
 
   router.get('/auth/customer/me', async (req, res) => {
@@ -1065,6 +1177,7 @@ export function createPublicRouter(store: BackendStore): Router {
       fullName: account.fullName,
       email: account.email,
       avatarUrl: account.avatarUrl,
+      ...customerProfilePayload(account),
       emailVerified,
       verificationRequired: !emailVerified,
     } });
@@ -1186,7 +1299,7 @@ export function createPublicRouter(store: BackendStore): Router {
     const validationBody = {
       ...body,
       customerName: signedInCustomer?.fullName || body.customerName,
-      contactInfo: cleanText(body.contactInfo) || signedInCustomer?.phoneNumber || signedInCustomer?.email || '',
+      contactInfo: signedInCustomer?.phoneNumber || cleanText(body.contactInfo) || signedInCustomer?.email || '',
       email: signedInCustomer?.email || body.email,
     };
     const validationErr = validateInquiryPayload(validationBody);
@@ -1204,9 +1317,9 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const submittedContact = cleanText(body.contactInfo);
-    const contactInfo = selectedService
-      ? (isValidPhPhone(submittedContact) ? submittedContact : signedInCustomer?.phoneNumber ?? '')
-      : submittedContact || signedInCustomer?.phoneNumber || signedInCustomer?.email || '';
+    const contactInfo = signedInCustomer?.phoneNumber || (selectedService
+      ? (isValidPhPhone(submittedContact) ? submittedContact : '')
+      : submittedContact || signedInCustomer?.email || '');
     if (selectedService && !isValidPhPhone(contactInfo)) {
       res.status(400).json({ error: 'Enter a valid 11-digit Philippine mobile number before submitting this order.' });
       return;
@@ -1231,7 +1344,7 @@ export function createPublicRouter(store: BackendStore): Router {
         && !field.label.trim().toLowerCase().startsWith('preferred date'),
     );
     const configuredKeychainSize = configuredKeychainFields.find((field) => field.key === 'keychainDimensions');
-    const keychainSizeOptions = ['3.3 × 8.3 cm', '3.6 × 6.2 cm'];
+    const keychainSizeOptions = imageOptionLabels(selectedService, 'keychainDimensions', ['3.3 × 8.3 cm', '3.6 × 6.2 cm']);
     const keychainSizeField: ServiceOrderFieldRecord = {
       ...(configuredKeychainSize ?? {}),
       key: 'keychainDimensions',
@@ -1274,9 +1387,11 @@ export function createPublicRouter(store: BackendStore): Router {
       : [];
     const configuredMagnetStyle = configuredServiceFields.find((field) => field.key === 'magnetStyle');
     const configuredMagnetOptions = configuredMagnetStyle?.options?.map((option) => option.trim()).filter(Boolean);
-    const magnetStyleOptions = configuredMagnetOptions?.length
-      ? configuredMagnetOptions
-      : ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet'];
+    const magnetStyleOptions = imageOptionLabels(
+      selectedService,
+      'magnetStyle',
+      configuredMagnetOptions?.length ? configuredMagnetOptions : ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet'],
+    );
     const magnetStyleField: ServiceOrderFieldRecord = {
       ...(configuredMagnetStyle ?? {}),
       key: 'magnetStyle',
@@ -1313,10 +1428,7 @@ export function createPublicRouter(store: BackendStore): Router {
     const configuredDocumentPrintNotes = configuredServiceFields.find((field) => field.key === 'artworkDetails' && field.kind === 'textarea');
     const configuredDocumentPrintArtwork = configuredServiceFields.find((field) => field.kind === 'artwork');
     const configuredSintraBoardSize = configuredServiceFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
-    const sintraCatalogSizes = selectedService?.sizeNote?.split('·').map((size) => size.trim()).filter(Boolean).filter((size) => !/custom|ask about|made to|sizes vary/i.test(size)) ?? [];
-    const sintraBoardSizeOptions = configuredSintraBoardSize?.options?.length
-      ? configuredSintraBoardSize.options
-      : sintraCatalogSizes.length ? sintraCatalogSizes : ['A4', 'A3', '8×10 in'];
+    const sintraBoardSizeOptions = imageOptionLabels(selectedService, 'boardSize', SINTRA_BOARD_SIZE_OPTIONS);
     const sintraRemainingFields = configuredServiceFields.filter((field) =>
       field.key !== 'boardSize'
         && field.key !== 'boardThickness'
@@ -1325,10 +1437,11 @@ export function createPublicRouter(store: BackendStore): Router {
         && field.key !== 'preferredDate'
         && !field.label.trim().toLowerCase().startsWith('preferred date'),
     );
-    const sintraFallbackFields: ServiceOrderFieldRecord[] = [
-      { key: 'orientation', label: 'Orientation', kind: 'select', options: ['Portrait', 'Landscape'], required: true },
-      { key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', placeholder: 'Describe the artwork, text, or display use.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' },
-    ];
+    const sintraOrientationField = sintraRemainingFields.find((field) => field.key === 'orientation')
+      ?? { key: 'orientation', label: 'Orientation', kind: 'select' as const, options: ['Portrait', 'Landscape'], required: true };
+    const sintraFollowingFields: ServiceOrderFieldRecord[] = sintraRemainingFields.length
+      ? sintraRemainingFields.filter((field) => field.key !== 'orientation')
+      : [{ key: 'artworkDetails', label: 'Artwork or display details', kind: 'textarea', placeholder: 'Describe the artwork, text, or display use.', required: true, requiredWithoutArtwork: true, helperText: 'Enter these details or attach a file or image.' }];
     const sintraFields: ServiceOrderFieldRecord[] = [
       {
         ...(configuredSintraBoardSize ?? {}),
@@ -1341,7 +1454,8 @@ export function createPublicRouter(store: BackendStore): Router {
           ? configuredSintraBoardSize.defaultValue
           : sintraBoardSizeOptions[0],
       },
-      ...(sintraRemainingFields.length ? sintraRemainingFields : sintraFallbackFields),
+      sintraOrientationField,
+      ...sintraFollowingFields,
     ];
     if (!sintraFields.some((field) => field.kind === 'artwork')) {
       sintraFields.push({ key: 'artworkUpload', label: 'Upload Photo / Design', kind: 'artwork', required: true, artworkAccept: 'images', maxFileSizeMb: 5, helperText: 'JPG, PNG, WEBP, GIF, AVIF, or BMP.' });
@@ -1351,7 +1465,7 @@ export function createPublicRouter(store: BackendStore): Router {
       'Wooden Pen': ['Pen barrel', 'Clip side'],
       'Wooden Fan': ['Fan panels', 'Handle'],
     };
-    const laserItemOptions = Object.keys(laserEngravingPlacements);
+    const laserItemOptions = imageOptionLabels(selectedService, 'engravingItem', Object.keys(laserEngravingPlacements));
     const configuredLaserItem = configuredServiceFields.find((field) => field.key === 'engravingItem');
     const configuredLaserPlacement = configuredServiceFields.find((field) => field.key === 'engravingPlacement');
     const laserItemField: ServiceOrderFieldRecord = {
@@ -1472,6 +1586,11 @@ export function createPublicRouter(store: BackendStore): Router {
           && !(selectedServiceId === 'sintra-board' && ['board thickness', 'holographic finish'].includes(label));
       })
       : [];
+    const sharedFulfillmentKeys = new Set(['requestFulfillmentMethod', 'requestDeliveryAddress']);
+    const serviceOrderAnswersRaw = rawOrderAnswers.filter((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+      return !sharedFulfillmentKeys.has(String((raw as Record<string, unknown>).key ?? ''));
+    });
     const submittedOrderValues = new Map(rawOrderAnswers.flatMap((raw) => {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
       const answer = raw as Record<string, unknown>;
@@ -1499,8 +1618,8 @@ export function createPublicRouter(store: BackendStore): Router {
         key: 'mugPackaging',
         label: 'Mug packaging',
         kind: 'select',
-        options: ['No Box', 'With Box'],
-        defaultValue: 'No Box',
+        options: imageOptionLabels(selectedService, 'mugPackaging', ['No Box', 'With Box']),
+        defaultValue: imageOptionLabels(selectedService, 'mugPackaging', ['No Box', 'With Box'])[0],
         required: true,
       });
     }
@@ -1570,7 +1689,7 @@ export function createPublicRouter(store: BackendStore): Router {
     }
     const configuredAnswers = validateServiceOrderFieldAnswers(
       selectedServiceOrderFields,
-      rawOrderAnswers,
+      serviceOrderAnswersRaw,
       Boolean(sanitizedAttachment?.startsWith('data:')),
       Boolean(selectedService && !['document-printing', 'sintra-board', 'laser-engraving', 'a4-calendar', 'refrigerator-magnets'].includes(selectedServiceId) && !selectedService.orderFormConfigured && !hasLegacyServiceFields),
     );
@@ -1578,6 +1697,39 @@ export function createPublicRouter(store: BackendStore): Router {
       res.status(400).json({ error: configuredAnswers.error });
       return;
     }
+    const fulfillmentAnswerKeys = rawOrderAnswers.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+      const key = String((raw as Record<string, unknown>).key ?? '');
+      return sharedFulfillmentKeys.has(key) ? [key] : [];
+    });
+    if (new Set(fulfillmentAnswerKeys).size !== fulfillmentAnswerKeys.length) {
+      res.status(400).json({ error: 'Please choose one fulfillment method and delivery address.' });
+      return;
+    }
+    const rawFulfillmentMethod = submittedOrderValues.get('requestFulfillmentMethod');
+    const normalizedFulfillmentMethod = rawFulfillmentMethod?.trim().toLowerCase();
+    if (rawFulfillmentMethod !== undefined && !['delivery', 'pick-up', 'pickup'].includes(normalizedFulfillmentMethod ?? '')) {
+      res.status(400).json({ error: 'Choose Delivery or Pick-up for your request.' });
+      return;
+    }
+    const fulfillmentAnswers: Array<{ key: string; label: string; value: string }> = [];
+    if (rawFulfillmentMethod !== undefined) {
+      const isDeliveryRequest = normalizedFulfillmentMethod === 'delivery';
+      fulfillmentAnswers.push({
+        key: 'requestFulfillmentMethod',
+        label: 'Delivery or pick-up',
+        value: isDeliveryRequest ? 'Delivery' : 'Pick-up',
+      });
+      if (isDeliveryRequest) {
+        const deliveryAddress = cleanText(submittedOrderValues.get('requestDeliveryAddress') ?? '');
+        if (!deliveryAddress || deliveryAddress.length > 500 || !/\bandili\b/i.test(deliveryAddress)) {
+          res.status(400).json({ error: 'Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.' });
+          return;
+        }
+        fulfillmentAnswers.push({ key: 'requestDeliveryAddress', label: 'Delivery Address', value: deliveryAddress });
+      }
+    }
+    const savedOrderAnswers = [...configuredAnswers.answers, ...fulfillmentAnswers];
     const submittedOrderAnswers = new Map(configuredAnswers.answers.map((answer) => [answer.key, answer.value]));
     if (selectedServiceId === 'document-printing') {
       const pageCount = Number(submittedOrderAnswers.get('pageCount'));
@@ -1619,7 +1771,7 @@ export function createPublicRouter(store: BackendStore): Router {
         wantsReservation: body.wantsReservation === true,
         imageDataUrl: sanitizedAttachment,
         attachmentFileName: sanitizeAttachmentFileName(body.attachmentFileName, sanitizedAttachment),
-        orderFieldAnswers: configuredAnswers.answers,
+        orderFieldAnswers: savedOrderAnswers,
       });
     } catch (error) {
       console.error('[backend] Customer order request could not be saved.', {

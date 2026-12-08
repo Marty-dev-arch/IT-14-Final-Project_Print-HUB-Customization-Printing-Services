@@ -14,6 +14,16 @@ import './customer-login.css';
 type LegalModalKind = 'terms' | 'privacy' | null;
 type CustomerAuthMode = 'login' | 'signup';
 
+interface CustomerAuthAccount {
+  fullName: string;
+  email: string;
+  avatarUrl?: string;
+  provider?: 'google' | 'email';
+  phoneNumber?: string | null;
+  preferredLanguage?: 'en' | 'tl' | null;
+  onboardingCompletedAt?: string | null;
+}
+
 const AUTH_SHOWCASE_IMAGE_OVERRIDES: Readonly<Record<string, string>> = {
   't-shirt-logo-printing': '/blog/school-prints.jpg',
 };
@@ -137,13 +147,13 @@ export function CustomerLoginPage() {
         const data = await response.json() as {
           verified?: boolean;
           email?: string;
-          customer?: { fullName: string; email: string; avatarUrl?: string };
+          customer?: CustomerAuthAccount;
           error?: string;
         };
         if (!response.ok) throw new Error(data.error || 'Unable to check your verification status.');
         if (data.email) setPendingVerificationEmail(data.email);
         if (data.verified && data.customer) {
-          signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+          signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl, data.customer);
           navigate(returnTo, { replace: true, state: returnState });
           return;
         }
@@ -164,13 +174,13 @@ export function CustomerLoginPage() {
       const data = await response.json() as {
         verified?: boolean;
         email?: string;
-        customer?: { fullName: string; email: string; avatarUrl?: string };
+        customer?: CustomerAuthAccount;
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || 'Unable to check your verification status.');
       if (data.email) setPendingVerificationEmail(data.email);
       if (data.verified && data.customer) {
-        signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+        signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl, data.customer);
         navigate(returnTo, { replace: true, state: returnState });
         return;
       }
@@ -238,7 +248,12 @@ export function CustomerLoginPage() {
       }
     }
     if (IS_JSDOM) {
-      signInCustomerWithEmail(isSignUp ? fullName : email.split('@')[0], email);
+      signInCustomerWithEmail(
+        isSignUp ? fullName : email.split('@')[0],
+        email,
+        undefined,
+        isSignUp ? { phoneNumber: phoneInput.replace(/\D/g, ''), onboardingCompletedAt: null } : undefined,
+      );
       navigate(returnTo, { replace: true, state: returnState });
       return;
     }
@@ -264,7 +279,7 @@ export function CustomerLoginPage() {
           : { email, password: passwordInput }),
       });
       const data = (await apiRes.json()) as {
-        customer?: { fullName: string; email: string; avatarUrl?: string };
+        customer?: CustomerAuthAccount;
         verificationRequired?: boolean;
         emailSent?: boolean;
         message?: string;
@@ -283,7 +298,7 @@ export function CustomerLoginPage() {
         }
         return;
       }
-      signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl);
+      signInCustomerWithEmail(data.customer.fullName, data.customer.email, data.customer.avatarUrl, data.customer);
       navigate(returnTo, { replace: true, state: returnState });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Unable to continue. Please try again.');
@@ -384,7 +399,7 @@ export function CustomerLoginPage() {
 
   function handleGooglePopupContinue() {
     if (IS_JSDOM) {
-      signInCustomerWithGoogle('Google Customer');
+      signInCustomerWithGoogle('Google Customer', undefined, undefined, { onboardingCompletedAt: null });
       navigate(returnTo, { replace: true, state: returnState });
       return;
     }
@@ -415,7 +430,7 @@ export function CustomerLoginPage() {
             body: JSON.stringify({ code: res.code, redirectUri: 'postmessage' }),
           });
           const data = (await apiRes.json()) as {
-            customer?: { fullName: string; email: string; avatarUrl?: string };
+            customer?: CustomerAuthAccount;
             error?: string;
           };
           if (!apiRes.ok || !data.customer) {
@@ -425,6 +440,7 @@ export function CustomerLoginPage() {
             data.customer.fullName,
             data.customer.email,
             data.customer.avatarUrl,
+            data.customer,
           );
           navigate(returnTo, { replace: true, state: returnState });
         } catch (err) {

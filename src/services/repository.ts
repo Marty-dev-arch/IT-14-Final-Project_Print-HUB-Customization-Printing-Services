@@ -2,6 +2,7 @@ import type {
   AdminCreateDraft,
   AdminLoginDraft,
   AdminSession,
+  CustomerAccountProfile,
   ClientDraft,
   CustomerAddress,
   Customer,
@@ -122,8 +123,8 @@ export interface CustomerPrefsService {
   getLastSavedCustomerAccount(): CustomerSession | null;
   getLegacyCustomerAddresses(email: string): CustomerAddress[];
   clearLegacyCustomerAddresses(email: string): void;
-  signInWithGoogle(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
-  signInWithEmail(fullName?: string, email?: string, avatarDataUrl?: string): CustomerSession;
+  signInWithGoogle(fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile): CustomerSession;
+  signInWithEmail(fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile): CustomerSession;
   updateCustomerProfile(patch: ProfileUpdateDraft): CustomerSession;
   signOutCustomer(): void;
 }

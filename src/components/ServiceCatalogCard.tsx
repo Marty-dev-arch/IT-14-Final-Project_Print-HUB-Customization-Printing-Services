@@ -1,51 +1,177 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { ALL_SERVICES } from '../data/services';
+import { getServiceImageOptions } from '../data/serviceImageOptions';
+import { KEYCHAIN_SIZE_OPTIONS } from '../data/keychainSizeOptions';
+import { getLaserEngravingItems } from '../data/laserEngravingItems';
+import { MUG_PACKAGING_OPTIONS } from '../data/mugPackagingOptions';
+import { getSintraBoardSizeImage, SINTRA_BOARD_SIZE_ITEMS } from '../data/sintraBoardSizeOptions';
+import { MagnetStyleArtwork } from './MagnetStyleArtwork';
 import type { ServiceItem } from '../types/domain';
 
-const SERVICE_GALLERY_IMAGES: Record<string, string[]> = {
-  'mug-customization': [
-    '/products/mug-no-box.png',
-    '/products/mug-with-box.jpg',
-    '/blog/custom-mugs.jpg',
-  ],
-};
+interface ServiceCardVisual {
+  key: string;
+  alt: string;
+  src?: string;
+  magnetStyle?: string;
+  magnetIndex?: number;
+}
 
-const GALLERY_CYCLE_MS = 8000;
+const GALLERY_IMAGE_HOLD_MS = 1800;
+
+function photoVisual(key: string, src: string | undefined, alt: string): ServiceCardVisual | null {
+  return typeof src === 'string' && src.trim() ? { key, src, alt } : null;
+}
+
+function uniqueVisuals(visuals: Array<ServiceCardVisual | null>): ServiceCardVisual[] {
+  const seenSources = new Set<string>();
+  return visuals.filter((visual): visual is ServiceCardVisual => {
+    if (!visual) return false;
+    const identity = visual.src ? `image:${visual.src}` : `visual:${visual.key}`;
+    if (seenSources.has(identity)) return false;
+    seenSources.add(identity);
+    return true;
+  });
+}
+
+function getServiceCardVisuals(service: ServiceItem): ServiceCardVisual[] {
+  let optionVisuals: Array<ServiceCardVisual | null> = [];
+
+  if (service.id === 'mug-customization') {
+    optionVisuals = MUG_PACKAGING_OPTIONS.map((option) => photoVisual(`mug:${option.value}`, option.image, `${option.title} mug option`));
+  } else if (service.id === 'custom-keychains') {
+    optionVisuals = KEYCHAIN_SIZE_OPTIONS.map((option, index) => photoVisual(`keychain:${index}`, option.image, `${option.value} keychain option`));
+  } else if (service.id === 'sintra-board') {
+    optionVisuals = SINTRA_BOARD_SIZE_ITEMS.map((item) => photoVisual(
+      `sintra:${item.value}`,
+      getSintraBoardSizeImage(item.value, service.sintraBoardSizeImages, service.imageSrc || '/services/sintra-board.jpg'),
+      item.value,
+    ));
+  } else if (service.id === 'laser-engraving') {
+    optionVisuals = getLaserEngravingItems(service.engravingItemImages)
+      .map((item) => photoVisual(`engraving:${item.value}`, item.image, item.value));
+  } else if (service.id === 'a4-calendar') {
+    optionVisuals = (service.calendarTemplates ?? [])
+      .filter((template) => template.isActive)
+      .map((template) => photoVisual(`calendar:${template.id}`, template.imageSrc, template.name));
+  } else if (service.id === 'refrigerator-magnets') {
+    const options = getServiceImageOptions(service, 'magnetStyle');
+    optionVisuals = options.map((option, magnetIndex) => option.imageSrc !== option.defaultImageSrc
+      ? photoVisual(`magnet:${option.id}`, option.imageSrc, `${option.label} magnet option`)
+      : {
+          key: `magnet:${option.id}`,
+          alt: `${option.label} magnet option`,
+          magnetStyle: option.label,
+          magnetIndex,
+        });
+  }
+
+  const servicePhoto = photoVisual(`service:${service.id}:${service.imageSrc ?? ''}`, service.imageSrc, `${service.serviceName} service photo`);
+  const availableOptionVisuals = uniqueVisuals(optionVisuals);
+  return servicePhoto
+    ? uniqueVisuals([servicePhoto, ...availableOptionVisuals])
+    : availableOptionVisuals;
+}
 
 function getPriceParts(price: string | null | undefined) {
-  const match = (price ?? '').match(/^(₱[\d,]+(?:\.\d{1,2})?)(?:\s*[–—-]\s*₱[\d,]+(?:\.\d{1,2})?)?\s*(?:\/|per)\s*(.+)$/i);
-  if (match) return { amount: match[1] ?? 'On request', unit: match[2]?.trim() ?? '', quoteOnly: false };
-  return { amount: 'On request', unit: '', quoteOnly: true };
+  const match = (price ?? '').trim().match(/^(?:₱\s*)?([\d,]+(?:\.\d{1,2})?)(?:\s*[-–—]\s*(?:₱\s*)?([\d,]+(?:\.\d{1,2})?))?\s*(?:\/|per)\s*(.+)$/i);
+  if (match) {
+    const amount = match[2] ? `₱${match[1]}–₱${match[2]}` : `₱${match[1]}`;
+    return { amount, unit: match[3]?.trim() ?? '', quoteOnly: false, isRange: Boolean(match[2]) };
+  }
+  return { amount: 'On request', unit: '', quoteOnly: true, isRange: false };
 }
 
 export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
   const { t } = useLanguage();
-  const { favoriteServiceIds, toggleFavoriteService } = useAppStore();
+  const { favoriteServiceIds, toggleFavoriteService, openInquiryChat } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
   const isPhysicalService = service.category === 'physical-services';
   const price = getPriceParts(service.pricePhp);
-  const savedGallery = SERVICE_GALLERY_IMAGES[service.id];
-  const defaultImage = ALL_SERVICES.find((item) => item.id === service.id)?.imageSrc;
-  const serviceImageWasUpdated = Boolean(service.imageSrc && service.imageSrc !== defaultImage);
-  const images = savedGallery
-    ? [...(serviceImageWasUpdated && service.imageSrc ? [service.imageSrc] : []), ...savedGallery]
-    : [service.imageSrc].filter((image): image is string => Boolean(image));
-  const loopedImages = images.length > 1 ? [...images, ...images] : images;
+  const cardVisuals = useMemo(() => getServiceCardVisuals(service), [service]);
+  const visualSignature = cardVisuals.map((visual) => `${visual.key}:${visual.src ?? visual.magnetIndex ?? ''}`).join('|');
+  const [failedVisualKeys, setFailedVisualKeys] = useState<Set<string>>(() => new Set());
   const [isHovered, setIsHovered] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [hoverCyclingAvailable, setHoverCyclingAvailable] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const description = t(service.description);
+  const images = useMemo(
+    () => cardVisuals.filter((visual) => !visual.src || !failedVisualKeys.has(visual.key)),
+    [cardVisuals, failedVisualKeys],
+  );
+  const currentImageIndex = images.length ? Math.min(activeImageIndex, images.length - 1) : 0;
 
   useEffect(() => {
-    if (!isHovered || images.length < 2) return;
+    const hoverQuery = window.matchMedia?.('(hover: hover) and (pointer: fine)');
+    const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const updateMediaPreferences = () => {
+      setHoverCyclingAvailable(hoverQuery?.matches ?? false);
+      setPrefersReducedMotion(reducedMotionQuery?.matches ?? false);
+    };
+    updateMediaPreferences();
+    hoverQuery?.addEventListener('change', updateMediaPreferences);
+    reducedMotionQuery?.addEventListener('change', updateMediaPreferences);
+    return () => {
+      hoverQuery?.removeEventListener('change', updateMediaPreferences);
+      reducedMotionQuery?.removeEventListener('change', updateMediaPreferences);
+    };
+  }, []);
+
+  useEffect(() => {
+    setFailedVisualKeys(new Set());
+    setActiveImageIndex(0);
+  }, [service.id, visualSignature]);
+
+  useEffect(() => {
+    if (!isHovered || images.length < 2 || !hoverCyclingAvailable || prefersReducedMotion) return;
     const interval = window.setInterval(() => {
-      setActiveImageIndex((current) => (current + 1) % images.length);
-    }, GALLERY_CYCLE_MS / images.length);
+      setActiveImageIndex((activeImageIndex + 1) % images.length);
+    }, GALLERY_IMAGE_HOLD_MS);
     return () => window.clearInterval(interval);
-  }, [images.length, isHovered]);
+  }, [activeImageIndex, hoverCyclingAvailable, images.length, isHovered, prefersReducedMotion]);
+
+  useEffect(() => {
+    if (!isHovered || images.length < 2 || !hoverCyclingAvailable || prefersReducedMotion) return;
+    const nextVisual = images[(currentImageIndex + 1) % images.length];
+    if (!nextVisual?.src) return;
+    const preload = new Image();
+    preload.src = nextVisual.src;
+  }, [currentImageIndex, hoverCyclingAvailable, images, isHovered, prefersReducedMotion]);
+
+  function advanceImage(direction: -1 | 1) {
+    if (images.length < 2) return;
+    setActiveImageIndex((currentImageIndex + direction + images.length) % images.length);
+  }
+
+  function handleImageError(visualKey: string) {
+    const failedIndex = images.findIndex((image) => image.key === visualKey);
+    setFailedVisualKeys((current) => {
+      if (current.has(visualKey)) return current;
+      const next = new Set(current);
+      next.add(visualKey);
+      return next;
+    });
+    if (failedIndex >= 0) {
+      setActiveImageIndex((current) => {
+        if (failedIndex < current) return current - 1;
+        if (failedIndex === current) return Math.min(current, Math.max(0, images.length - 2));
+        return current;
+      });
+    }
+  }
+
+  function handleCounterKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      advanceImage(1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      advanceImage(-1);
+    }
+  }
 
   return (
     <article
@@ -68,30 +194,37 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
       )}
       <div className="service-catalog-card__photo">
         <div className="service-catalog-card__photo-link" aria-hidden="true">
-          <span
-            className={`service-catalog-card__image-track${images.length > 1 ? ' is-gallery' : ''}`}
-            style={{ width: `${loopedImages.length * 100}%` }}
-          >
-            {loopedImages.map((image, index) => {
-              const isDuplicate = index >= images.length;
-              return (
+          {images.length > 0 && (
+            <span
+              className="service-catalog-card__image-track"
+              style={{
+                width: `${images.length * 100}%`,
+                transform: `translateX(-${(currentImageIndex * 100) / images.length}%)`,
+              }}
+            >
+              {images.map((visual, index) => (
                 <span
-                  key={`${image}-${index}`}
+                  key={visual.key}
                   className="service-catalog-card__image-slide"
-                  style={{ flexBasis: `${100 / loopedImages.length}%` }}
-                  aria-hidden={isDuplicate ? true : undefined}
+                  style={{ flexBasis: `${100 / images.length}%` }}
+                  aria-hidden={index !== currentImageIndex}
                 >
-                  <img
-                    src={image}
-                    alt={isDuplicate ? '' : `${t(service.serviceName)} ${index + 1}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="service-catalog-card__image"
-                  />
+                  {visual.magnetStyle ? (
+                    <MagnetStyleArtwork styleName={visual.magnetStyle} variantIndex={visual.magnetIndex ?? 0} />
+                  ) : (
+                    <img
+                      src={visual.src}
+                      alt={visual.alt}
+                      loading="lazy"
+                      decoding="async"
+                      className="service-catalog-card__image"
+                      onError={() => handleImageError(visual.key)}
+                    />
+                  )}
                 </span>
-              );
-            })}
-          </span>
+              ))}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -102,10 +235,23 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         >
           <Heart size={17} aria-hidden="true" />
         </button>
-        {images.length > 1 && (
-          <span className="service-catalog-card__counter" aria-label={`Image ${activeImageIndex + 1} of ${images.length}`}>
-            {activeImageIndex + 1} / {images.length}
-          </span>
+        {images.length > 0 && (
+          <button
+            type="button"
+            className="service-catalog-card__counter"
+            aria-label={images.length > 1
+              ? `Image ${currentImageIndex + 1} of ${images.length} for ${t(service.serviceName)}. Activate to show the next image, or use the arrow keys to change images.`
+              : `Image 1 of 1 for ${t(service.serviceName)}.`}
+            disabled={images.length < 2}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              advanceImage(1);
+            }}
+            onKeyDown={handleCounterKeyDown}
+          >
+            {currentImageIndex + 1} / {images.length}
+          </button>
         )}
       </div>
 
@@ -126,13 +272,30 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
               </>
             ) : (
               <>
-                <span>{t(price.quoteOnly ? 'Price' : 'From')}</span>
+                <span>{t(price.quoteOnly || price.isRange ? 'Price' : 'From')}</span>
                 <strong>{t(price.amount)}</strong>
                 <small>{price.unit ? `${t('per ')}${t(price.unit)}` : t('Confirm with the shop')}</small>
               </>
             )}
           </div>
-          {!isPhysicalService && (
+          {isPhysicalService ? (
+            <button
+              type="button"
+              className="service-catalog-card__inquire"
+              aria-label={`${t('Inquire about')} ${t(service.serviceName)}`}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const imagePreview = images[currentImageIndex]?.src;
+                openInquiryChat(service.id, {
+                  text: `I'd like to ask about ${service.serviceName}. Could you tell me more?`,
+                  ...(imagePreview ? { imageDataUrl: imagePreview } : {}),
+                });
+              }}
+            >
+              {t('Inquire')}
+            </button>
+          ) : (
             <span className="service-catalog-card__arrow" aria-hidden="true">
               <ArrowRight size={19} strokeWidth={2} />
             </span>

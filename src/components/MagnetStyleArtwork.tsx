@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 interface MagnetStyleArtworkProps {
   styleName: string;
   variantIndex?: number;
@@ -55,4 +57,17 @@ export function MagnetStyleArtwork({ styleName, variantIndex = 0, className = ''
       )}
     </svg>
   );
+}
+
+interface MagnetStyleImagePreviewProps extends MagnetStyleArtworkProps {
+  imageSrc?: string;
+  defaultImageSrc?: string;
+}
+
+export function MagnetStyleImagePreview({ styleName, variantIndex = 0, className = '', imageSrc, defaultImageSrc }: MagnetStyleImagePreviewProps) {
+  const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
+  if (imageSrc && imageSrc !== defaultImageSrc && failedImageSrc !== imageSrc) {
+    return <img src={imageSrc} alt={`${styleName} magnet preview`} className={`h-full w-full object-contain ${className}`} onError={() => setFailedImageSrc(imageSrc)} />;
+  }
+  return <MagnetStyleArtwork styleName={styleName} variantIndex={variantIndex} className={className} />;
 }

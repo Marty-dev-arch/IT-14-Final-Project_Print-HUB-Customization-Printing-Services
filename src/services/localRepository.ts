@@ -21,6 +21,7 @@ import type {
   AdminProfile,
   AdminSession,
   ClientDraft,
+  CustomerAccountProfile,
   CustomerAddress,
   Customer,
   CustomerSession,
@@ -900,6 +901,8 @@ function saveCustomerProfileEntry(session: CustomerSession) {
       email: session.email,
       avatarDataUrl: session.avatarDataUrl,
       phoneNumber: normalizeStoredCustomerPhone(session.phoneNumber),
+      preferredLanguage: session.preferredLanguage,
+      onboardingCompletedAt: session.onboardingCompletedAt,
       roleTitle: session.roleTitle,
       defaultServiceId: session.defaultServiceId,
     };
@@ -919,6 +922,7 @@ function saveCustomerSession(
   email: string,
   avatarDataUrl: string | undefined,
   provider: CustomerSession['provider'],
+  profile?: CustomerAccountProfile,
 ): CustomerSession {
   const cleanEmail = email.trim().toLowerCase();
   const saved = readCustomerProfilesMap()[cleanEmail];
@@ -927,10 +931,16 @@ function saveCustomerSession(
     fullName: fullName.trim() || saved?.fullName || cleanEmail.split('@')[0] || 'Customer',
     email: cleanEmail,
     avatarDataUrl: avatarDataUrl ?? saved?.avatarDataUrl,
-    phoneNumber: normalizeStoredCustomerPhone(saved?.phoneNumber),
+    phoneNumber: normalizeStoredCustomerPhone(profile?.phoneNumber === null ? undefined : profile?.phoneNumber ?? saved?.phoneNumber),
+    preferredLanguage: profile?.preferredLanguage === null
+      ? null
+      : profile?.preferredLanguage ?? saved?.preferredLanguage,
+    onboardingCompletedAt: profile?.onboardingCompletedAt === null
+      ? null
+      : profile?.onboardingCompletedAt ?? saved?.onboardingCompletedAt,
     roleTitle: saved?.roleTitle,
     defaultServiceId: saved?.defaultServiceId,
-    provider,
+    provider: profile?.provider ?? provider,
     signedInAt: new Date().toISOString(),
   };
   saveCustomerProfileEntry(session);
@@ -1068,24 +1078,26 @@ export const localCustomerPrefsService: CustomerPrefsService = {
     fullName = 'Google Customer',
     email = 'customer@gmail.com',
     avatarDataUrl?: string,
+    profile?: CustomerAccountProfile,
   ): CustomerSession {
     const cleanName = fullName.trim() || 'Google Customer';
     const cleanEmail = email.trim().toLowerCase() ||
       `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}@gmail.com`;
     const legacyAddresses = this.getLegacyCustomerAddresses(cleanEmail);
     if (legacyAddresses.length > 0) pendingLegacyCustomerAddresses.set(cleanEmail, legacyAddresses);
-    return saveCustomerSession(cleanName, cleanEmail, avatarDataUrl, 'google');
+    return saveCustomerSession(cleanName, cleanEmail, avatarDataUrl, 'google', profile);
   },
 
   signInWithEmail(
     fullName = '',
     email = '',
     avatarDataUrl?: string,
+    profile?: CustomerAccountProfile,
   ): CustomerSession {
     const cleanEmail = email.trim().toLowerCase();
     const legacyAddresses = this.getLegacyCustomerAddresses(cleanEmail);
     if (legacyAddresses.length > 0) pendingLegacyCustomerAddresses.set(cleanEmail, legacyAddresses);
-    return saveCustomerSession(fullName, email, avatarDataUrl, 'email');
+    return saveCustomerSession(fullName, email, avatarDataUrl, 'email', profile);
   },
 
   updateCustomerProfile(patch: ProfileUpdateDraft): CustomerSession {
@@ -1104,6 +1116,12 @@ export const localCustomerPrefsService: CustomerPrefsService = {
         patch.phoneNumber !== undefined
           ? patch.phoneNumber.trim() || undefined
           : existing.phoneNumber,
+      preferredLanguage: patch.preferredLanguage !== undefined
+        ? patch.preferredLanguage
+        : existing.preferredLanguage,
+      onboardingCompletedAt: patch.onboardingCompletedAt !== undefined
+        ? patch.onboardingCompletedAt
+        : existing.onboardingCompletedAt,
       roleTitle: patch.roleTitle !== undefined ? patch.roleTitle.trim() : existing.roleTitle,
       defaultServiceId:
         patch.defaultServiceId !== undefined ? patch.defaultServiceId : existing.defaultServiceId,

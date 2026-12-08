@@ -60,10 +60,10 @@ export function DashboardPage() {
   }
 
   const counts = data?.counts ?? { total: 0, pending: 0, answered: 0, completed: 0, totalRevenuePhp: 0, cancelled: 0, clients: 0 };
-  const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({ label: d.label, incoming: d.count, resolved: 0 }));
+  const fallbackDaily = (data?.dailyVolume ?? []).map((d) => ({ label: d.label, completed: d.count }));
   const activeSeries = data?.chartSeries?.[period] ?? fallbackDaily;
-  const totalForPeriod = activeSeries.reduce((sum, pt) => sum + pt.incoming, 0);
-  const maxBar = Math.max(1, ...activeSeries.map((pt) => pt.incoming));
+  const totalForPeriod = activeSeries.reduce((sum, pt) => sum + (pt.completed ?? 0), 0);
+  const maxBar = Math.max(1, ...activeSeries.map((pt) => pt.completed ?? 0));
 
   const chartW = 700;
   const chartH = 286;
@@ -74,9 +74,9 @@ export function DashboardPage() {
   const plotH = chartH - padTop - padBottom;
   const chartPoints = activeSeries.map((pt, idx) => ({
     label: pt.label,
-    value: pt.incoming,
+    value: pt.completed ?? 0,
     x: activeSeries.length === 1 ? padX + plotW / 2 : padX + (idx / Math.max(1, activeSeries.length - 1)) * plotW,
-    y: padTop + plotH * (1 - pt.incoming / maxBar),
+    y: padTop + plotH * (1 - (pt.completed ?? 0) / maxBar),
   }));
   const linePath = chartPoints.map((point, idx) => `${idx === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
   const baseline = chartH - padBottom;
@@ -85,7 +85,7 @@ export function DashboardPage() {
     : '';
 
   const statusRows = [
-    { label: 'Completed', count: counts.completed, color: STATUS_COLORS.Completed },
+    { label: 'Order Complete', count: counts.completed, color: STATUS_COLORS.Completed },
     { label: 'Cancelled', count: counts.cancelled, color: STATUS_COLORS.Cancelled },
     { label: 'Processing', count: counts.answered, color: STATUS_COLORS.Answered },
     { label: 'Pending', count: counts.pending, color: STATUS_COLORS.Pending },
@@ -145,10 +145,10 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-[20px] font-bold tracking-tight text-[#151515]">Order Request Activity</h2>
-                <span className="rounded-full bg-[#E4F8FC] px-3 py-1 text-xs font-semibold text-[#087fa1] tabular-nums">{totalForPeriod} inquiries</span>
+                <h2 className="text-[20px] font-bold tracking-tight text-[#151515]">Completed Orders</h2>
+                <span className="rounded-full bg-[#E4F8FC] px-3 py-1 text-xs font-semibold text-[#087fa1] tabular-nums">{totalForPeriod} completed {totalForPeriod === 1 ? 'order' : 'orders'}</span>
               </div>
-              <p className="mt-1 text-sm text-[#667982]">Customer order requests over time</p>
+              <p className="mt-1 text-sm text-[#667982]">Completed customer orders over time</p>
             </div>
             <div className="flex items-center gap-1 rounded-full border border-[#DCE8ED] bg-[#F5FAFC] p-1" role="group" aria-label="Chart period">
               {(['daily', 'weekly', 'monthly'] as const).map((key) => (
@@ -165,8 +165,8 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="mt-5 overflow-x-auto overscroll-x-contain" role="region" aria-label="Inquiry activity chart; scroll horizontally on small screens">
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-auto min-w-[520px] w-full overflow-visible sm:min-w-0" role="img" aria-label={`${period} inquiry activity line chart`}>
+          <div className="mt-5 overflow-x-auto overscroll-x-contain" role="region" aria-label="Completed order chart; scroll horizontally on small screens">
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-auto min-w-[520px] w-full overflow-visible sm:min-w-0" role="img" aria-label={`${period} completed orders line chart`}>
               <defs>
                 <linearGradient id="inquiry-area-fill" x1="0" x2="0" y1="0" y2="1">
                   <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
@@ -183,10 +183,10 @@ export function DashboardPage() {
                 <g key={point.label}>
                   <circle cx={point.x} cy={point.y} r="5" fill="#FFFFFF" stroke="#0799bf" strokeWidth="3" />
                   <text x={point.x} y={chartH - 9} textAnchor="middle" fontSize="12" fontWeight="500" fill="#667982">{point.label}</text>
-                  <title>{`${point.label}: ${point.value} inquiries`}</title>
+                  <title>{`${point.label}: ${point.value} completed ${point.value === 1 ? 'order' : 'orders'}`}</title>
                 </g>
               ))}
-              {chartPoints.length === 0 && <text x={chartW / 2} y={chartH / 2} textAnchor="middle" fontSize="14" fill="#858585">No inquiry activity for this period</text>}
+              {chartPoints.length === 0 && <text x={chartW / 2} y={chartH / 2} textAnchor="middle" fontSize="14" fill="#858585">No completed orders for this period</text>}
             </svg>
           </div>
         </div>

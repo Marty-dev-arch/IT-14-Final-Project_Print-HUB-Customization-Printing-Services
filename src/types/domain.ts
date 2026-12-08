@@ -37,6 +37,17 @@ export interface CalendarTemplate {
   name: string;
   imageSrc: string;
   isActive: boolean;
+  pricePhp?: number;
+  defaultImageSrc?: string;
+}
+
+export interface ServiceImageOption {
+  id: string;
+  fieldKey: string;
+  label: string;
+  pricePhp: number;
+  imageSrc: string;
+  defaultImageSrc?: string;
 }
 
 export interface ServiceItem {
@@ -53,6 +64,9 @@ export interface ServiceItem {
   reservationFeePhp: string;
   reservationFeeAmount?: number | null;
   imageSrc?: string;
+  engravingItemImages?: Record<string, string>;
+  sintraBoardSizeImages?: Record<string, string>;
+  imageOptions?: ServiceImageOption[];
   sizeNote?: string;
   description: string;
   inquiryGuidance: string;
@@ -167,15 +181,26 @@ export interface CustomerSession {
   signedInAt: string;
   avatarDataUrl?: string;
   phoneNumber?: string;
+  preferredLanguage?: 'en' | 'tl' | null;
+  onboardingCompletedAt?: string | null;
   addresses?: Array<CustomerAddress | string>;
   roleTitle?: string;
   defaultServiceId?: string;
+}
+
+export interface CustomerAccountProfile {
+  provider?: 'google' | 'email';
+  phoneNumber?: string | null;
+  preferredLanguage?: 'en' | 'tl' | null;
+  onboardingCompletedAt?: string | null;
 }
 
 export interface ProfileUpdateDraft {
   fullName?: string;
   email?: string;
   phoneNumber?: string;
+  preferredLanguage?: 'en' | 'tl' | null;
+  onboardingCompletedAt?: string | null;
   avatarDataUrl?: string | null;
   roleTitle?: string;
   defaultServiceId?: string;

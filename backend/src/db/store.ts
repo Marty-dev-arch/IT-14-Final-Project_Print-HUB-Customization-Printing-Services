@@ -101,7 +101,9 @@ function normalizeServiceRecord(service: ServiceRecord): ServiceRecord {
   const canonicalName = SERVICE_META[service.id]?.name;
   return {
     ...service,
-    ...(canonicalName ? { serviceName: canonicalName } : {}),
+    serviceName: typeof service.serviceName === 'string' && service.serviceName.trim()
+      ? service.serviceName
+      : canonicalName ?? service.id,
     ...(PHYSICAL_SERVICE_IDS.has(service.id)
       ? { category: 'physical-services', categoryLabel: 'Physical Service' }
       : {}),
@@ -203,6 +205,13 @@ function computeInquiryPricing(input: {
   const orderAnswers = new Map((input.orderFieldAnswers ?? []).map((answer) => [answer.key, answer.value]));
   const colorMode = orderAnswers.get('colorMode');
   const mugPackaging = input.orderFieldAnswers?.find((answer) => answer.key === 'mugPackaging')?.value;
+  const selectedImageOption = override?.imageOptions?.find((option) =>
+    option.fieldKey && orderAnswers.get(option.fieldKey) === option.label,
+  );
+  const selectedCalendarTemplate = input.serviceId === 'a4-calendar'
+    ? override?.calendarTemplates?.find((template) => template.isActive && template.name === orderAnswers.get('calendarTemplate'))
+    : undefined;
+  const configuredOptionPrice = selectedImageOption?.pricePhp ?? selectedCalendarTemplate?.pricePhp;
   const printPages = Number(orderAnswers.get('pageCount'));
   const coloredPrintPages = Number(orderAnswers.get('coloredPageCount'));
   const documentPrintCopies = Number(orderAnswers.get('numberOfCopies'));
@@ -222,13 +231,13 @@ function computeInquiryPricing(input: {
   const documentPrintTotal = hasDocumentPrintCounts
     ? ((printPages - coloredPrintPages) * 5 + coloredPrintPages * 10) * documentPrintCopies
     : null;
-  const unitPrice = input.serviceId === 'mug-customization' && mugPackaging === 'With Box'
-    ? 150
-    : input.serviceId === 'document-printing' && colorMode === 'Full color'
+  const unitPrice = input.serviceId === 'document-printing' && colorMode === 'Full color'
     ? 10
     : input.serviceId === 'document-printing' && colorMode === 'Black & white'
       ? 5
-      : override ? override.basePricePhp : meta?.unit ?? null;
+      : configuredOptionPrice ?? (input.serviceId === 'mug-customization' && mugPackaging === 'With Box'
+        ? 150
+        : override ? override.basePricePhp : meta?.unit ?? null);
   const reservationAmount = override ? override.reservationFeeAmount : meta?.reservation ?? null;
   const quantity =
     input.serviceId === 'document-printing' && hasDocumentPrintCounts
@@ -673,12 +682,30 @@ export class LocalFileStore implements BackendStore {
     this.persist();
   }
 
+  async updateCustomerOnboarding(input: {
+    email: string;
+    preferredLanguage?: 'en' | 'tl';
+    phoneNumber?: string;
+    onboardingCompletedAt?: string;
+  }): Promise<void> {
+    const normalizedEmail = stripLegacyDotEmail(input.email.trim().toLowerCase());
+    const accountIndex = this.data.customerAccounts.findIndex(
+      (candidate) => candidate.email.toLowerCase() === normalizedEmail,
+    );
+    if (accountIndex < 0) throw new Error('Customer account was not found.');
+    const account = this.data.customerAccounts[accountIndex]!;
+    if (input.preferredLanguage !== undefined) account.preferredLanguage = input.preferredLanguage;
+    if (input.phoneNumber !== undefined) account.phoneNumber = input.phoneNumber;
+    if (input.onboardingCompletedAt !== undefined) account.onboardingCompletedAt = input.onboardingCompletedAt;
+    this.persist();
+  }
+
   async createPasswordCustomer(input: {
     email: string;
     firstName: string;
     middleName?: string;
     lastName: string;
-    phoneNumber: string;
+    phoneNumber?: string;
     passwordHash: string;
   }): Promise<CustomerAccountRecord> {
     const email = stripLegacyDotEmail(input.email.trim().toLowerCase());
@@ -698,6 +725,8 @@ export class LocalFileStore implements BackendStore {
       fullName,
       middleName,
       phoneNumber: input.phoneNumber,
+      preferredLanguage: null,
+      onboardingCompletedAt: null,
       passwordHash: input.passwordHash,
       termsAcceptedAt: now,
       lastLoginAt: now,
@@ -850,6 +879,8 @@ export class LocalFileStore implements BackendStore {
       emailVerified: true,
       email: emailNorm,
       fullName: customerDisplayName(input.fullName, emailNorm),
+      preferredLanguage: null,
+      onboardingCompletedAt: null,
       avatarUrl: input.avatarUrl,
       lastLoginAt: now,
       createdAt: now,
@@ -969,9 +1000,11 @@ export class LocalFileStore implements BackendStore {
       this.data.serviceOverrides,
     );
     customer.orderItem = combinedItem || inquiry.orderItem || pricing.orderItem;
-    customer.quantity = pricing.quantity;
-    customer.totalPrice = pricing.totalPrice;
-    customer.reservationFee = pricing.reservationFee ?? customer.reservationFee ?? null;
+    customer.quantity = inquiry.quantity ?? pricing.quantity;
+    customer.totalPrice = inquiry.totalPrice ?? pricing.totalPrice;
+    customer.reservationFee = inquiry.reservationFee !== undefined
+      ? inquiry.reservationFee
+      : pricing.reservationFee ?? customer.reservationFee ?? null;
     customer.orderDate = inquiry.submittedAt.slice(0, 10);
     const orderStatus: ClientOrderStatus = inquiry.status === 'Completed'
       ? 'Done'
@@ -1237,6 +1270,11 @@ export class LocalFileStore implements BackendStore {
   async getInquiryById(id: string, options: { includeAttachments?: boolean } = {}): Promise<InquiryRecord | null> {
     const found = this.data.inquiries.find((i) => i.id === id);
     if (!found) return null;
+    const customerEmail = found.customerEmail || extractEmailFromText(found.customerContactSnapshot);
+    const customerAccount = this.data.customerAccounts.find((account) =>
+      (found.customerId && account.customerId === found.customerId) ||
+      (customerEmail && account.email.toLowerCase() === customerEmail.toLowerCase()),
+    );
     const responses = options.includeAttachments === false
       ? found.responses.map(({ imageDataUrl: _imageDataUrl, ...response }) => ({ ...response }))
       : found.responses.map((response) => ({ ...response }));
@@ -1249,6 +1287,7 @@ export class LocalFileStore implements BackendStore {
         found.customerAvatarUrl,
         found.customerEmail,
       ),
+      ...(customerAccount?.phoneNumber ? { customerPhoneNumber: customerAccount.phoneNumber } : {}),
     };
   }
 
@@ -1417,9 +1456,9 @@ export class LocalFileStore implements BackendStore {
       ...prev,
       status: prev.status === 'Pending' ? 'Answered' : prev.status,
       orderItem: combinedItem,
-      quantity: pricing.quantity,
-      totalPrice: pricing.totalPrice,
-      reservationFee: pricing.reservationFee,
+      quantity: prev.quantity ?? pricing.quantity,
+      totalPrice: prev.totalPrice ?? pricing.totalPrice,
+      reservationFee: prev.reservationFee !== undefined ? prev.reservationFee : pricing.reservationFee,
       adminSeenAt: prev.adminSeenAt ?? now,
       acceptedAt: prev.acceptedAt ?? now,
       archivedToHistory: false,
@@ -2278,7 +2317,7 @@ export class SupabaseStore implements BackendStore {
   async listCustomerAccounts(search = ''): Promise<CustomerAccountRecord[]> {
     const { data, error } = await this.db
       .from('customer_accounts')
-      .select('id,customer_id,google_sub,email_verified,email,full_name,middle_name,phone_number,terms_accepted_at,avatar_url,last_login_at,created_at')
+      .select('id,customer_id,google_sub,email_verified,email,full_name,middle_name,phone_number,preferred_language,onboarding_completed_at,terms_accepted_at,avatar_url,last_login_at,created_at')
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message || 'Unable to load registered customer accounts.');
     const query = search.trim().toLowerCase();
@@ -2292,6 +2331,8 @@ export class SupabaseStore implements BackendStore {
         fullName: String(row.full_name ?? ''),
         middleName: (row.middle_name as string | null) ?? undefined,
         phoneNumber: (row.phone_number as string | null) ?? undefined,
+        preferredLanguage: (row.preferred_language as 'en' | 'tl' | null) ?? null,
+        onboardingCompletedAt: (row.onboarding_completed_at as string | null) ?? null,
         termsAcceptedAt: (row.terms_accepted_at as string | null) ?? undefined,
         avatarUrl: (row.avatar_url as string | null) ?? undefined,
         lastLoginAt: String(row.last_login_at ?? row.created_at),
@@ -2450,6 +2491,8 @@ export class SupabaseStore implements BackendStore {
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
       phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      preferredLanguage: (data.preferred_language as 'en' | 'tl' | null) ?? null,
+      onboardingCompletedAt: (data.onboarding_completed_at as string | null) ?? null,
       passwordHash: (data.password_hash as string | undefined) ?? undefined,
       termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
@@ -2471,6 +2514,8 @@ export class SupabaseStore implements BackendStore {
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
       phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      preferredLanguage: (data.preferred_language as 'en' | 'tl' | null) ?? null,
+      onboardingCompletedAt: (data.onboarding_completed_at as string | null) ?? null,
       passwordHash: (data.password_hash as string | undefined) ?? undefined,
       termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
@@ -2487,12 +2532,31 @@ export class SupabaseStore implements BackendStore {
     if (error) throw new Error('Unable to update customer email verification status.');
   }
 
+  async updateCustomerOnboarding(input: {
+    email: string;
+    preferredLanguage?: 'en' | 'tl';
+    phoneNumber?: string;
+    onboardingCompletedAt?: string;
+  }): Promise<void> {
+    const patch: Record<string, unknown> = {};
+    if (input.preferredLanguage !== undefined) patch.preferred_language = input.preferredLanguage;
+    if (input.phoneNumber !== undefined) patch.phone_number = input.phoneNumber;
+    if (input.onboardingCompletedAt !== undefined) patch.onboarding_completed_at = input.onboardingCompletedAt;
+    const { data, error } = await this.db
+      .from('customer_accounts')
+      .update(patch)
+      .eq('email', stripLegacyDotEmail(input.email.trim().toLowerCase()))
+      .select('id')
+      .maybeSingle();
+    if (error || !data) throw new Error(error?.message || 'Unable to save customer onboarding details.');
+  }
+
   async createPasswordCustomer(input: {
     email: string;
     firstName: string;
     middleName?: string;
     lastName: string;
-    phoneNumber: string;
+    phoneNumber?: string;
     passwordHash: string;
   }): Promise<CustomerAccountRecord> {
     const email = stripLegacyDotEmail(input.email.trim().toLowerCase());
@@ -2507,7 +2571,7 @@ export class SupabaseStore implements BackendStore {
       email,
       full_name: fullName,
       middle_name: middleName,
-      phone_number: input.phoneNumber,
+      phone_number: input.phoneNumber ?? null,
       password_hash: input.passwordHash,
       terms_accepted_at: now,
       last_login_at: now,
@@ -2525,6 +2589,8 @@ export class SupabaseStore implements BackendStore {
       fullName: String(data.full_name),
       middleName: (data.middle_name as string | undefined) ?? undefined,
       phoneNumber: (data.phone_number as string | undefined) ?? undefined,
+      preferredLanguage: (data.preferred_language as 'en' | 'tl' | null) ?? null,
+      onboardingCompletedAt: (data.onboarding_completed_at as string | null) ?? null,
       passwordHash: (data.password_hash as string | undefined) ?? undefined,
       termsAcceptedAt: (data.terms_accepted_at as string | undefined) ?? undefined,
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
@@ -2694,6 +2760,9 @@ export class SupabaseStore implements BackendStore {
         emailVerified: true,
         email: String(data.email),
         fullName: String(data.full_name),
+        phoneNumber: (data.phone_number as string | null) ?? undefined,
+        preferredLanguage: (data.preferred_language as 'en' | 'tl' | null) ?? null,
+        onboardingCompletedAt: (data.onboarding_completed_at as string | null) ?? null,
         avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
         lastLoginAt: String(data.last_login_at),
         createdAt: String(data.created_at),
@@ -2724,6 +2793,9 @@ export class SupabaseStore implements BackendStore {
       emailVerified: true,
       email: String(data.email),
       fullName: String(data.full_name),
+      phoneNumber: (data.phone_number as string | null) ?? undefined,
+      preferredLanguage: (data.preferred_language as 'en' | 'tl' | null) ?? null,
+      onboardingCompletedAt: (data.onboarding_completed_at as string | null) ?? null,
       avatarUrl: (data.avatar_url as string | undefined) ?? undefined,
       lastLoginAt: String(data.last_login_at),
       createdAt: String(data.created_at),
@@ -3217,15 +3289,18 @@ export class SupabaseStore implements BackendStore {
       respondedAt: String(response.responded_at),
     })));
 
-    const accountQuery = inquiry.customerId
-      ? this.db.from('customer_accounts').select('avatar_url').eq('customer_id', inquiry.customerId).maybeSingle()
-      : inquiry.customerEmail
-        ? this.db.from('customer_accounts').select('avatar_url').eq('email', inquiry.customerEmail).maybeSingle()
-        : null;
-    if (accountQuery) {
-      const { data: account } = await accountQuery;
-      if (typeof account?.avatar_url === 'string' && account.avatar_url) inquiry.customerAvatarUrl = account.avatar_url;
+    let account: { avatar_url?: string | null; phone_number?: string | null } | null = null;
+    if (inquiry.customerId) {
+      const result = await this.db.from('customer_accounts').select('avatar_url,phone_number').eq('customer_id', inquiry.customerId).maybeSingle();
+      account = result.data;
     }
+    if ((!account?.phone_number || !account.avatar_url) && inquiry.customerEmail) {
+      const result = await this.db.from('customer_accounts').select('avatar_url,phone_number').eq('email', inquiry.customerEmail).maybeSingle();
+      account ??= result.data;
+      if (result.data?.phone_number) account = result.data;
+    }
+    if (typeof account?.avatar_url === 'string' && account.avatar_url) inquiry.customerAvatarUrl = account.avatar_url;
+    if (typeof account?.phone_number === 'string' && account.phone_number.trim()) inquiry.customerPhoneNumber = account.phone_number.trim();
     return inquiry;
   }
 

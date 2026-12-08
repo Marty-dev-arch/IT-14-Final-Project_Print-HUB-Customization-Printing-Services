@@ -8,7 +8,6 @@ import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PRINT_GUIDES, type GuideCategory, type PrintGuide } from '../../data/guides';
-import { SERVICE_BY_ID } from '../../data/services';
 import { apiUrl } from '../../lib/api';
 
 type FilterTab = 'All Blog' | GuideCategory;
@@ -39,7 +38,7 @@ type BlogPostOverride = {
 
 export function BlogPage() {
   const { t } = useLanguage();
-  const { openInquiryChat, isAuthenticated, openSignInPrompt } = useAppStore();
+  const { services, openInquiryChat, isAuthenticated, openSignInPrompt } = useAppStore();
   const [activeTab, setActiveTab] = useState<FilterTab>('All Blog');
   const [selectedGuide, setSelectedGuide] = useState<PrintGuide | null>(null);
   const [studioPhotos, setStudioPhotos] = useState<BlogPhoto[]>([]);
@@ -156,7 +155,7 @@ export function BlogPage() {
           <ScrollReveal>
             <div className="mt-12 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
               {visibleGuides.map((guide, idx) => {
-                const service = SERVICE_BY_ID[guide.serviceId];
+                const service = services.find((item) => item.id === guide.serviceId);
                 return (
                   <ScrollReveal key={guide.id} delayMs={(idx % 3) * 70}>
                     <article className="group flex flex-col">
@@ -227,7 +226,7 @@ export function BlogPage() {
                 }}
                 className="btn-lime-clean flex-1"
               >
-                {t('Inquire About ')}{t(SERVICE_BY_ID[selectedGuide.serviceId]?.serviceName ?? 'Service')}
+                {t('Inquire About ')}{t(services.find((service) => service.id === selectedGuide.serviceId)?.serviceName ?? 'Service')}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
               <button type="button" onClick={closeGuide} className="btn-printula-soft">
@@ -250,7 +249,7 @@ export function BlogPage() {
                 <div className="flex h-full w-full items-center justify-center p-4">
                   <ServiceArtwork
                     serviceId={selectedGuide.serviceId}
-                    pastelHex={SERVICE_BY_ID[selectedGuide.serviceId]?.pastelHex}
+                    pastelHex={services.find((service) => service.id === selectedGuide.serviceId)?.pastelHex}
                   />
                 </div>
               )}

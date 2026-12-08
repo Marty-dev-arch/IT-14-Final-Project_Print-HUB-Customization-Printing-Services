@@ -33,6 +33,76 @@ function isAllowedServiceImage(imageSrc: string): boolean {
 }
 
 type CalendarTemplateRecord = NonNullable<ServiceRecord['calendarTemplates']>[number];
+const LASER_ENGRAVING_ITEM_NAMES = new Set(['Wooden Hair Brush', 'Wooden Pen', 'Wooden Fan']);
+const SINTRA_BOARD_SIZE_NAMES = new Set(['A4 Sintra Board Stand', 'A4 Sintra Board Box', 'A3 Sintra Board Box']);
+const IMAGE_OPTION_FIELDS: Readonly<Record<string, string>> = {
+  'mug-customization': 'mugPackaging',
+  'custom-keychains': 'keychainDimensions',
+  'laser-engraving': 'engravingItem',
+  'sintra-board': 'boardSize',
+  'refrigerator-magnets': 'magnetStyle',
+};
+
+function parseServiceImageOptions(value: unknown, serviceId: string): NonNullable<ServiceRecord['imageOptions']> | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 20 || !IMAGE_OPTION_FIELDS[serviceId]) return null;
+  const ids = new Set<string>();
+  const labels = new Set<string>();
+  const options: NonNullable<ServiceRecord['imageOptions']> = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const item = raw as Record<string, unknown>;
+    const id = cleanText(item.id);
+    const fieldKey = cleanText(item.fieldKey);
+    const label = cleanText(item.label);
+    const imageSrc = typeof item.imageSrc === 'string' ? item.imageSrc.trim() : '';
+    const defaultImageSrc = typeof item.defaultImageSrc === 'string' ? item.defaultImageSrc.trim() : undefined;
+    const pricePhp = typeof item.pricePhp === 'number' ? item.pricePhp : Number.NaN;
+    if (!/^[a-z0-9][a-z0-9-]{0,79}$/i.test(id) || ids.has(id)
+      || fieldKey !== IMAGE_OPTION_FIELDS[serviceId]
+      || label.length < 1 || label.length > 80 || !isSafeText(label) || labels.has(label.toLocaleLowerCase())
+      || !Number.isFinite(pricePhp) || pricePhp < 0 || pricePhp > 1_000_000
+      || !imageSrc || imageSrc.length > 700_000
+      || (!isAllowedBundledProductImage(imageSrc) && !isAllowedServiceImage(imageSrc))
+      || (defaultImageSrc !== undefined && (!defaultImageSrc || defaultImageSrc.length > 700_000
+        || (!isAllowedBundledProductImage(defaultImageSrc) && !isAllowedServiceImage(defaultImageSrc))))) return null;
+    ids.add(id);
+    labels.add(label.toLocaleLowerCase());
+    options.push({ id, fieldKey, label, pricePhp, imageSrc, ...(defaultImageSrc ? { defaultImageSrc } : {}) });
+  }
+  return options;
+}
+
+function isAllowedBundledProductImage(imageSrc: string): boolean {
+  return /^\/products\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/.test(imageSrc);
+}
+
+function parseEngravingItemImages(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > LASER_ENGRAVING_ITEM_NAMES.size) return null;
+  const images: Record<string, string> = {};
+  for (const [name, rawImageSrc] of entries) {
+    const imageSrc = typeof rawImageSrc === 'string' ? rawImageSrc.trim() : '';
+    if (!LASER_ENGRAVING_ITEM_NAMES.has(name) || !imageSrc || imageSrc.length > 700_000
+      || (!isAllowedBundledProductImage(imageSrc) && !isAllowedServiceImage(imageSrc))) return null;
+    images[name] = imageSrc;
+  }
+  return images;
+}
+
+function parseSintraBoardSizeImages(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > SINTRA_BOARD_SIZE_NAMES.size) return null;
+  const images: Record<string, string> = {};
+  for (const [name, rawImageSrc] of entries) {
+    const imageSrc = typeof rawImageSrc === 'string' ? rawImageSrc.trim() : '';
+    if (!SINTRA_BOARD_SIZE_NAMES.has(name) || !imageSrc || imageSrc.length > 700_000
+      || (!isAllowedBundledProductImage(imageSrc) && !isAllowedServiceImage(imageSrc))) return null;
+    images[name] = imageSrc;
+  }
+  return images;
+}
 
 function parseCalendarTemplates(value: unknown): CalendarTemplateRecord[] | null {
   if (!Array.isArray(value) || value.length > 10) return null;
@@ -45,13 +115,16 @@ function parseCalendarTemplates(value: unknown): CalendarTemplateRecord[] | null
     const id = cleanText(item.id);
     const name = cleanText(item.name);
     const imageSrc = typeof item.imageSrc === 'string' ? item.imageSrc.trim() : '';
+    const defaultImageSrc = typeof item.defaultImageSrc === 'string' ? item.defaultImageSrc.trim() : undefined;
     if (!/^calendar-[a-z0-9-]{4,80}$/i.test(id) || ids.has(id)
       || name.length < 1 || name.length > 80 || !isSafeText(name) || names.has(name.toLowerCase())
       || imageSrc.length > 700_000 || !imageSrc || !isAllowedServiceImage(imageSrc)
-      || typeof item.isActive !== 'boolean') return null;
+      || (defaultImageSrc !== undefined && (!defaultImageSrc || defaultImageSrc.length > 700_000 || !isAllowedServiceImage(defaultImageSrc)))
+      || typeof item.isActive !== 'boolean'
+      || (item.pricePhp !== undefined && (typeof item.pricePhp !== 'number' || !Number.isFinite(item.pricePhp) || item.pricePhp < 0 || item.pricePhp > 1_000_000))) return null;
     ids.add(id);
     names.add(name.toLowerCase());
-    templates.push({ id, name, imageSrc, isActive: item.isActive });
+    templates.push({ id, name, imageSrc, isActive: item.isActive, ...(item.pricePhp === undefined ? {} : { pricePhp: item.pricePhp as number }), ...(defaultImageSrc ? { defaultImageSrc } : {}) });
   }
   return templates;
 }
@@ -173,6 +246,9 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
   const inquiryGuidance = cleanText(body.inquiryGuidance);
   const orderFields = body.orderFields === undefined ? undefined : parseOrderFields(body.orderFields);
   const calendarTemplates = body.calendarTemplates === undefined ? undefined : parseCalendarTemplates(body.calendarTemplates);
+  const engravingItemImages = body.engravingItemImages === undefined ? undefined : parseEngravingItemImages(body.engravingItemImages);
+  const sintraBoardSizeImages = body.sintraBoardSizeImages === undefined ? undefined : parseSintraBoardSizeImages(body.sintraBoardSizeImages);
+  const imageOptions = body.imageOptions === undefined ? undefined : parseServiceImageOptions(body.imageOptions, id);
   const slug = cleanText(body.slug);
   const code = cleanText(body.code);
   const parseAmount = (value: unknown) => {
@@ -200,6 +276,9 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     Number.isNaN(basePricePhp) || Number.isNaN(reservationFeeAmount) ||
     (body.orderFields !== undefined && orderFields === null) ||
     (body.calendarTemplates !== undefined && (id !== 'a4-calendar' || calendarTemplates === null)) ||
+    (body.engravingItemImages !== undefined && (id !== 'laser-engraving' || engravingItemImages === null)) ||
+    (body.sintraBoardSizeImages !== undefined && (id !== 'sintra-board' || sintraBoardSizeImages === null)) ||
+    (body.imageOptions !== undefined && imageOptions === null) ||
     typeof body.isActive !== 'boolean' || !imageAllowed ||
     safeFields.some((value) => !isSafeText(value))
   ) {
@@ -225,6 +304,9 @@ function parseServiceOverride(id: string, input: unknown): ServiceRecord | null 
     inquiryGuidance,
     ...(orderFields !== undefined && orderFields !== null ? { orderFields } : {}),
     ...(calendarTemplates !== undefined && calendarTemplates !== null ? { calendarTemplates } : {}),
+    ...(engravingItemImages !== undefined && engravingItemImages !== null ? { engravingItemImages } : {}),
+    ...(sintraBoardSizeImages !== undefined && sintraBoardSizeImages !== null ? { sintraBoardSizeImages } : {}),
+    ...(imageOptions !== undefined && imageOptions !== null ? { imageOptions } : {}),
     orderFormConfigured: orderFields !== undefined && orderFields !== null,
     isActive: body.isActive,
   };
@@ -267,8 +349,14 @@ function buildChartSeries(
   const resolvedDates = inquiries
     .filter((inquiry) => inquiry.status === 'Completed' || inquiry.status === 'Cancelled')
     .map((inquiry) => inquiry.updatedAt);
+  const completedDates = inquiries
+    .filter((inquiry) => inquiry.status === 'Completed')
+    .map((inquiry) => inquiry.completedAt ?? inquiry.updatedAt);
   resolvedDates.push(...clients
     .filter((c) => !linkedClientIds.has(c.id) && (c.orderStatus === 'Done' || c.orderStatus === 'Cancelled'))
+    .map((c) => c.statusUpdatedAt ?? c.updatedAt));
+  completedDates.push(...clients
+    .filter((c) => !linkedClientIds.has(c.id) && c.orderStatus === 'Done')
     .map((c) => c.statusUpdatedAt ?? c.updatedAt));
 
   const countInRange = (dates: string[], startMs: number, endMs: number) =>
@@ -284,7 +372,7 @@ function buildChartSeries(
       .map((c) => c.createdAt ?? c.updatedAt),
   ];
 
-  const daily: Array<{ label: string; incoming: number; resolved: number }> = [];
+  const daily: Array<{ label: string; incoming: number; resolved: number; completed: number }> = [];
   for (let i = 6; i >= 0; i -= 1) {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const dayEnd = new Date(dayStart.getTime() + 86400_000);
@@ -292,10 +380,11 @@ function buildChartSeries(
       label: dayStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
       incoming: countInRange(incomingDates, dayStart.getTime(), dayEnd.getTime()),
       resolved: countInRange(resolvedDates, dayStart.getTime(), dayEnd.getTime()),
+      completed: countInRange(completedDates, dayStart.getTime(), dayEnd.getTime()),
     });
   }
 
-  const weekly: Array<{ label: string; incoming: number; resolved: number }> = [];
+  const weekly: Array<{ label: string; incoming: number; resolved: number; completed: number }> = [];
   for (let w = 3; w >= 0; w -= 1) {
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
     const endMs = todayEnd - w * 7 * 86400_000;
@@ -304,10 +393,11 @@ function buildChartSeries(
       label: `Week ${4 - w}`,
       incoming: countInRange(incomingDates, startMs, endMs),
       resolved: countInRange(resolvedDates, startMs, endMs),
+      completed: countInRange(completedDates, startMs, endMs),
     });
   }
 
-  const monthly: Array<{ label: string; incoming: number; resolved: number }> = [];
+  const monthly: Array<{ label: string; incoming: number; resolved: number; completed: number }> = [];
   for (let m = 5; m >= 0; m -= 1) {
     const start = new Date(now.getFullYear(), now.getMonth() - m, 1);
     const end = new Date(now.getFullYear(), now.getMonth() - m + 1, 1);
@@ -315,6 +405,7 @@ function buildChartSeries(
       label: start.toLocaleDateString('en-US', { month: 'short' }),
       incoming: countInRange(incomingDates, start.getTime(), end.getTime()),
       resolved: countInRange(resolvedDates, start.getTime(), end.getTime()),
+      completed: countInRange(completedDates, start.getTime(), end.getTime()),
     });
   }
 
@@ -330,6 +421,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     requireAdminSession(store, { minStage: 'mfa_verified', allowedRoles: ['owner'] }),
     async (_req, res) => {
       const [overrides, services] = await Promise.all([store.getServiceOverrides(), store.getServices()]);
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ overrides, services });
     },
   );
@@ -697,8 +789,17 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     async (req: AuthenticatedAdminRequest, res) => {
       const rawId = req.params.id;
       const serviceId = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '');
-      const service = parseServiceOverride(serviceId, req.body);
+      const requestBody = req.body as Record<string, unknown> | undefined;
+      const service = parseServiceOverride(serviceId, requestBody);
       if (!service) {
+        if (requestBody?.imageOptions !== undefined && parseServiceImageOptions(requestBody.imageOptions, serviceId) === null) {
+          res.status(400).json({ error: 'Image options were not saved. Each option needs a unique label, a JPG, PNG, or WebP image, and a price from ₱0 to ₱1,000,000.' });
+          return;
+        }
+        if (requestBody?.calendarTemplates !== undefined && parseCalendarTemplates(requestBody.calendarTemplates) === null) {
+          res.status(400).json({ error: 'Calendar templates were not saved. Use unique names, valid images, and prices from ₱0 to ₱1,000,000.' });
+          return;
+        }
         res.status(400).json({ error: 'Service settings are invalid. Check the fields and try again.' });
         return;
       }
@@ -719,9 +820,58 @@ export function createAdminOpsRouter(store: BackendStore): Router {
               ? await store.savePublicImage(`${service.id}-templates`, template.imageSrc)
               : template.imageSrc;
             if (imageSrc !== template.imageSrc) newlyUploadedImages.push(imageSrc);
-            templates.push({ ...template, imageSrc });
+            const defaultImageSrc = template.defaultImageSrc === template.imageSrc
+              ? imageSrc
+              : template.defaultImageSrc?.startsWith('data:image/')
+                ? await store.savePublicImage(`${service.id}-template-defaults`, template.defaultImageSrc).then((savedImage) => {
+                    if (savedImage !== template.defaultImageSrc) newlyUploadedImages.push(savedImage);
+                    return savedImage;
+                  })
+                : template.defaultImageSrc;
+            templates.push({ ...template, imageSrc, ...(defaultImageSrc ? { defaultImageSrc } : {}) });
           }
           serviceToSave = { ...serviceToSave, calendarTemplates: templates };
+        }
+        if (service.imageOptions) {
+          const imageOptions: NonNullable<ServiceRecord['imageOptions']> = [];
+          for (const option of service.imageOptions) {
+            const imageSrc = option.imageSrc.startsWith('data:image/')
+              ? await store.savePublicImage(`${service.id}-options`, option.imageSrc)
+              : option.imageSrc;
+            if (imageSrc !== option.imageSrc) newlyUploadedImages.push(imageSrc);
+            const defaultImageSrc = option.defaultImageSrc === option.imageSrc
+              ? imageSrc
+              : option.defaultImageSrc?.startsWith('data:image/')
+                ? await store.savePublicImage(`${service.id}-option-defaults`, option.defaultImageSrc).then((savedImage) => {
+                    if (savedImage !== option.defaultImageSrc) newlyUploadedImages.push(savedImage);
+                    return savedImage;
+                  })
+                : option.defaultImageSrc;
+            imageOptions.push({ ...option, imageSrc, ...(defaultImageSrc ? { defaultImageSrc } : {}) });
+          }
+          serviceToSave = { ...serviceToSave, imageOptions };
+        }
+        if (service.engravingItemImages) {
+          const images: Record<string, string> = {};
+          for (const [itemName, imageSrc] of Object.entries(service.engravingItemImages)) {
+            const imageUrl = imageSrc.startsWith('data:image/')
+              ? await store.savePublicImage('laser-engraving-items', imageSrc)
+              : imageSrc;
+            if (imageUrl !== imageSrc) newlyUploadedImages.push(imageUrl);
+            images[itemName] = imageUrl;
+          }
+          serviceToSave = { ...serviceToSave, engravingItemImages: images };
+        }
+        if (service.sintraBoardSizeImages) {
+          const images: Record<string, string> = {};
+          for (const [boardSize, imageSrc] of Object.entries(service.sintraBoardSizeImages)) {
+            const imageUrl = imageSrc.startsWith('data:image/')
+              ? await store.savePublicImage('sintra-board-sizes', imageSrc)
+              : imageSrc;
+            if (imageUrl !== imageSrc) newlyUploadedImages.push(imageUrl);
+            images[boardSize] = imageUrl;
+          }
+          serviceToSave = { ...serviceToSave, sintraBoardSizeImages: images };
         }
       } catch (error) {
         await Promise.allSettled(newlyUploadedImages.map((imageUrl) => store.deletePublicImage(imageUrl)));
@@ -742,13 +892,47 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         throw error;
       }
 
-      const retainedTemplateImages = new Set((serviceToSave.calendarTemplates ?? []).map((template) => template.imageSrc));
+      const retainedTemplateImages = new Set((serviceToSave.calendarTemplates ?? []).flatMap((template) => [template.imageSrc, ...(template.defaultImageSrc ? [template.defaultImageSrc] : [])]));
       for (const oldTemplate of previousService?.calendarTemplates ?? []) {
-        if (!retainedTemplateImages.has(oldTemplate.imageSrc)) {
+        for (const oldImage of [oldTemplate.imageSrc, ...(oldTemplate.defaultImageSrc ? [oldTemplate.defaultImageSrc] : [])]) {
+          if (!retainedTemplateImages.has(oldImage)) {
+            try {
+              await store.deletePublicImage(oldImage);
+            } catch (error) {
+              console.warn('[backend] Calendar template was removed but its image could not be cleaned up.', error);
+            }
+          }
+        }
+      }
+      const retainedOptionImages = new Set((serviceToSave.imageOptions ?? []).flatMap((option) => [option.imageSrc, ...(option.defaultImageSrc ? [option.defaultImageSrc] : [])]));
+      for (const oldOption of previousService?.imageOptions ?? []) {
+        for (const oldImage of [oldOption.imageSrc, ...(oldOption.defaultImageSrc ? [oldOption.defaultImageSrc] : [])]) {
+          if (!retainedOptionImages.has(oldImage)) {
+            try {
+              await store.deletePublicImage(oldImage);
+            } catch (error) {
+              console.warn('[backend] Service option was removed but its image could not be cleaned up.', error);
+            }
+          }
+        }
+      }
+      const retainedEngravingImages = new Set(Object.values(serviceToSave.engravingItemImages ?? {}));
+      for (const oldImage of Object.values(previousService?.engravingItemImages ?? {})) {
+        if (!retainedEngravingImages.has(oldImage)) {
           try {
-            await store.deletePublicImage(oldTemplate.imageSrc);
+            await store.deletePublicImage(oldImage);
           } catch (error) {
-            console.warn('[backend] Calendar template was removed but its image could not be cleaned up.', error);
+            console.warn('[backend] Engraving item image was replaced but the old file could not be cleaned up.', error);
+          }
+        }
+      }
+      const retainedSintraImages = new Set(Object.values(serviceToSave.sintraBoardSizeImages ?? {}));
+      for (const oldImage of Object.values(previousService?.sintraBoardSizeImages ?? {})) {
+        if (!retainedSintraImages.has(oldImage)) {
+          try {
+            await store.deletePublicImage(oldImage);
+          } catch (error) {
+            console.warn('[backend] Sintra board size image was replaced but the old file could not be cleaned up.', error);
           }
         }
       }
@@ -846,7 +1030,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
     const dailyVolume = chartSeries.daily.map((d) => ({
       date: d.label,
       label: d.label,
-      count: d.incoming,
+      count: d.completed,
     }));
 
     const serviceCounts = services.map((s) => ({

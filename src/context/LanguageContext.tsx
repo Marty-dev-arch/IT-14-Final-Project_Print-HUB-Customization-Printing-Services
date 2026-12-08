@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type SiteLanguage = 'en' | 'tl';
 
@@ -6,6 +6,24 @@ const LANGUAGE_STORAGE_KEY = 'rjhub_site_language_v1';
 
 const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Home': 'Tahanan',
+  'Step 1 of 2': 'Hakbang 1 sa 2',
+  'Step 2 of 2': 'Hakbang 2 sa 2',
+  'Step 1 of 1': 'Hakbang 1 sa 1',
+  'Which language do you prefer?': 'Aling wika ang gusto mo?',
+  'Choose the language for the website interface.': 'Piliin ang wikang gagamitin sa website.',
+  'Add your phone number': 'Idagdag ang numero ng iyong telepono',
+  'Your account is missing a phone number. Add one so we can contact you about your requests.': 'Walang nakatalang numero ng telepono sa iyong account. Magdagdag nito upang makontak ka namin tungkol sa iyong mga request.',
+  'Save phone number': 'I-save ang numero ng telepono',
+  'Close phone reminder': 'Isara ang paalala sa numero ng telepono',
+  'Unable to save your phone number. Please try again.': 'Hindi mai-save ang numero ng telepono. Subukan muli.',
+  'Enter your Philippine mobile number to finish setting up your account.': 'Ilagay ang iyong Philippine mobile number upang makumpleto ang pag-set up ng account.',
+  'Use an 11-digit Philippine mobile number starting with 09.': 'Gumamit ng 11-digit na Philippine mobile number na nagsisimula sa 09.',
+  'Save and finish': 'I-save at tapusin',
+  'Saving...': 'Sine-save...',
+  'Close onboarding': 'Isara ang pag-set up',
+  'Do this later': 'Gawin ito mamaya',
+  'Unable to save your onboarding details. Please try again.': 'Hindi mai-save ang mga detalye. Subukan muli.',
+  'Tagalog': 'Tagalog',
   'Services': 'Mga Serbisyo',
   'Blog': 'Mga Gabay',
   'About': 'Tungkol sa Amin',
@@ -54,6 +72,12 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Your location': 'Iyong lokasyon',
   'Save as': 'I-save bilang',
   'Select': 'Piliin',
+  'Confirm location': 'Kumpirmahin ang lokasyon',
+  'Confirmed location': 'Nakumpirmang lokasyon',
+  'Choose address location': 'Piliin ang lokasyon ng address',
+  'Move the map or search for a place until the pin marks the right location, then confirm it.': 'Ilipat ang mapa o maghanap ng lugar hanggang maituro ng pin ang tamang lokasyon, saka ito kumpirmahin.',
+  'Location confirmed. Add a label and phone number for this address, then select it.': 'Nakumpirma na ang lokasyon. Maglagay ng pangalan at numero ng telepono para sa address na ito, saka piliin ito.',
+  'Place or move the pin and confirm its location before continuing.': 'Ilagay o ilipat ang pin at kumpirmahin ang lokasyon nito bago magpatuloy.',
   'Required': 'Kinakailangan',
   'Drag the map or tap a spot to move the pin.': 'I-drag ang mapa o pindutin ang lugar para ilipat ang pin.',
   'Searching…': 'Naghahanap…',
@@ -238,6 +262,10 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Pick-up': 'Pick-up',
   'Delivery is available only in Andili, Mawab. This address can only use pick-up.': 'Available lamang ang delivery sa Andili, Mawab. Pick-up lamang ang maaari para sa address na ito.',
   'Choose a saved address in Andili, Mawab to enable delivery.': 'Pumili ng naka-save na address sa Andili, Mawab upang magamit ang delivery.',
+  'Enter or choose an address in Andili, Mawab to enable delivery.': 'Maglagay o pumili ng address sa Andili, Mawab upang magamit ang delivery.',
+  'Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.': 'Available lamang ang delivery sa mga address sa Andili, Mawab. Maaaring mag-pick-up para sa ibang lokasyon.',
+  'Enter delivery address': 'Ilagay ang address para sa delivery',
+  'House number, street, barangay, Andili, Mawab': 'Numero ng bahay, kalye, barangay, Andili, Mawab',
   'Upload Photo / Design': 'Mag-upload ng Larawan / Disenyo',
   'Upload File or Image': 'Mag-upload ng File o Larawan',
   'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, or BMP · max 5 MB': 'PDF, DOC, DOCX, TXT, JPG, PNG, WEBP, GIF, AVIF, o BMP · hanggang 5 MB',
@@ -702,6 +730,9 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Enter your full name.': 'Ilagay ang iyong buong pangalan.',
   'Enter your first and last name.': 'Ilagay ang iyong pangalan at apelyido.',
   'Enter an 11-digit Philippine mobile number starting with 09.': 'Ilagay ang 11-digit na Philippine mobile number na nagsisimula sa 09.',
+  'Loading your customer profile. Please wait before submitting your request.': 'Iniloload ang iyong customer profile. Maghintay bago isumite ang iyong request.',
+  'We could not load your customer profile, so we cannot confirm the phone number for this request. Refresh the page and try again.': 'Hindi namin ma-load ang iyong customer profile kaya hindi makumpirma ang numero ng telepono para sa request na ito. I-refresh ang page at subukan muli.',
+  'Unable to confirm the saved phone number. Please try again.': 'Hindi makumpirma ang na-save na numero ng telepono. Subukan muli.',
   'Passwords do not match.': 'Hindi magkatugma ang mga password.',
   'Accept the Terms of Service and Privacy Policy to create an account.': 'Sumang-ayon sa Mga Tuntunin ng Serbisyo at Patakaran sa Privacy upang gumawa ng account.',
   'Password must be between 8 and 128 characters.': 'Dapat may 8 hanggang 128 character ang password.',
@@ -761,14 +792,14 @@ function readInitialLanguage(): SiteLanguage {
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<SiteLanguage>(readInitialLanguage);
 
-  const setLanguage = (next: SiteLanguage) => {
+  const setLanguage = useCallback((next: SiteLanguage) => {
     setLanguageState(next);
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
     } catch {
       // Keep language switching available when browser storage is disabled.
     }
-  };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = language === 'tl' ? 'tl-PH' : 'en';
@@ -778,7 +809,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     language,
     setLanguage,
     t: (text: string) => language === 'tl' ? (TAGALOG_TRANSLATIONS[text] ?? text) : text,
-  }), [language]);
+  }), [language, setLanguage]);
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }

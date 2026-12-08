@@ -1,6 +1,7 @@
 import type { ServiceItem, ServiceOrderField } from '../types/domain';
-import { KEYCHAIN_SIZE_OPTIONS } from './keychainSizeOptions';
 import { LASER_ENGRAVING_ITEMS } from './laserEngravingItems';
+import { DEFAULT_MAGNET_STYLES } from './magnetStyleOptions';
+import { getServiceImageOptions } from './serviceImageOptions';
 export type { ServiceOrderField, ServiceOrderFieldKind } from '../types/domain';
 
 const select = (key: string, label: string, options: string[], defaultValue?: string): ServiceOrderField => ({
@@ -82,7 +83,12 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
   }));
   if (service.id === 'mug-customization') {
     const configuredPackagingField = normalized.find((field) => field.key === mugPackagingField.key);
-    const packagingField = configuredPackagingField ?? mugPackagingField;
+    const options = getServiceImageOptions(service, 'mugPackaging').map((option) => option.label);
+    const packagingField = {
+      ...(configuredPackagingField ?? mugPackagingField),
+      options,
+      defaultValue: options.includes(configuredPackagingField?.defaultValue ?? '') ? configuredPackagingField?.defaultValue : options[0],
+    };
     normalized = [packagingField, ...normalized.filter((field) => field.key !== mugPackagingField.key)];
   }
   return withArtworkUpload(normalized.filter((field) => !isPreferredDateField(field)), service);
@@ -91,9 +97,7 @@ function completeLegacyFields(service: ServiceItem, fields: ServiceOrderField[])
 function withSintraBoardFields(service: ServiceItem): ServiceOrderField[] {
   const configuredFields = service.orderFields ?? [];
   const configuredBoardSize = configuredFields.find((field) => field.key === 'boardSize' && field.kind === 'select');
-  const boardSizeOptions = configuredBoardSize?.options?.length
-    ? configuredBoardSize.options
-    : catalogSizes(service, ['A4', 'A3', '8×10 in']);
+  const boardSizeOptions: string[] = getServiceImageOptions(service, 'boardSize').map((option) => option.label);
   const boardSizeField: ServiceOrderField = {
     ...(configuredBoardSize ?? {}),
     key: 'boardSize',
@@ -112,11 +116,12 @@ function withSintraBoardFields(service: ServiceItem): ServiceOrderField[] {
       && !['board thickness', 'holographic finish'].includes(field.label.trim().toLowerCase())
       && !isPreferredDateField(field),
   );
-  const fallbackFields: ServiceOrderField[] = [
-    select('orientation', 'Orientation', ['Portrait', 'Landscape']),
-    artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.'),
-  ];
-  return completeLegacyFields(service, [boardSizeField, ...(remainingFields.length ? remainingFields : fallbackFields)]);
+  const orientationField = remainingFields.find((field) => field.key === 'orientation')
+    ?? select('orientation', 'Orientation', ['Portrait', 'Landscape']);
+  const followingFields = remainingFields.length
+    ? remainingFields.filter((field) => field.key !== 'orientation')
+    : [artworkNotes('Artwork or display details', 'Describe the artwork, text, or display use.')];
+  return completeLegacyFields(service, [boardSizeField, orientationField, ...followingFields]);
 }
 
 function withDocumentPrintFields(service: ServiceItem): ServiceOrderField[] {
@@ -152,7 +157,7 @@ function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
     field.key !== 'keychainStyle' && field.label.trim().toLowerCase() !== 'keychain style',
   );
   const configuredSize = configuredFields.find((field) => field.key === 'keychainDimensions');
-  const sizeOptions: string[] = KEYCHAIN_SIZE_OPTIONS.map((option) => option.value);
+  const sizeOptions: string[] = getServiceImageOptions(service, 'keychainDimensions').map((option) => option.label);
   const sizeField: ServiceOrderField = {
     ...(configuredSize ?? {}),
     key: 'keychainDimensions',
@@ -179,7 +184,7 @@ function withKeychainFields(service: ServiceItem): ServiceOrderField[] {
 
 function withLaserEngravingFields(service: ServiceItem): ServiceOrderField[] {
   const configuredFields = service.orderFields ?? [];
-  const itemOptions: string[] = LASER_ENGRAVING_ITEMS.map((item) => item.value);
+  const itemOptions: string[] = getServiceImageOptions(service, 'engravingItem').map((option) => option.label);
   const configuredItem = configuredFields.find((field) => field.key === 'engravingItem');
   const configuredPlacement = configuredFields.find((field) => field.key === 'engravingPlacement');
   const itemField: ServiceOrderField = {
@@ -244,13 +249,12 @@ function withCalendarFields(service: ServiceItem): ServiceOrderField[] {
   ]);
 }
 
-const DEFAULT_MAGNET_STYLES = ['Acrylic magnet', 'Flexible magnetic sheet', 'Custom magnet'];
-
 function withMagnetFields(service: ServiceItem): ServiceOrderField[] {
   const configuredFields = service.orderFields ?? [];
   const configuredStyle = configuredFields.find((field) => field.key === 'magnetStyle');
   const options = configuredStyle?.options?.map((option) => option.trim()).filter(Boolean);
-  const styleOptions = options?.length ? options : DEFAULT_MAGNET_STYLES;
+  const imageOptionLabels = getServiceImageOptions(service, 'magnetStyle').map((option) => option.label);
+  const styleOptions = imageOptionLabels.length ? imageOptionLabels : options?.length ? options : [...DEFAULT_MAGNET_STYLES];
   const styleField: ServiceOrderField = {
     ...(configuredStyle ?? {}),
     key: 'magnetStyle',

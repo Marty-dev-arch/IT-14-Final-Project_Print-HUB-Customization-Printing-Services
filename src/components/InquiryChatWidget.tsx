@@ -34,7 +34,6 @@ import {
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { SERVICE_BY_ID } from '../data/services';
 import { formatDateTime } from '../lib/format';
 import { createClientMessageId } from '../lib/clientMessageId';
 import { DuotoneBellIcon } from './DuotoneIcons';
@@ -523,9 +522,14 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   // Pre-fill a pending inquiry draft and enter conversation view
   useEffect(() => {
     if (!pendingChatDraft) return;
-    setMessageText(pendingChatDraft.text);
+    const incomingText = pendingChatDraft.text.trim();
+    setMessageText((currentText) => {
+      if (!incomingText || !currentText.trim()) return incomingText || currentText;
+      if (currentText.includes(incomingText)) return currentText;
+      return `${currentText.trimEnd()}\n\n${incomingText}`;
+    });
     if (pendingChatDraft.imageDataUrl) {
-      setAttachmentDataUrl(pendingChatDraft.imageDataUrl);
+      setAttachmentDataUrl((currentImage) => currentImage ?? pendingChatDraft.imageDataUrl);
     }
     if (!selectedServiceId && chatServiceId) {
       setSelectedServiceId(chatServiceId);
@@ -813,7 +817,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     ? activeInquiry.serviceId === 'General Inquiry'
       ? 'Product & shop question'
       : activeInquiry.orderItem ||
-        SERVICE_BY_ID[activeInquiry.serviceId]?.serviceName ||
+        services.find((service) => service.id === activeInquiry.serviceId)?.serviceName ||
         activeInquiry.serviceId
     : '';
 
@@ -1039,7 +1043,7 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
     : [];
 
   const detailsServiceId = activeInquiry?.serviceId ?? selectedServiceId;
-  const detailsService = detailsServiceId ? SERVICE_BY_ID[detailsServiceId] : undefined;
+  const detailsService = detailsServiceId ? services.find((service) => service.id === detailsServiceId) : undefined;
   const detailsServiceName = detailsService?.serviceName ?? (
     detailsServiceId === 'General Inquiry'
       ? 'Product & shop question'

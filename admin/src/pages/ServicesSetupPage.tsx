@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { ALL_SERVICES } from '../../../src/data/services';
 import { getServiceOrderFields } from '../../../src/data/serviceOrderFields';
+import { createDefaultServiceImageOptions, IMAGE_OPTION_FIELD_BY_SERVICE } from '../../../src/data/serviceImageOptions';
+import { MagnetStyleImagePreview } from '../../../src/components/MagnetStyleArtwork';
 import { ServiceArtwork } from '../../../src/components/ServiceArtwork';
-import type { ServiceItem, ServiceOrderField, ServiceOrderFieldKind } from '../../../src/types/domain';
+import type { ServiceImageOption, ServiceItem, ServiceOrderField, ServiceOrderFieldKind } from '../../../src/types/domain';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
 import { prepareImageUpload } from '../lib/imageUpload';
 import { startVisiblePolling } from '../lib/visiblePolling';
@@ -32,6 +34,10 @@ function prepareService(service: ServiceItem): ServiceItem {
         ? firstAmount(service.reservationFeePhp)
         : service.reservationFeeAmount,
   };
+}
+
+function parseDropdownChoiceLines(value: string): string[] {
+  return value.split(/\r?\n/).map((choice) => choice.trim()).filter(Boolean);
 }
 
 type ServicesPayload = { overrides: ServiceItem[]; services?: ServiceItem[] };
@@ -83,15 +89,20 @@ export function ServicesSetupPage() {
     return cached ? mergeServices(cached) : [];
   });
   const [editing, setEditing] = useState<ServiceItem | null>(null);
+  const [choiceDrafts, setChoiceDrafts] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(() => !getCachedApiResponse('/api/admin/services'));
   const [saving, setSaving] = useState(false);
-  const [processingImage, setProcessingImage] = useState(false);
+  const [processingServiceImage, setProcessingServiceImage] = useState(false);
   const [processingTemplateId, setProcessingTemplateId] = useState<string | null>(null);
+  const [processingOptionId, setProcessingOptionId] = useState<string | null>(null);
+  const [failedServiceImageSrcs, setFailedServiceImageSrcs] = useState<Set<string>>(() => new Set());
+  const serviceLoadVersionRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadServices = useCallback(async (silent = false) => {
+    const requestVersion = serviceLoadVersionRef.current;
     const cached = getCachedApiResponse<ServicesPayload>('/api/admin/services');
     if (!silent && cached) {
       setServices(mergeServices(cached));
@@ -99,10 +110,14 @@ export function ServicesSetupPage() {
     } else if (!silent) setLoading(true);
     try {
       const payload = await apiRequest<ServicesPayload>('/api/admin/services');
-      setServices(mergeServices(payload));
-      setError(null);
+      if (requestVersion === serviceLoadVersionRef.current) {
+        setServices(mergeServices(payload));
+        setError(null);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load service settings.');
+      if (requestVersion === serviceLoadVersionRef.current) {
+        setError(err instanceof Error ? err.message : 'Unable to load service settings.');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -110,7 +125,7 @@ export function ServicesSetupPage() {
 
   useEffect(() => {
     void loadServices();
-    const stopPolling = startVisiblePolling(() => loadServices(true), 30_000);
+    const stopPolling = startVisiblePolling(() => loadServices(true), 5_000);
     return stopPolling;
   }, [loadServices]);
 
@@ -122,9 +137,59 @@ export function ServicesSetupPage() {
     );
   }, [search, services]);
 
+  function getDropdownChoices(field: ServiceOrderField): string[] {
+    const draft = choiceDrafts[field.key] ?? (field.options ?? []).join('\n');
+    return parseDropdownChoiceLines(draft);
+  }
+
+  function openEditor(service: ServiceItem) {
+    setError(null);
+    setNotice(null);
+    const supportsImageOptions = Boolean(IMAGE_OPTION_FIELD_BY_SERVICE[service.id]);
+    const nextEditing: ServiceItem = {
+      ...prepareService(service),
+      imageOptions: supportsImageOptions
+        ? service.imageOptions?.length ? [...service.imageOptions] : createDefaultServiceImageOptions(service)
+        : undefined,
+      calendarTemplates: service.id === 'a4-calendar'
+        ? service.calendarTemplates?.map((template) => ({
+          ...template,
+          pricePhp: template.pricePhp ?? service.basePricePhp ?? firstAmount(service.pricePhp) ?? 0,
+          defaultImageSrc: template.defaultImageSrc ?? template.imageSrc,
+        })) ?? []
+        : undefined,
+      orderFields: (service.id === 'refrigerator-magnets'
+        ? getServiceOrderFields(service)
+        : service.orderFormConfigured ? [...(service.orderFields ?? [])] : getServiceOrderFields(service))
+        .filter((field) => field.key !== 'calendarTemplate'),
+      orderFormConfigured: true,
+    };
+    setChoiceDrafts(Object.fromEntries((nextEditing.orderFields ?? [])
+      .filter((field) => field.kind === 'select')
+      .map((field) => [field.key, (field.options ?? []).join('\n')])));
+    setEditing(nextEditing);
+  }
+
   async function saveService(event: FormEvent) {
     event.preventDefault();
-    if (!editing || saving || processingImage || processingTemplateId) return;
+    if (!editing || saving || processingServiceImage || processingTemplateId || processingOptionId) return;
+    const imageOptionFieldKey = IMAGE_OPTION_FIELD_BY_SERVICE[editing.id];
+    if (imageOptionFieldKey) {
+      const options = (editing.imageOptions ?? []).filter((option) => option.fieldKey === imageOptionFieldKey);
+      const labels = options.map((option) => option.label.trim().toLocaleLowerCase());
+      if (!options.length) {
+        setError('Keep at least one image option available for customers.');
+        return;
+      }
+      if (options.some((option) => !option.label.trim() || option.label.trim().length > 80 || !option.imageSrc.trim() || !Number.isFinite(option.pricePhp) || option.pricePhp < 0 || option.pricePhp > 1_000_000)) {
+        setError('Each option needs a label, an image, and a price from ₱0 to ₱1,000,000.');
+        return;
+      }
+      if (new Set(labels).size !== labels.length) {
+        setError('Each image option needs a different label.');
+        return;
+      }
+    }
     if (editing.id === 'a4-calendar') {
       const templates = editing.calendarTemplates ?? [];
       const names = templates.map((template) => template.name.trim().toLowerCase());
@@ -132,8 +197,8 @@ export function ServicesSetupPage() {
         setError('A calendar can have up to 10 templates. Remove one before adding another.');
         return;
       }
-      if (templates.some((template) => !template.name.trim() || !template.imageSrc.trim())) {
-        setError('Add a name and preview image to each calendar template before saving.');
+      if (templates.some((template) => !template.name.trim() || !template.imageSrc.trim() || !Number.isFinite(template.pricePhp) || (template.pricePhp ?? -1) < 0 || (template.pricePhp ?? 1_000_001) > 1_000_000)) {
+        setError('Each calendar template needs a name, preview image, and price from ₱0 to ₱1,000,000.');
         return;
       }
       if (new Set(names).size !== names.length) {
@@ -141,12 +206,63 @@ export function ServicesSetupPage() {
         return;
       }
     }
+    const orderFields = (editing.orderFields ?? []).map((field) => {
+      if (field.kind !== 'select') return field;
+      const choices = parseDropdownChoiceLines(choiceDrafts[field.key] ?? (field.options ?? []).join('\n'));
+      const defaultValue = field.defaultValue?.trim();
+      return {
+        ...field,
+        options: choices,
+        defaultValue: defaultValue && choices.includes(defaultValue) ? defaultValue : undefined,
+      };
+    });
+    const dropdownFields = orderFields.filter((field) => field.kind === 'select');
+    if (dropdownFields.some((field) => !field.options?.length)) {
+      setError('Add at least one choice to each dropdown field.');
+      return;
+    }
+    if (dropdownFields.some((field) => (field.options?.length ?? 0) > 20)) {
+      setError('Each dropdown can have up to 20 choices.');
+      return;
+    }
+    if (dropdownFields.some((field) => field.options?.some((choice) => choice.length > 80))) {
+      setError('Each dropdown choice must be 80 characters or fewer.');
+      return;
+    }
+    const orderFieldsWithValidConditions = orderFields.map((field) => {
+      const condition = field.condition;
+      if (!condition) return field;
+      const parent = orderFields.find((candidate) => candidate.key === condition.fieldKey);
+      if (parent?.kind === 'select' && !parent.options?.includes(condition.value)) {
+        return parent.options?.length
+          ? { ...field, condition: { ...condition, value: parent.options[0]! } }
+          : { ...field, condition: undefined };
+      }
+      if (parent?.kind === 'checkbox' && !['true', 'false'].includes(condition.value)) {
+        return { ...field, condition: { ...condition, value: 'true' } };
+      }
+      if (!parent || !['select', 'checkbox'].includes(parent.kind)) return { ...field, condition: undefined };
+      return field;
+    });
+    const magnetStyleLabels = (editing.imageOptions ?? [])
+      .filter((option) => option.fieldKey === 'magnetStyle')
+      .map((option) => option.label.trim())
+      .filter(Boolean);
+    const finalOrderFields = editing.id === 'refrigerator-magnets'
+      ? orderFieldsWithValidConditions.map((field) => field.key !== 'magnetStyle' ? field : {
+          ...field,
+          options: magnetStyleLabels,
+          defaultValue: magnetStyleLabels.includes(field.defaultValue ?? '') ? field.defaultValue : magnetStyleLabels[0],
+        })
+      : orderFieldsWithValidConditions;
     setSaving(true);
     setError(null);
     setNotice(null);
     const payload = prepareService({
       ...editing,
-      ...(editing.id === 'a4-calendar' ? { orderFields: (editing.orderFields ?? []).filter((field) => field.key !== 'calendarTemplate') } : {}),
+      orderFields: editing.id === 'a4-calendar'
+        ? finalOrderFields.filter((field) => field.key !== 'calendarTemplate')
+        : finalOrderFields,
       orderFormConfigured: true,
     });
     try {
@@ -155,6 +271,7 @@ export function ServicesSetupPage() {
         body: payload,
       });
       const updated = prepareService(result.service);
+      serviceLoadVersionRef.current += 1;
       setServices((current) => current.map((service) => service.id === updated.id ? updated : service));
       SERVICE_NAMES[updated.id] = updated.serviceName;
       setEditing(null);
@@ -173,14 +290,65 @@ export function ServicesSetupPage() {
   async function selectServiceImage(file: File | undefined) {
     if (!file) return;
     setError(null);
-    setProcessingImage(true);
+    setProcessingServiceImage(true);
     try {
       const imageSrc = await prepareImageUpload(file);
+      setFailedServiceImageSrcs((current) => {
+        const next = new Set(current);
+        next.delete(imageSrc);
+        return next;
+      });
       updateEditing('imageSrc', imageSrc);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to prepare this service image. Choose another image and try again.');
+    } finally {
+      setProcessingServiceImage(false);
+    }
+  }
+
+  function updateImageOption(optionId: string, patch: Partial<ServiceImageOption>) {
+    setEditing((current) => current ? {
+      ...current,
+      imageOptions: (current.imageOptions ?? []).map((option) => option.id === optionId ? { ...option, ...patch } : option),
+    } : current);
+  }
+
+  function addImageOption() {
+    if (!editing) return;
+    const fieldKey = IMAGE_OPTION_FIELD_BY_SERVICE[editing.id];
+    if (!fieldKey) return;
+    const option: ServiceImageOption = {
+      id: `option-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`,
+      fieldKey,
+      label: '',
+      pricePhp: editing.basePricePhp ?? firstAmount(editing.pricePhp) ?? 0,
+      imageSrc: '',
+      ...(editing.id === 'refrigerator-magnets' ? { defaultImageSrc: editing.imageSrc || '/services/refrigerator-magnets.jpg' } : {}),
+    };
+    setError(null);
+    setEditing((current) => current ? { ...current, imageOptions: [...(current.imageOptions ?? []), option] } : current);
+  }
+
+  function removeImageOption(optionId: string) {
+    setEditing((current) => current ? { ...current, imageOptions: (current.imageOptions ?? []).filter((option) => option.id !== optionId) } : current);
+  }
+
+  async function selectImageOptionImage(optionId: string, file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setProcessingOptionId(optionId);
+    try {
+      const imageSrc = await prepareImageUpload(file);
+      setEditing((current) => current ? {
+        ...current,
+        imageOptions: (current.imageOptions ?? []).map((option) => option.id === optionId
+          ? { ...option, imageSrc, ...(option.defaultImageSrc || current.id === 'refrigerator-magnets' ? {} : { defaultImageSrc: imageSrc }) }
+          : option),
+      } : current);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to prepare this image. Choose another image and try again.');
     } finally {
-      setProcessingImage(false);
+      setProcessingOptionId(null);
     }
   }
 
@@ -194,11 +362,13 @@ export function ServicesSetupPage() {
         name: `Calendar design ${(current.calendarTemplates?.length ?? 0) + 1}`,
         imageSrc: '',
         isActive: true,
+        pricePhp: current.basePricePhp ?? firstAmount(current.pricePhp) ?? 0,
+        defaultImageSrc: current.imageSrc ?? '',
       }],
     } : current);
   }
 
-  function updateCalendarTemplate(templateId: string, patch: { name?: string; isActive?: boolean; imageSrc?: string }) {
+  function updateCalendarTemplate(templateId: string, patch: { name?: string; isActive?: boolean; imageSrc?: string; pricePhp?: number; defaultImageSrc?: string }) {
     setEditing((current) => current ? {
       ...current,
       calendarTemplates: (current.calendarTemplates ?? []).map((template) => template.id === templateId ? { ...template, ...patch } : template),
@@ -273,6 +443,14 @@ export function ServicesSetupPage() {
   }
 
   function removeOrderField(index: number) {
+    const removedKey = editing?.orderFields?.[index]?.key;
+    if (removedKey) {
+      setChoiceDrafts((current) => {
+        const next = { ...current };
+        delete next[removedKey];
+        return next;
+      });
+    }
     setEditing((current) => {
       if (!current) return current;
       const removedKey = current.orderFields?.[index]?.key;
@@ -330,12 +508,13 @@ export function ServicesSetupPage() {
           {visibleServices.map((service) => (
             <article key={service.id} className="relative rounded-[22px] border border-[#DCE8ED] bg-[#FFFFFF]/90 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
               <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded-[16px] border border-black/5 bg-white">
-                {service.imageSrc ? (
+                {service.imageSrc && !failedServiceImageSrcs.has(service.imageSrc) ? (
                   <img
                     src={service.imageSrc}
                     alt={service.serviceName}
                     loading="lazy"
                     className="h-full w-full object-cover"
+                    onError={() => setFailedServiceImageSrcs((current) => new Set(current).add(service.imageSrc))}
                   />
                 ) : (
                   <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: service.pastelHex }}>
@@ -364,7 +543,7 @@ export function ServicesSetupPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setError(null); setNotice(null); setEditing({ ...prepareService(service), orderFields: (service.orderFormConfigured ? [...(service.orderFields ?? [])] : getServiceOrderFields(service)).filter((field) => field.key !== 'calendarTemplate'), orderFormConfigured: true }); }}
+                  onClick={() => openEditor(service)}
                   className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#E4F8FC] px-4 py-2 text-xs font-semibold text-[#087fa1] transition-colors hover:bg-[#D3F3F9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:ml-auto sm:w-auto"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit service
@@ -390,64 +569,132 @@ export function ServicesSetupPage() {
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-7">
               {error && <div role="alert" className="rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{error}</div>}
-              <label className="flex items-center justify-between gap-4 rounded-2xl border border-[#DCE8ED] bg-white px-4 py-3">
-                <span><span className="block text-sm font-semibold text-[#151515]">Show this service to customers</span><span className="mt-0.5 block text-xs text-[#667982]">Hidden services stay in this setup list.</span></span>
-                <input type="checkbox" checked={editing.isActive} onChange={(event) => updateEditing('isActive', event.target.checked)} className="h-5 w-5 accent-[#28785D]" />
-              </label>
+              <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-details-title">
+                <div>
+                  <h3 id="service-details-title" className="text-base font-bold text-[#151515]">Service details</h3>
+                  <p className="mt-1 text-sm leading-5 text-[#667982]">These details identify the service and appear on its customer page.</p>
+                </div>
+                <label className="flex items-center justify-between gap-4 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] px-4 py-3">
+                  <span><span className="block text-sm font-semibold text-[#151515]">Show this service to customers</span><span className="mt-0.5 block text-xs text-[#667982]">Hidden services stay in this setup list.</span></span>
+                  <input type="checkbox" checked={editing.isActive} onChange={(event) => updateEditing('isActive', event.target.checked)} className="h-5 w-5 accent-[#28785D]" />
+                </label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Service name"><input required minLength={2} maxLength={100} value={editing.serviceName} onChange={(event) => updateEditing('serviceName', event.target.value)} className={inputClass} /></Field>
+                  <Field label="Category">
+                    <select value={editing.category} onChange={(event) => updateEditing('category', event.target.value as ServiceItem['category'])} className={inputClass}>
+                      {CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Category label"><input required maxLength={80} value={editing.categoryLabel} onChange={(event) => updateEditing('categoryLabel', event.target.value)} className={inputClass} /></Field>
+                  <Field label="Description" className="sm:col-span-2"><textarea rows={3} maxLength={1000} value={editing.description} onChange={(event) => updateEditing('description', event.target.value)} className={inputClass} /></Field>
+                </div>
+              </section>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Service name"><input required minLength={2} maxLength={100} value={editing.serviceName} onChange={(event) => updateEditing('serviceName', event.target.value)} className={inputClass} /></Field>
-                <Field label="Category">
-                  <select value={editing.category} onChange={(event) => updateEditing('category', event.target.value as ServiceItem['category'])} className={inputClass}>
-                    {CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
-                  </select>
-                </Field>
-                <Field label="Category label"><input required maxLength={80} value={editing.categoryLabel} onChange={(event) => updateEditing('categoryLabel', event.target.value)} className={inputClass} /></Field>
-                <Field label="Customer-facing price"><input maxLength={120} placeholder="e.g. ₱120 per mug or Price on request" value={editing.pricePhp} onChange={(event) => updateEditing('pricePhp', event.target.value)} className={inputClass} /></Field>
-                <Field label="Base price (PHP)"><input type="number" min="0" max="1000000" step="0.01" value={editing.basePricePhp ?? ''} onChange={(event) => updateEditing('basePricePhp', event.target.value === '' ? null : Number(event.target.value))} className={inputClass} /></Field>
-                <Field label="Size or options"><input maxLength={160} value={editing.sizeNote ?? ''} onChange={(event) => updateEditing('sizeNote', event.target.value)} className={inputClass} /></Field>
-                <Field label="Description" className="sm:col-span-2"><textarea rows={3} maxLength={1000} value={editing.description} onChange={(event) => updateEditing('description', event.target.value)} className={inputClass} /></Field>
-                <Field label="Inquiry guidance" className="sm:col-span-2"><textarea rows={2} maxLength={500} value={editing.inquiryGuidance} onChange={(event) => updateEditing('inquiryGuidance', event.target.value)} className={inputClass} /></Field>
-                <div className="sm:col-span-2">
-                  <span className="block text-xs font-semibold text-[#536F79]">Service image</span>
-                  <div className="mt-1.5 grid gap-3 rounded-2xl border border-[#DCE8ED] bg-[#F8FBFC] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(13rem,0.8fr)] sm:items-center sm:p-4">
-                    <div className="aspect-[16/9] max-h-64 overflow-hidden rounded-xl border border-[#DCE8ED] bg-white">
-                      {editing.imageSrc ? (
-                        <img src={editing.imageSrc} alt={`${editing.serviceName} image preview`} className="h-full w-full object-contain" />
-                      ) : (
-                        <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: editing.pastelHex }}>
-                          <ServiceArtwork serviceId={editing.id} pastelHex={editing.pastelHex} className="max-h-full max-w-[180px]" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 space-y-2.5">
-                      <label htmlFor="service-image-upload" className={`inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-white px-4 py-2.5 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#F0FBFD] sm:w-auto ${processingImage ? 'pointer-events-none opacity-60' : ''}`}>
-                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                        {processingImage ? 'Preparing image…' : editing.imageSrc ? 'Replace image' : 'Upload image'}
-                        <input
-                          id="service-image-upload"
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          className="sr-only"
-                          disabled={processingImage}
-                          onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = '';
-                            void selectServiceImage(file);
-                          }}
-                        />
-                      </label>
-                      <p className="text-xs leading-5 text-[#667982]">JPG, PNG, or WebP · up to 8 MB. The image is optimized before it is saved.</p>
-                      {processingImage && <p className="text-xs font-medium text-[#087fa1]" role="status">Preparing image preview…</p>}
-                    </div>
+              <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-image-title">
+                <div>
+                  <h3 id="service-image-title" className="text-base font-bold text-[#151515]">Service image</h3>
+                  <p className="mt-1 text-sm leading-5 text-[#667982]">This saved image is the main photo on the admin and customer service cards.</p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-center">
+                  <div className="aspect-[4/3] overflow-hidden rounded-xl border border-[#DCE8ED] bg-[#F8FBFC]">
+                    {editing.imageSrc && !failedServiceImageSrcs.has(editing.imageSrc) ? (
+                      <img
+                        src={editing.imageSrc}
+                        alt={`${editing.serviceName} service preview`}
+                        className="h-full w-full object-cover"
+                        onError={() => setFailedServiceImageSrcs((current) => new Set(current).add(editing.imageSrc))}
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: editing.pastelHex }}>
+                        <ServiceArtwork serviceId={editing.id} pastelHex={editing.pastelHex} className="max-h-full max-w-[230px]" />
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-3">
-                    <Field label="Image URL or path (optional)"><input disabled={processingImage} maxLength={500} placeholder="/services/example.jpg or https://…" value={editing.imageSrc?.startsWith('data:image/') ? '' : editing.imageSrc ?? ''} onChange={(event) => updateEditing('imageSrc', event.target.value)} className={inputClass} /></Field>
-                    {editing.imageSrc?.startsWith('data:image/') && <p className="mt-1 text-[11px] text-[#667982]">An uploaded image is selected. Paste a URL or path here to use it instead.</p>}
+                  <div className="space-y-3">
+                    <label htmlFor="service-image-upload" className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#0799bf] ${processingServiceImage || saving ? 'pointer-events-none opacity-60' : ''}`}>
+                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                      {processingServiceImage ? 'Preparing image…' : editing.imageSrc ? 'Replace service image' : 'Upload service image'}
+                      <input
+                        id="service-image-upload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        disabled={processingServiceImage || saving}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          event.currentTarget.value = '';
+                          void selectServiceImage(file);
+                        }}
+                      />
+                    </label>
+                    <p className="text-xs leading-5 text-[#667982]">JPG, PNG, or WebP · up to 8 MB. The image is optimized before saving. If no image is saved, the service card uses its existing fallback.</p>
                   </div>
                 </div>
+              </section>
+
+              <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-pricing-title">
+                <div>
+                  <h3 id="service-pricing-title" className="text-base font-bold text-[#151515]">Pricing</h3>
+                  <p className="mt-1 text-sm leading-5 text-[#667982]">Set the price customers see and the numeric starting price used for request estimates.</p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Customer-facing price"><input maxLength={120} placeholder="e.g. ₱120 per mug or Price on request" value={editing.pricePhp} onChange={(event) => updateEditing('pricePhp', event.target.value)} className={inputClass} /></Field>
+                  <Field label="Base price (PHP)"><input type="number" min="0" max="1000000" step="0.01" value={editing.basePricePhp ?? ''} onChange={(event) => updateEditing('basePricePhp', event.target.value === '' ? null : Number(event.target.value))} className={inputClass} /></Field>
+                </div>
+              </section>
+
+              <section className="space-y-3 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-guidance-title">
+                <div>
+                  <h3 id="service-guidance-title" className="text-base font-bold text-[#151515]">Request form guidance</h3>
+                  <p className="mt-1 text-sm leading-5 text-[#667982]">This guidance appears above the customer’s service fields.</p>
+                </div>
+                <Field label="Inquiry guidance"><textarea rows={2} maxLength={500} value={editing.inquiryGuidance} onChange={(event) => updateEditing('inquiryGuidance', event.target.value)} className={inputClass} /></Field>
+              </section>
+
+                {IMAGE_OPTION_FIELD_BY_SERVICE[editing.id] && (
+                  <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-image-options-title">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 id="service-image-options-title" className="text-sm font-semibold text-[#151515]">Customer image options</h3>
+                        <p className="mt-1 text-xs leading-5 text-[#667982]">These cards appear in the customer request form. Set each option’s label, price, and image.</p>
+                      </div>
+                      <button type="button" disabled={(editing.imageOptions?.length ?? 0) >= 20 || Boolean(processingOptionId)} onClick={addImageOption} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] hover:bg-[#E4F8FC] disabled:cursor-not-allowed disabled:opacity-50">
+                        <Plus className="h-4 w-4" aria-hidden="true" /> Add option
+                      </button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {(editing.imageOptions ?? []).filter((option) => option.fieldKey === IMAGE_OPTION_FIELD_BY_SERVICE[editing.id]).map((option, index) => (
+                        <article key={option.id} className="min-w-0 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] p-3">
+                          <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+                            <div className="aspect-square overflow-hidden rounded-lg border border-[#DCE8ED] bg-white">
+                              {editing.id === 'refrigerator-magnets' && option.imageSrc && option.imageSrc === option.defaultImageSrc
+                                ? <MagnetStyleImagePreview styleName={option.label || 'Magnet'} variantIndex={index} imageSrc={option.imageSrc} defaultImageSrc={option.defaultImageSrc} />
+                                : option.imageSrc
+                                  ? <img src={option.imageSrc} alt={`${option.label || 'Option'} preview`} className="h-full w-full object-contain" />
+                                  : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-[#82939A]">Upload an image</div>}
+                            </div>
+                            <div className="min-w-0 space-y-3">
+                              <Field label="Option label"><input required maxLength={80} value={option.label} onChange={(event) => updateImageOption(option.id, { label: event.target.value })} className={inputClass} /></Field>
+                              <Field label="Price (PHP)"><input required type="number" min="0" max="1000000" step="0.01" value={option.pricePhp} onChange={(event) => updateImageOption(option.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} className={inputClass} /></Field>
+                            </div>
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <label htmlFor={`service-option-image-${option.id}`} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingOptionId === option.id ? 'pointer-events-none opacity-60' : ''}`}>
+                              <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />{processingOptionId === option.id ? 'Preparing…' : option.imageSrc ? 'Replace image' : 'Upload image'}
+                              <input id={`service-option-image-${option.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingOptionId)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectImageOptionImage(option.id, file); }} />
+                            </label>
+                            {option.defaultImageSrc && <button type="button" disabled={Boolean(processingOptionId) || option.imageSrc === option.defaultImageSrc} onClick={() => updateImageOption(option.id, { imageSrc: option.defaultImageSrc })} className="min-h-10 rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-medium text-[#667982] hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-50">Restore default image</button>}
+                            <button type="button" disabled={Boolean(processingOptionId)} onClick={() => removeImageOption(option.id)} className="ml-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#F1D0C7] bg-white px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF] disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
+                            <span className="self-center text-[11px] text-[#667982]">Option {index + 1}</span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <p className="text-xs text-[#667982]">JPG, PNG, or WebP · up to 8 MB. Images are optimized before saving. At least one option is required.</p>
+                  </section>
+                )}
                 {editing.id === 'a4-calendar' && (
-                  <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:col-span-2 sm:p-5" aria-labelledby="calendar-templates-title">
+                  <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="calendar-templates-title">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <h3 id="calendar-templates-title" className="text-base font-bold text-[#151515]">Calendar templates</h3>
@@ -469,6 +716,7 @@ export function ServicesSetupPage() {
                               </div>
                               <div className="min-w-0 flex-1 space-y-2">
                                 <Field label="Template name"><input required maxLength={80} value={template.name} onChange={(event) => updateCalendarTemplate(template.id, { name: event.target.value })} className={inputClass} /></Field>
+                                <Field label="Price (PHP)"><input required type="number" min="0" max="1000000" step="0.01" value={template.pricePhp ?? ''} onChange={(event) => updateCalendarTemplate(template.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} className={inputClass} /></Field>
                                 <label className="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#536F79]">
                                   <input type="checkbox" checked={template.isActive} onChange={(event) => updateCalendarTemplate(template.id, { isActive: event.target.checked })} className="h-4 w-4 accent-[#28785D]" /> Available to customers
                                 </label>
@@ -480,6 +728,7 @@ export function ServicesSetupPage() {
                                 {processingTemplateId === template.id ? 'Preparing…' : template.imageSrc ? 'Replace image' : 'Upload image'}
                                 <input id={`calendar-template-image-${template.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingTemplateId)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectCalendarTemplateImage(template.id, file); }} />
                               </label>
+                              {template.defaultImageSrc && <button type="button" disabled={Boolean(processingTemplateId) || template.imageSrc === template.defaultImageSrc} onClick={() => updateCalendarTemplate(template.id, { imageSrc: template.defaultImageSrc })} className="min-h-10 rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-medium text-[#667982] hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-50">Restore default image</button>}
                               <button type="button" onClick={() => removeCalendarTemplate(template.id)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#F1D0C7] bg-white px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
                               <span className="text-[11px] text-[#667982]">Template {index + 1}</span>
                             </div>
@@ -490,27 +739,6 @@ export function ServicesSetupPage() {
                     <p className="text-xs text-[#667982]">Up to 10 templates. Each needs a unique name and an image (up to 8 MB before optimization).</p>
                   </section>
                 )}
-                <Field label="Accent"><select value={editing.accent} onChange={(event) => updateEditing('accent', event.target.value as ServiceItem['accent'])} className={inputClass}><option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="yellow">Yellow</option></select></Field>
-                <Field label="Card color">
-                  <div className="flex h-11 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-white px-3">
-                    <input type="color" value={editing.pastelHex} onChange={(event) => updateEditing('pastelHex', event.target.value.toUpperCase())} className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0" />
-                    <span className="text-sm font-medium text-[#536F79]">{editing.pastelHex}</span>
-                  </div>
-                </Field>
-              </div>
-
-              <details className="rounded-2xl border border-[#DCE8ED] bg-white px-4 py-3">
-                <summary className="cursor-pointer text-sm font-semibold text-[#536F79] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                  Optional reservation fee settings
-                </summary>
-                <p className="mt-2 text-xs leading-5 text-[#667982]">
-                  These values are used by inquiry chat when customers ask to add a reservation fee.
-                </p>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <Field label="Reservation fee text"><input maxLength={120} placeholder="e.g. ₱150 reservation" value={editing.reservationFeePhp} onChange={(event) => updateEditing('reservationFeePhp', event.target.value)} className={inputClass} /></Field>
-                  <Field label="Reservation amount (PHP)"><input type="number" min="0" max="1000000" step="0.01" value={editing.reservationFeeAmount ?? ''} onChange={(event) => updateEditing('reservationFeeAmount', event.target.value === '' ? null : Number(event.target.value))} className={inputClass} /></Field>
-                </div>
-              </details>
 
               <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="order-fields-heading">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -541,27 +769,36 @@ export function ServicesSetupPage() {
                             <p className="truncate text-sm font-semibold text-[#151515]">{field.label || 'Untitled field'}</p>
                           </div>
                           <div className="flex items-center gap-1">
-                            <button type="button" aria-label={`Move ${field.label} up`} disabled={index === 0} onClick={() => moveOrderField(index, -1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↑</button>
-                            <button type="button" aria-label={`Move ${field.label} down`} disabled={index === fields.length - 1} onClick={() => moveOrderField(index, 1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↓</button>
-                            <button type="button" aria-label={`Remove ${field.label}`} onClick={() => removeOrderField(index)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#F1D0C7] px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
+                            <button type="button" aria-label={`Move ${field.label} up`} disabled={index === 0 || (editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle')} onClick={() => moveOrderField(index, -1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↑</button>
+                            <button type="button" aria-label={`Move ${field.label} down`} disabled={index === fields.length - 1 || (editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle')} onClick={() => moveOrderField(index, 1)} className="min-h-10 rounded-lg border border-[#DCE8ED] px-3 text-xs font-medium text-[#536F79] hover:bg-white disabled:opacity-40">↓</button>
+                            <button type="button" aria-label={`Remove ${field.label}`} disabled={editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle'} onClick={() => removeOrderField(index)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#F1D0C7] px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF] disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
                           </div>
                         </div>
-                        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                        {editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle' ? (
+                          <p className="rounded-lg bg-[#F0FBFD] px-3.5 py-3 text-sm leading-5 text-[#536F79]">Each magnet card’s label, image, and price are managed above in <strong>Customer image options</strong>.</p>
+                        ) : <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                           <Field label="Field label"><input required maxLength={80} value={field.label} onChange={(event) => updateOrderField(index, { label: event.target.value })} className={inputClass} /></Field>
                           <Field label="Field type"><select value={field.kind} onChange={(event) => {
                             const kind = event.target.value as ServiceOrderFieldKind;
+                            const options = kind === 'select' ? (field.options?.length ? field.options : ['Option 1', 'Option 2']) : undefined;
+                            setChoiceDrafts((current) => {
+                              const next = { ...current };
+                              if (kind === 'select') next[field.key] = (options ?? []).join('\n');
+                              else delete next[field.key];
+                              return next;
+                            });
                             const keepValidation = (kind === 'number' && ['whole-number', 'positive-whole-number'].includes(field.validation ?? ''))
                               || (kind === 'text' && field.validation === 'calendar-year')
                               || (kind === 'date' && field.validation === 'today-or-future');
-                            updateOrderField(index, { kind, options: kind === 'select' ? (field.options?.length ? field.options : ['Option 1', 'Option 2']) : undefined, defaultValue: kind === 'select' && field.options?.includes(field.defaultValue ?? '') ? field.defaultValue : undefined, validation: keepValidation ? field.validation : undefined, min: kind === 'number' ? field.min : undefined, max: kind === 'number' ? field.max : undefined, maxLength: ['text', 'textarea'].includes(kind) ? field.maxLength : undefined, artworkAccept: kind === 'artwork' ? field.artworkAccept ?? 'images' : undefined, maxFileSizeMb: kind === 'artwork' ? field.maxFileSizeMb ?? 5 : undefined });
+                            updateOrderField(index, { kind, options, defaultValue: kind === 'select' && options?.includes(field.defaultValue ?? '') ? field.defaultValue : undefined, validation: keepValidation ? field.validation : undefined, min: kind === 'number' ? field.min : undefined, max: kind === 'number' ? field.max : undefined, maxLength: ['text', 'textarea'].includes(kind) ? field.maxLength : undefined, artworkAccept: kind === 'artwork' ? field.artworkAccept ?? 'images' : undefined, maxFileSizeMb: kind === 'artwork' ? field.maxFileSizeMb ?? 5 : undefined });
                           }} className={inputClass}>{ORDER_FIELD_KINDS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}</select></Field>
                           {field.kind !== 'checkbox' && field.kind !== 'artwork' && field.kind !== 'date' && <Field label="Placeholder"><input maxLength={160} value={field.placeholder ?? ''} onChange={(event) => updateOrderField(index, { placeholder: event.target.value })} className={inputClass} /></Field>}
                           <Field label="Help text"><input maxLength={240} value={field.helperText ?? ''} onChange={(event) => updateOrderField(index, { helperText: event.target.value })} className={inputClass} /></Field>
-                          {field.kind === 'select' && <Field label="Dropdown choices (one per line)" className="sm:col-span-2"><textarea required rows={3} maxLength={1600} value={(field.options ?? []).join('\n')} onChange={(event) => {
-                            const options = event.target.value.split('\n').map((option) => option.trim()).filter(Boolean).slice(0, 20);
-                            updateOrderField(index, { options, defaultValue: options.includes(field.defaultValue ?? '') ? field.defaultValue : undefined });
+                          {field.kind === 'select' && <Field label="Dropdown choices (one per line)" className="sm:col-span-2"><textarea rows={3} maxLength={1600} value={choiceDrafts[field.key] ?? (field.options ?? []).join('\n')} onChange={(event) => {
+                            setChoiceDrafts((current) => ({ ...current, [field.key]: event.target.value }));
+                            setError(null);
                           }} className={`${inputClass} h-auto min-h-20 py-2.5`} /></Field>}
-                          {field.kind === 'select' && <Field label="Default choice"><select value={field.defaultValue ?? ''} onChange={(event) => updateOrderField(index, { defaultValue: event.target.value || undefined })} className={inputClass}><option value="">No default</option>{(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select></Field>}
+                          {field.kind === 'select' && <Field label="Default choice"><select value={field.defaultValue ?? ''} onChange={(event) => updateOrderField(index, { defaultValue: event.target.value || undefined })} className={inputClass}><option value="">No default</option>{getDropdownChoices(field).map((option) => <option key={option} value={option}>{option}</option>)}</select></Field>}
                           {['text', 'textarea', 'number', 'date'].includes(field.kind) && <Field label="Default value"><input type={field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text'} maxLength={field.kind === 'number' || field.kind === 'date' ? undefined : field.maxLength ?? 500} min={field.kind === 'number' ? field.min : undefined} max={field.kind === 'number' ? field.max : undefined} value={field.defaultValue ?? ''} onChange={(event) => updateOrderField(index, { defaultValue: event.target.value || undefined })} className={inputClass} /></Field>}
                           {field.kind === 'checkbox' && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={field.defaultValue === 'true'} onChange={(event) => updateOrderField(index, { defaultValue: event.target.checked ? 'true' : 'false' })} className="h-4 w-4 accent-[#0799bf]" />Checked by default</label>}
                           {field.kind === 'number' && <><Field label="Minimum value"><input type="number" value={field.min ?? ''} onChange={(event) => updateOrderField(index, { min: event.target.value === '' ? undefined : Number(event.target.value) })} className={inputClass} /></Field><Field label="Maximum value"><input type="number" value={field.max ?? ''} onChange={(event) => updateOrderField(index, { max: event.target.value === '' ? undefined : Number(event.target.value) })} className={inputClass} /></Field></>}
@@ -571,16 +808,16 @@ export function ServicesSetupPage() {
                           {index > 0 && fields.slice(0, index).some((parent) => (parent.kind === 'select' || parent.kind === 'checkbox') && !parent.condition) && <>
                             <Field label="Show condition"><select value={field.condition?.fieldKey ?? ''} onChange={(event) => {
                               const parent = fields.slice(0, index).find((candidate) => candidate.key === event.target.value);
-                              const conditionValue = parent?.kind === 'checkbox' ? 'true' : parent?.options?.[0] ?? '';
+                              const conditionValue = parent?.kind === 'checkbox' ? 'true' : parent?.kind === 'select' ? getDropdownChoices(parent)[0] ?? '' : '';
                               updateOrderField(index, { condition: parent ? { fieldKey: parent.key, value: conditionValue } : undefined });
                             }} className={inputClass}><option value="">Always show</option>{fields.slice(0, index).filter((parent) => (parent.kind === 'select' || parent.kind === 'checkbox') && !parent.condition).map((parent) => <option key={parent.key} value={parent.key}>{parent.label}</option>)}</select></Field>
-                            {field.condition && <><Field label="When answer is"><select value={field.condition.value} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, value: event.target.value } })} className={inputClass}>{(fields.find((parent) => parent.key === field.condition?.fieldKey)?.kind === 'checkbox' ? ['true', 'false'] : fields.find((parent) => parent.key === field.condition?.fieldKey)?.options ?? []).map((option) => <option key={option} value={option}>{option === 'true' ? 'Checked' : option === 'false' ? 'Not checked' : option}</option>)}</select></Field><label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.condition.requiredWhenMatched)} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, requiredWhenMatched: event.target.checked || undefined } })} className="h-4 w-4 accent-[#0799bf]" />Required when shown</label></>}
+                            {field.condition && <><Field label="When answer is"><select value={field.condition.value} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, value: event.target.value } })} className={inputClass}>{(fields.find((parent) => parent.key === field.condition?.fieldKey)?.kind === 'checkbox' ? ['true', 'false'] : fields.find((parent) => parent.key === field.condition?.fieldKey)?.kind === 'select' ? getDropdownChoices(fields.find((parent) => parent.key === field.condition?.fieldKey)!) : []).map((option) => <option key={option} value={option}>{option === 'true' ? 'Checked' : option === 'false' ? 'Not checked' : option}</option>)}</select></Field><label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.condition.requiredWhenMatched)} onChange={(event) => updateOrderField(index, { condition: { ...field.condition!, requiredWhenMatched: event.target.checked || undefined } })} className="h-4 w-4 accent-[#0799bf]" />Required when shown</label></>}
                           </>}
-                          <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]">
+                          {!(editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle') && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]">
                             <input type="checkbox" checked={Boolean(field.required)} onChange={(event) => updateOrderField(index, { required: event.target.checked })} className="h-4 w-4 accent-[#0799bf]" /> Required
-                          </label>
-                          {field.kind !== 'artwork' && fields.some((candidate) => candidate.kind === 'artwork') && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.requiredWithoutArtwork)} onChange={(event) => updateOrderField(index, { requiredWithoutArtwork: event.target.checked || undefined })} className="h-4 w-4 accent-[#0799bf]" />Required only when no artwork is uploaded</label>}
-                        </div>
+                          </label>}
+                          {!(editing.id === 'refrigerator-magnets' && field.key === 'magnetStyle') && field.kind !== 'artwork' && fields.some((candidate) => candidate.kind === 'artwork') && <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm font-medium text-[#536F79]"><input type="checkbox" checked={Boolean(field.requiredWithoutArtwork)} onChange={(event) => updateOrderField(index, { requiredWithoutArtwork: event.target.checked || undefined })} className="h-4 w-4 accent-[#0799bf]" />Required only when no artwork is uploaded</label>}
+                        </div>}
                       </li>
                     ))}
                   </ol>
@@ -588,11 +825,10 @@ export function ServicesSetupPage() {
               </section>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
-              <p className="text-xs text-[#667982]">The base price is used for automatic inquiry estimates.</p>
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
-                <button type="submit" disabled={saving || processingImage || Boolean(processingTemplateId)} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
+                <button type="submit" disabled={saving || processingServiceImage || Boolean(processingTemplateId) || Boolean(processingOptionId)} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
                   <Check className="h-4 w-4" aria-hidden="true" />{saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>

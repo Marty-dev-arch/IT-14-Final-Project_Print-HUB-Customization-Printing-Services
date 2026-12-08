@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Eye, LockKeyhole, Pencil, Search, X } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, FileText, LockKeyhole, Pencil, Search, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
+import { exportCustomerRecordsToExcel, exportCustomerRecordsToPdf, type CustomerRecordExportOrderItem, type CustomerRecordExportRow } from '../lib/customerRecordExports';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientDetailProfile, ClientItem, InquiryItem } from '../types';
 
@@ -30,6 +31,132 @@ function CustomerRecordAvatar({ fullName, avatarUrl }: { fullName: string; avata
 }
 
 type CustomerDetailTab = 'overview' | 'history';
+type CustomerExportFormat = 'excel' | 'pdf';
+
+function localDateKey(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isValidDateInput(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function formatDateInput(value: string): string {
+  if (!isValidDateInput(value)) return value;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year!, month! - 1, day!, 12).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+async function fetchAllMatchingCustomerRecords(searchValue: string): Promise<ClientItem[]> {
+  const pageSize = 100;
+  const clients: ClientItem[] = [];
+  let total = 0;
+  let page = 1;
+  do {
+    const query = new URLSearchParams({
+      scope: 'customer-records',
+      search: searchValue.trim(),
+      sort: 'newest',
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    const result = await apiRequest<{ clients: ClientItem[]; total: number }>(`/api/admin/clients?${query.toString()}`);
+    clients.push(...result.clients);
+    total = result.total;
+    page += 1;
+    if (result.clients.length === 0) break;
+  } while (clients.length < total);
+  return clients;
+}
+
+async function fetchCustomerExportOrderItems(clients: ClientItem[]): Promise<Map<string, CustomerRecordExportOrderItem[]>> {
+  const itemsByClient = new Map<string, CustomerRecordExportOrderItem[]>();
+  const batchSize = 6;
+  for (let start = 0; start < clients.length; start += batchSize) {
+    const batch = clients.slice(start, start + batchSize);
+    const details = await Promise.all(batch.map(async (client) => ({
+      client,
+      detail: await apiRequest<{ client: ClientItem; inquiries: InquiryItem[]; profile?: ClientDetailProfile }>(
+        `/api/admin/clients/${encodeURIComponent(client.id)}`,
+      ),
+    })));
+
+    for (const { client, detail } of details) {
+      const completedInquiries = detail.inquiries.filter((inquiry) =>
+        inquiry.serviceId !== 'General Inquiry' && (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)),
+      );
+      const profile = detail.profile;
+      const customerEmail = profile?.email || completedInquiries.find((inquiry) => inquiry.customerEmail)?.customerEmail || '—';
+      const customerPhone = profile?.phoneNumber || completedInquiries.find((inquiry) => inquiry.customerPhoneNumber)?.customerPhoneNumber || '—';
+      const customerAddress = profile?.addresses?.length
+        ? profile.addresses.map(({ label, address }) => label ? `${label}: ${address}` : address).join('; ')
+        : '—';
+      const completedItems: CustomerRecordExportOrderItem[] = completedInquiries.map((inquiry) => {
+        const serviceName = SERVICE_NAMES[inquiry.serviceId] || inquiry.serviceId;
+        const recordedItem = inquiry.orderItem?.trim();
+        const selectedChoices = Object.values(inquiry.orderFieldAnswers ?? {})
+          .flat()
+          .filter((answer) => answer.value.trim())
+          .map((answer) => `${answer.label}: ${answer.value}`);
+        const serviceItem = [
+          serviceName,
+          recordedItem && recordedItem !== serviceName ? recordedItem : '',
+          ...selectedChoices,
+        ].filter(Boolean).join(' — ');
+        const quantity = typeof inquiry.quantity === 'number' && Number.isFinite(inquiry.quantity) && inquiry.quantity > 0
+          ? inquiry.quantity
+          : 1;
+        const lineTotal = typeof inquiry.totalPrice === 'number' && Number.isFinite(inquiry.totalPrice) && inquiry.totalPrice >= 0
+          ? inquiry.totalPrice
+          : null;
+        return {
+          customerName: detail.client.fullName || client.fullName,
+          customerContact: detail.client.contactInfo || client.contactInfo || '—',
+          customerEmail,
+          customerPhone,
+          customerAddress,
+          orderId: inquiry.referenceCode || inquiry.id,
+          orderDate: formatRecordDate(inquiry.submittedAt),
+          serviceItem,
+          quantity,
+          pricePerItem: lineTotal === null ? null : lineTotal / quantity,
+          lineTotal,
+        };
+      });
+
+      if (completedItems.length === 0 && detail.client.orderStatus === 'Done') {
+        const quantity = typeof detail.client.quantity === 'number' && detail.client.quantity > 0 ? detail.client.quantity : 1;
+        const lineTotal = typeof detail.client.totalPrice === 'number' && Number.isFinite(detail.client.totalPrice) && detail.client.totalPrice >= 0
+          ? detail.client.totalPrice
+          : null;
+        completedItems.push({
+          customerName: detail.client.fullName || client.fullName,
+          customerContact: detail.client.contactInfo || client.contactInfo || '—',
+          customerEmail,
+          customerPhone,
+          customerAddress,
+          orderId: detail.client.referenceCode || '—',
+          orderDate: formatRecordDate(detail.client.orderDate || detail.client.statusUpdatedAt || detail.client.createdAt),
+          serviceItem: detail.client.orderItem || '—',
+          quantity,
+          pricePerItem: lineTotal === null ? null : lineTotal / quantity,
+          lineTotal,
+        });
+      }
+
+      itemsByClient.set(client.id, completedItems);
+    }
+  }
+  return itemsByClient;
+}
 
 export function ClientsPage() {
   const [clients, setClients] = useState<ClientItem[]>(() => getCachedApiResponse<{ clients: ClientItem[]; total: number }>('/api/admin/clients?scope=customer-records&search=&sort=newest&page=1&pageSize=15')?.clients ?? []);
@@ -55,20 +182,48 @@ export function ClientsPage() {
   const [contactInfo, setContactInfo] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<CustomerExportFormat>('excel');
+  const [exportAllRecords, setExportAllRecords] = useState(false);
+  const [exportStartDate, setExportStartDate] = useState('');
+  const [exportEndDate, setExportEndDate] = useState('');
+  const [exportingRecords, setExportingRecords] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
 
-  const completedHistory = selectedDetail?.inquiries.filter((inquiry) =>
-    (inquiry.status === 'Completed' || Boolean(inquiry.completedAt)) && inquiry.serviceId !== 'General Inquiry',
-  ) ?? [];
+  const customerOrders = selectedDetail?.inquiries
+    .filter((inquiry) => inquiry.serviceId !== 'General Inquiry') ?? [];
+  const completedHistory = customerOrders.filter((inquiry) =>
+    inquiry.status === 'Completed' || Boolean(inquiry.completedAt),
+  );
   const hasLegacyCompletedOrder = completedHistory.length === 0 && selectedDetail?.client.orderStatus === 'Done';
-  const historyCount = completedHistory.length || (hasLegacyCompletedOrder ? 1 : 0);
+  const historyCount = customerOrders.length + (hasLegacyCompletedOrder ? 1 : 0);
+  const mostRecentOrder = [...customerOrders].sort((first, second) =>
+    new Date(second.submittedAt).getTime() - new Date(first.submittedAt).getTime(),
+  )[0];
+  const hasSpentData = completedHistory.some((inquiry) => typeof inquiry.totalPrice === 'number') ||
+    (hasLegacyCompletedOrder && typeof selectedDetail?.client.totalPrice === 'number');
+  const totalSpent = completedHistory.reduce((sum, inquiry) => sum + (inquiry.totalPrice ?? 0), 0) +
+    (hasLegacyCompletedOrder ? selectedDetail?.client.totalPrice ?? 0 : 0);
   const detailProfile = selectedDetail?.profile;
   const detailStatus = detailLoading && !detailProfile
     ? 'Loading'
     : detailProfile?.accountStatus ?? (detailError ? 'Unavailable' : 'Guest');
 
-  function renderCompletedOrder(inquiry: InquiryItem) {
+  function renderCustomerOrder(inquiry: InquiryItem) {
     const serviceName = SERVICE_NAMES[inquiry.serviceId] || inquiry.serviceId;
+    const statusText = inquiry.status === 'Answered'
+      ? 'Processing'
+      : inquiry.status === 'Cancelled'
+        ? 'Canceled'
+        : inquiry.status;
+    const statusClass = inquiry.status === 'Completed'
+      ? 'border-[#C8DDCB] bg-[#E6F0E5] text-[#356348]'
+      : inquiry.status === 'Cancelled'
+        ? 'border-[#F2C5B9] bg-[#FFF0EA] text-[#A63A27]'
+        : inquiry.status === 'Answered'
+          ? 'border-[#BDD5E9] bg-[#DCEAF5] text-[#3D6788]'
+          : 'border-[#F1D89E] bg-[#FCEBC5] text-[#896613]';
     return (
       <li key={inquiry.id} className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -78,13 +233,13 @@ export function ClientsPage() {
             </p>
             {inquiry.orderItem && <p className="mt-1 font-semibold text-[#151515]">{inquiry.orderItem}</p>}
           </div>
-          <span className="inline-flex shrink-0 rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
+          <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusClass}`}>{statusText}</span>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#F0F5F7] pt-3 text-sm sm:grid-cols-4">
           <div><dt className="text-xs text-[#667982]">Order date</dt><dd className="mt-1 font-medium text-[#151515]">{formatRecordDate(inquiry.submittedAt)}</dd></div>
           <div><dt className="text-xs text-[#667982]">Service</dt><dd className="mt-1 font-medium text-[#151515]">{serviceName}</dd></div>
           <div><dt className="text-xs text-[#667982]">Quantity</dt><dd className="mt-1 font-medium text-[#151515]">{inquiry.quantity ?? 1}</dd></div>
-          <div><dt className="text-xs text-[#667982]">Amount</dt><dd className="mt-1 font-semibold text-[#087fa1]">{formatRecordAmount(inquiry.totalPrice)}</dd></div>
+          <div><dt className="text-xs text-[#667982]">Amount</dt><dd className="mt-1 font-semibold text-[#087fa1]">{typeof inquiry.totalPrice === 'number' ? formatRecordAmount(inquiry.totalPrice) : 'Unavailable'}</dd></div>
         </dl>
       </li>
     );
@@ -185,14 +340,98 @@ export function ClientsPage() {
     }
   }
 
+  function openExportDialog(format: CustomerExportFormat) {
+    setExportFormat(format);
+    setExportAllRecords(false);
+    setExportStartDate('');
+    setExportEndDate('');
+    setExportError(null);
+    setExportDialogOpen(true);
+  }
+
+  async function handleExportCustomerRecords(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setExportError(null);
+    if (!exportAllRecords) {
+      if (!isValidDateInput(exportStartDate) || !isValidDateInput(exportEndDate)) {
+        setExportError('Choose a valid start date and end date, or select Export all records.');
+        return;
+      }
+      if (exportStartDate > exportEndDate) {
+        setExportError('The start date must be on or before the end date.');
+        return;
+      }
+    }
+
+    setExportingRecords(true);
+    try {
+      const matchingClients = await fetchAllMatchingCustomerRecords(search);
+      const filteredClients = exportAllRecords
+        ? matchingClients
+        : matchingClients.filter((client) => {
+            const addedDate = localDateKey(client.createdAt);
+            return addedDate && addedDate >= exportStartDate && addedDate <= exportEndDate;
+          });
+      if (filteredClients.length === 0) {
+        setExportError('No customer records match the current search and date range.');
+        return;
+      }
+
+      let rows: CustomerRecordExportRow[] = filteredClients.map((client) => ({
+        name: client.fullName,
+        contact: client.contactInfo || '—',
+        completedOrders: client.completedOrderCount ?? 1,
+        latestCompletion: client.latestCompletedAt
+          ? formatRecordDate(client.latestCompletedAt)
+          : client.statusUpdatedAt
+            ? formatRecordDate(client.statusUpdatedAt)
+            : 'Date unavailable',
+        dateAdded: formatRecordDate(client.createdAt),
+      }));
+      if (exportFormat === 'excel') {
+        const orderItemsByClient = await fetchCustomerExportOrderItems(filteredClients);
+        rows = rows.map((row, index) => ({
+          ...row,
+          orderItems: orderItemsByClient.get(filteredClients[index]!.id) ?? [],
+        }));
+      }
+      const searchNote = search.trim() ? `Search: ${search.trim().slice(0, 80)}` : 'Search: all customers';
+      const dateNote = exportAllRecords
+        ? 'Date added: all dates'
+        : `Date added: ${formatDateInput(exportStartDate)} to ${formatDateInput(exportEndDate)}`;
+      const subtitle = `${dateNote} | ${searchNote}`;
+      const today = localDateKey(new Date()) || 'today';
+      const dateRange = exportAllRecords ? 'all-dates' : `${exportStartDate}_to_${exportEndDate}`;
+      const fileName = `customer-records_${dateRange}_${today}.${exportFormat === 'excel' ? 'xlsx' : 'pdf'}`;
+
+      if (exportFormat === 'excel') exportCustomerRecordsToExcel(rows, subtitle, fileName);
+      else exportCustomerRecordsToPdf(rows, subtitle, fileName);
+
+      setExportDialogOpen(false);
+      setNotice(`Exported ${rows.length} customer ${rows.length === 1 ? 'record' : 'records'} to ${exportFormat === 'excel' ? 'Excel' : 'PDF'}.`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export customer records. Please try again.');
+    } finally {
+      setExportingRecords(false);
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / 15));
 
   return (
     <div className="w-full space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Customer Records</h1>
           <p className="mt-1 max-w-2xl text-sm text-[#667982]">This section contains customers with at least one completed order. Open a record to review its completed-order history.</p>
+        </div>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <button type="button" onClick={() => openExportDialog('excel')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] hover:bg-[#E4F8FC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Export to Excel
+          </button>
+          <button type="button" onClick={() => openExportDialog('pdf')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
+            <FileText className="h-4 w-4" aria-hidden="true" />Export to PDF
+          </button>
         </div>
       </div>
 
@@ -362,30 +601,133 @@ export function ClientsPage() {
               >Order History ({historyCount})</button>
             </div>
 
-            <section aria-labelledby="client-order-history-heading">
-              <h3 id="client-order-history-heading" className="text-xs font-semibold uppercase tracking-wide text-[#858585]">
-                Order History ({historyCount})
-              </h3>
-              {historyCount === 0 ? (
-                <p className="mt-2 rounded-xl border border-dashed border-[#DCE8ED] p-3 text-sm text-[#667982]">No completed orders yet.</p>
-              ) : (
-                <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto">
-                  {hasLegacyCompletedOrder && selectedDetail && (
-                    <li className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`} · {selectedDetail.client.orderItem || 'Completed order'}</p>
-                      <span className="mt-2 inline-flex rounded-full border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-1 text-xs font-semibold text-[#15803D]">Completed</span>
-                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                        <div><dt className="text-[#667982]">Completed</dt><dd className="mt-0.5 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.statusUpdatedAt ?? selectedDetail.client.updatedAt)}</dd></div>
-                        {typeof selectedDetail.client.quantity === 'number' && <div><dt className="text-[#667982]">Quantity</dt><dd className="mt-0.5 font-medium text-[#151515]">{selectedDetail.client.quantity}</dd></div>}
-                        {typeof selectedDetail.client.totalPrice === 'number' && <div><dt className="text-[#667982]">Final price</dt><dd className="mt-0.5 font-semibold text-[#087fa1]">₱{selectedDetail.client.totalPrice.toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</dd></div>}
-                      </dl>
-                      {selectedDetail.client.notes && <p className="mt-3 border-t border-[#F0F5F7] pt-3 text-xs text-[#667982]">{selectedDetail.client.notes}</p>}
-                    </li>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+              <section
+                id="customer-overview-panel"
+                role="tabpanel"
+                aria-labelledby="customer-overview-tab"
+                tabIndex={detailTab === 'overview' ? 0 : -1}
+                hidden={detailTab !== 'overview'}
+                className="space-y-4"
+              >
+                <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                  <h3 className="text-sm font-bold text-[#151515]">Personal details</h3>
+                  {detailLoading && !detailProfile ? (
+                    <p className="mt-3 rounded-xl bg-[#F5FAFC] px-3 py-3 text-sm text-[#667982]">Loading saved contact details…</p>
+                  ) : detailError && !detailProfile ? (
+                    <p role="status" className="mt-3 rounded-xl bg-[#F5FAFC] px-3 py-3 text-sm text-[#667982]">Saved contact details could not be loaded.</p>
+                  ) : (
+                    <>
+                      {detailProfile?.email || detailProfile?.phoneNumber ? (
+                        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                          <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3">
+                            <dt className="text-[10px] font-semibold text-[#667982]">Email / Gmail</dt>
+                            <dd className="mt-1 break-all text-sm text-[#26383F]">{detailProfile.email || 'Not provided'}</dd>
+                          </div>
+                          <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3">
+                            <dt className="text-[10px] font-semibold text-[#667982]">Phone number</dt>
+                            <dd className="mt-1 break-words text-sm text-[#26383F]">{detailProfile.phoneNumber || 'Not provided'}</dd>
+                          </div>
+                        </dl>
+                      ) : (
+                        <p className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] bg-[#F8FBFC] px-3 py-3 text-sm text-[#667982]">No email or phone number is saved for this customer.</p>
+                      )}
+                      <div className="mt-3">
+                        <h4 className="text-xs font-semibold text-[#667982]">Address</h4>
+                        {detailProfile?.addresses.length ? (
+                          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {detailProfile.addresses.map((address, index) => (
+                              <li key={`${address.label}-${index}`} className="rounded-xl bg-[#F5FAFC] p-3">
+                                <p className="text-[10px] font-semibold text-[#667982]">{address.label || 'Saved address'}</p>
+                                <p className="mt-1 break-words text-sm text-[#26383F]">{address.address}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-2 rounded-xl border border-dashed border-[#DCE8ED] bg-[#F8FBFC] px-3 py-3 text-sm text-[#667982]">No saved address is available.</p>
+                        )}
+                      </div>
+                    </>
                   )}
-                  {completedHistory.map((inq) => renderCompletedOrder(inq))}
-                </ul>
-              )}
-            </section>
+                </section>
+
+                <section aria-label="Customer order totals" className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                    <p className="text-xs font-semibold text-[#667982]">Total orders</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#151515]">{detailLoading ? '…' : detailError ? 'Unavailable' : historyCount}</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                    <p className="text-xs font-semibold text-[#667982]">Total spent</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-[#087fa1]">{detailLoading ? '…' : detailError ? 'Unavailable' : hasSpentData ? formatRecordAmount(totalSpent) : 'Unavailable'}</p>
+                  </div>
+                </section>
+
+                <section aria-labelledby="client-last-order-heading" className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
+                  <h3 id="client-last-order-heading" className="text-sm font-bold text-[#151515]">Last order</h3>
+                  {detailLoading ? (
+                    <p className="mt-3 rounded-xl bg-[#F5FAFC] px-3 py-3 text-sm text-[#667982]">Loading order details…</p>
+                  ) : detailError ? (
+                    <p role="status" className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] bg-[#F8FBFC] px-3 py-3 text-sm text-[#667982]">Order details could not be loaded.</p>
+                  ) : mostRecentOrder ? (
+                    <ul className="mt-3">{renderCustomerOrder(mostRecentOrder)}</ul>
+                  ) : hasLegacyCompletedOrder && selectedDetail ? (
+                    <div className="mt-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] p-3 text-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`}</p>
+                          <p className="mt-1 font-semibold text-[#151515]">{selectedDetail.client.orderItem || 'Completed order'}</p>
+                        </div>
+                        <span className="inline-flex shrink-0 rounded-full border border-[#C8DDCB] bg-[#E6F0E5] px-2.5 py-1 text-xs font-semibold text-[#356348]">Completed</span>
+                      </div>
+                      <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#DCE8ED] pt-3 text-sm">
+                        <div><dt className="text-xs text-[#667982]">Order date</dt><dd className="mt-1 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.orderDate ?? selectedDetail.client.statusUpdatedAt ?? selectedDetail.client.updatedAt)}</dd></div>
+                        {typeof selectedDetail.client.quantity === 'number' && <div><dt className="text-xs text-[#667982]">Quantity</dt><dd className="mt-1 font-medium text-[#151515]">{selectedDetail.client.quantity}</dd></div>}
+                        <div><dt className="text-xs text-[#667982]">Amount</dt><dd className="mt-1 font-semibold text-[#087fa1]">{typeof selectedDetail.client.totalPrice === 'number' ? formatRecordAmount(selectedDetail.client.totalPrice) : 'Unavailable'}</dd></div>
+                      </dl>
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] bg-[#F8FBFC] px-3 py-3 text-sm text-[#667982]">No order details are available for this customer.</p>
+                  )}
+                </section>
+              </section>
+
+              <section
+                id="customer-history-panel"
+                role="tabpanel"
+                aria-labelledby="customer-history-tab"
+                tabIndex={detailTab === 'history' ? 0 : -1}
+                hidden={detailTab !== 'history'}
+              >
+                <h3 className="text-sm font-bold text-[#151515]">Order History ({historyCount})</h3>
+                {detailLoading ? (
+                  <p className="mt-3 rounded-xl bg-white px-3 py-3 text-sm text-[#667982]">Loading order history…</p>
+                ) : detailError ? (
+                  <p role="status" className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] bg-white px-3 py-3 text-sm text-[#667982]">Order history could not be loaded.</p>
+                ) : historyCount === 0 ? (
+                  <p className="mt-3 rounded-xl border border-dashed border-[#DCE8ED] bg-white px-3 py-3 text-sm text-[#667982]">No order details are available for this customer.</p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {hasLegacyCompletedOrder && selectedDetail && (
+                      <li className="rounded-xl border border-[#DCE8ED] bg-white p-3 text-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#667982]">{selectedDetail.client.referenceCode ?? `CL-${selectedDetail.client.id.slice(0, 6).toUpperCase()}`}</p>
+                            <p className="mt-1 font-semibold text-[#151515]">{selectedDetail.client.orderItem || 'Completed order'}</p>
+                          </div>
+                          <span className="inline-flex shrink-0 rounded-full border border-[#C8DDCB] bg-[#E6F0E5] px-2.5 py-1 text-xs font-semibold text-[#356348]">Completed</span>
+                        </div>
+                        <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#F0F5F7] pt-3 text-sm">
+                          <div><dt className="text-xs text-[#667982]">Order date</dt><dd className="mt-1 font-medium text-[#151515]">{formatRecordDate(selectedDetail.client.orderDate ?? selectedDetail.client.statusUpdatedAt ?? selectedDetail.client.updatedAt)}</dd></div>
+                          {typeof selectedDetail.client.quantity === 'number' && <div><dt className="text-xs text-[#667982]">Quantity</dt><dd className="mt-1 font-medium text-[#151515]">{selectedDetail.client.quantity}</dd></div>}
+                          <div><dt className="text-xs text-[#667982]">Amount</dt><dd className="mt-1 font-semibold text-[#087fa1]">{typeof selectedDetail.client.totalPrice === 'number' ? formatRecordAmount(selectedDetail.client.totalPrice) : 'Unavailable'}</dd></div>
+                        </dl>
+                      </li>
+                    )}
+                    {customerOrders.map((inquiry) => renderCustomerOrder(inquiry))}
+                  </ul>
+                )}
+              </section>
+            </div>
 
           </div>
         </AdminModal>
@@ -455,6 +797,54 @@ export function ClientsPage() {
                 Save profile
               </button>
             </div>
+          </form>
+        </AdminModal>
+      )}
+
+      {exportDialogOpen && (
+        <AdminModal ariaLabelledBy="customer-records-export-title" onBackdropClick={() => { if (!exportingRecords) setExportDialogOpen(false); }} className="p-2 sm:p-4">
+          <form onSubmit={(event) => void handleExportCustomerRecords(event)} className="max-h-[calc(100dvh-1rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#DCE8ED] bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)]">
+            <header className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-4 py-4 sm:px-6 sm:py-5">
+              <div>
+                <h2 id="customer-records-export-title" className="text-lg font-bold text-[#151515] sm:text-xl">Export customer records</h2>
+                <p id="customer-records-export-help" className="mt-1 text-sm leading-5 text-[#667982]">Choose a date-added range. Your current customer search will be applied to the export.</p>
+              </div>
+              <button type="button" onClick={() => setExportDialogOpen(false)} disabled={exportingRecords} aria-label="Close export options" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#667982] hover:bg-[#F5FAFC] hover:text-[#151515] disabled:opacity-50">
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </header>
+            <div className="space-y-4 p-4 sm:p-6">
+              {exportError && <div role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-sm text-[#B91C1C]">{exportError}</div>}
+              <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] p-3.5">
+                <input type="checkbox" checked={exportAllRecords} onChange={(event) => { setExportAllRecords(event.target.checked); setExportError(null); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[#087fa1]" />
+                <span>
+                  <span className="block text-sm font-semibold text-[#151515]">Export all records</span>
+                  <span className="mt-0.5 block text-xs leading-5 text-[#667982]">Includes all customers matching the current search.</span>
+                </span>
+              </label>
+              {!exportAllRecords && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label htmlFor="customer-records-export-start" className="block text-xs font-semibold text-[#536F79]">
+                    Start date added
+                    <input id="customer-records-export-start" type="date" value={exportStartDate} onChange={(event) => { setExportStartDate(event.target.value); setExportError(null); }} aria-describedby="customer-records-export-help" className="mt-1.5 h-12 w-full min-w-0 rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/15" />
+                  </label>
+                  <label htmlFor="customer-records-export-end" className="block text-xs font-semibold text-[#536F79]">
+                    End date added
+                    <input id="customer-records-export-end" type="date" value={exportEndDate} onChange={(event) => { setExportEndDate(event.target.value); setExportError(null); }} aria-describedby="customer-records-export-help" className="mt-1.5 h-12 w-full min-w-0 rounded-xl border border-[#DCE8ED] bg-white px-3 text-sm text-[#151515] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/15" />
+                  </label>
+                </div>
+              )}
+              <p className="rounded-xl bg-[#F5FAFC] px-3.5 py-3 text-xs leading-5 text-[#667982]">
+                File format: <strong className="text-[#26383F]">{exportFormat === 'excel' ? 'Excel workbook (.xlsx)' : 'PDF document (.pdf)'}</strong>.
+                {search.trim() && <> Search applied: <strong className="break-all text-[#26383F]">{search.trim()}</strong>.</>}
+              </p>
+            </div>
+            <footer className="flex flex-col-reverse gap-2 border-t border-[#DCE8ED] px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button type="button" onClick={() => setExportDialogOpen(false)} disabled={exportingRecords} className="min-h-11 rounded-xl border border-[#DCE8ED] px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={exportingRecords} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#087fa1] px-4 text-sm font-semibold text-white hover:bg-[#076d89] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] disabled:opacity-60">
+                {exportingRecords ? <span className="animate-pulse">Preparing export…</span> : <><Download className="h-4 w-4" aria-hidden="true" />Export to {exportFormat === 'excel' ? 'Excel' : 'PDF'}</>}
+              </button>
+            </footer>
           </form>
         </AdminModal>
       )}

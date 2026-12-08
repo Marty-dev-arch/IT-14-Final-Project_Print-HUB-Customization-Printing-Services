@@ -28,6 +28,22 @@ function serviceLabel(request: InquiryItem): string {
   return request.orderItem || SERVICE_NAMES[request.serviceId] || request.serviceId;
 }
 
+function phoneContactLabel(request: InquiryItem): string {
+  const accountPhone = request.customerPhoneNumber?.trim();
+  if (accountPhone && !accountPhone.includes('@')) return accountPhone;
+
+  const contactParts = request.customerContactSnapshot.split(/[·,;|]/).map((part) => part.trim()).filter(Boolean);
+  const phonePart = contactParts.find((part) => {
+    if (part.includes('@')) return false;
+    const digits = part.replace(/\D/g, '');
+    return /^09\d{9}$/.test(digits) || /^639\d{9}$/.test(digits) || (digits.length >= 7 && digits.length <= 15);
+  });
+  if (phonePart) return phonePart;
+
+  const contact = request.customerContactSnapshot.trim();
+  return contact && !contact.includes('@') ? contact : 'Not provided';
+}
+
 function statusLabel(status: RequestFilter): string {
   if (status === 'Answered') return 'Processing';
   if (status === 'Cancelled') return 'Canceled';
@@ -366,8 +382,8 @@ export function OrderRequestPage() {
   );
 
   const statusCards = [
-    { status: 'Pending' as const, value: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
-    { status: 'Answered' as const, value: counts.Answered, icon: LoaderCircle, color: 'text-[#477497]' },
+    { status: 'Pending' as const, value: counts.Pending, badgeCount: counts.Pending, icon: Clock3, color: 'text-[#A27A18]' },
+    { status: 'Answered' as const, label: 'Processing', value: counts.Answered, badgeCount: counts.Answered, icon: LoaderCircle, color: 'text-[#477497]' },
     { status: 'Completed' as const, value: counts.Completed, icon: ClipboardCheck, color: 'text-[#467052]' },
     { status: 'Cancelled' as const, label: 'Canceled', value: counts.Cancelled, icon: Archive, color: 'text-[#A63A27]' },
   ];
@@ -376,7 +392,7 @@ export function OrderRequestPage() {
     <div className="w-full space-y-6 pb-4">
       <section className="flex justify-end">
         <h1 className="sr-only">Order Requests</h1>
-        <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
+        <div className="translate-y-1 rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-3 text-sm text-[#667982]">
           <span className="font-semibold text-[#151515]">{requests.length}</span> total requests
         </div>
       </section>
@@ -397,7 +413,14 @@ export function OrderRequestPage() {
               className={`group relative cursor-pointer rounded-[20px] border p-4 text-left shadow-[0_4px_14px_rgba(75,56,35,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9BDCE9] hover:bg-[#F8FDFF] hover:shadow-[0_10px_24px_rgba(7,153,191,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] active:translate-y-0 ${active ? 'border-[#0799bf] bg-[#E4F8FC]/70 ring-1 ring-[#0799bf]/20' : 'border-[#DCE8ED] bg-[#FFFFFF]/85'}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#667982]">{'label' in card ? card.label : statusLabel(card.status)}</span>
+                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#667982]">
+                  {'label' in card ? card.label : statusLabel(card.status)}
+                  {'badgeCount' in card && card.badgeCount > 0 && (
+                    <span aria-label={`${card.badgeCount} ${statusLabel(card.status)} requests`} className="inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D95C48] px-1.5 text-[11px] font-bold leading-none text-white tabular-nums">
+                      {card.badgeCount > 99 ? '99+' : card.badgeCount}
+                    </span>
+                  )}
+                </span>
                 <Icon className={`h-4 w-4 ${card.color}`} aria-hidden="true" />
               </div>
               <p className="mt-2 pr-7 text-2xl font-bold tracking-tight text-[#151515] tabular-nums">{card.value}</p>
@@ -564,7 +587,7 @@ export function OrderRequestPage() {
                       <p className="mt-1 text-lg font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</p>
                       <dl className="mt-3 grid gap-2 sm:grid-cols-2">
                         <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Email</dt><dd className="mt-1 break-all text-sm text-[#26383F]">{selectedRequest.customerEmail || 'Not provided'}</dd></div>
-                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Phone / contact</dt><dd className="mt-1 break-words text-sm text-[#26383F]">{selectedRequest.customerContactSnapshot || 'Not provided'}</dd></div>
+                        <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Phone / contact</dt><dd className="mt-1 break-words text-sm text-[#26383F]">{phoneContactLabel(selectedRequest)}</dd></div>
                       </dl>
                     </section>
 

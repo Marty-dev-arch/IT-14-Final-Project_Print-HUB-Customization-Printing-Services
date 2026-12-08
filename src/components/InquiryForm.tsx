@@ -9,15 +9,15 @@ import { useLanguage } from '../context/LanguageContext';
 import { getInitialServiceOrderValues, getServiceOrderFields, isServiceOrderFieldRequired, getVisibleServiceOrderFields } from '../data/serviceOrderFields';
 import {
   hasValidationErrors,
+  isValidPhPhone,
   sanitizePhPhone,
   validateInquiryDraft,
 } from '../lib/validation';
 import { SHOP_DELIVERY_ORIGIN } from '../data/services';
-import { MUG_PACKAGING_OPTIONS, getMugPackagingOption, type MugPackagingOptionValue } from '../data/mugPackagingOptions';
-import { KEYCHAIN_SIZE_OPTIONS, type KeychainSizeValue } from '../data/keychainSizeOptions';
-import { getLaserEngravingItem, LASER_ENGRAVING_ITEMS, type LaserEngravingItemValue } from '../data/laserEngravingItems';
-import { getSintraBoardSizeVisual } from '../lib/sintraBoardSizeVisual';
-import { MagnetStyleArtwork } from './MagnetStyleArtwork';
+import { getLaserEngravingItem } from '../data/laserEngravingItems';
+import { getServiceImageOptions, IMAGE_OPTION_FIELD_BY_SERVICE } from '../data/serviceImageOptions';
+import { getSintraBoardSizeImage } from '../data/sintraBoardSizeOptions';
+import { MagnetStyleImagePreview } from './MagnetStyleArtwork';
 import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
@@ -39,12 +39,12 @@ interface InquiryFormProps {
   showAddressControl?: boolean;
   showServiceOrderFields?: boolean;
   isMugOrder?: boolean;
-  selectedMugPackaging?: MugPackagingOptionValue;
-  onMugPackagingChange?: (packaging: MugPackagingOptionValue) => void;
-  selectedKeychainSize?: KeychainSizeValue;
-  onKeychainSizeChange?: (size: KeychainSizeValue) => void;
-  selectedLaserEngravingItem?: LaserEngravingItemValue;
-  onLaserEngravingItemChange?: (item: LaserEngravingItemValue) => void;
+  selectedMugPackaging?: string;
+  onMugPackagingChange?: (packaging: string) => void;
+  selectedKeychainSize?: string;
+  onKeychainSizeChange?: (size: string) => void;
+  selectedLaserEngravingItem?: string;
+  onLaserEngravingItemChange?: (item: string) => void;
   onCalendarTemplateChange?: (templateId: string) => void;
   onMagnetStyleChange?: (style: string) => void;
   onBoardSizeChange?: (size: string) => void;
@@ -147,7 +147,7 @@ function distanceInKilometers(from: { latitude: number; longitude: number }, to:
 
 function isAndiliAddress(address?: CustomerAddress | string): boolean {
   const addressText = typeof address === 'string' ? address : address?.address;
-  return Boolean(addressText && /\bandili\b/i.test(addressText) && /\bmawab\b/i.test(addressText));
+  return Boolean(addressText && /\bandili\b/i.test(addressText));
 }
 
 function PhilippinesFlagIcon() {
@@ -202,12 +202,12 @@ export function InquiryForm({
 }: InquiryFormProps) {
   const { t } = useLanguage();
   const location = useLocation();
-  const { services, customerSession, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
-  const savedPhoneDigits = customerSession?.phoneNumber?.replace(/\D/g, '') ?? '';
-  const customerPhoneNumber = /^09\d{9}$/.test(savedPhoneDigits) ? savedPhoneDigits : '';
+  const { services, customerSession, customerProfileStatus, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
+  const normalizedProfilePhone = sanitizePhPhone(customerSession?.phoneNumber ?? '');
+  const customerPhoneNumber = isValidPhPhone(normalizedProfilePhone) ? normalizedProfilePhone : '';
   const isContact = mode === 'contact';
   const hideContactFields = showAddressControl && Boolean(customerSession);
-  const showCustomerPhoneField = !hideContactFields || !customerPhoneNumber;
+  const showCustomerPhoneField = !hideContactFields || (customerProfileStatus === 'loaded' && !customerPhoneNumber);
   const customerAddresses = customerSession?.addresses ?? [];
   const parsedExistingContact = existingInquiry
     ? splitContactSnapshot(existingInquiry.customerContactSnapshot)
@@ -239,6 +239,7 @@ export function InquiryForm({
   const [submittedInquiry, setSubmittedInquiry] = useState<Inquiry | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewPayload, setReviewPayload] = useState<InquiryDraft | null>(null);
+  const [reviewedServiceSettingsSignature, setReviewedServiceSettingsSignature] = useState('');
   const [serviceFieldValues, setServiceFieldValues] = useState<Record<string, Record<string, string>>>(() => {
     const existingAnswers = existingInquiry?.orderFieldAnswers?.[resolvedInitialService ?? ''];
     return resolvedInitialService
@@ -252,16 +253,15 @@ export function InquiryForm({
   const [serviceFieldErrors, setServiceFieldErrors] = useState<Record<string, string>>({});
   const [addressChooserOpen, setAddressChooserOpen] = useState(false);
   const [addingAddress, setAddingAddress] = useState(false);
-  const [localMugPackaging, setLocalMugPackaging] = useState<MugPackagingOptionValue>('no-box');
+  const [localMugPackaging, setLocalMugPackaging] = useState<string>('no-box');
   const mugPackaging = selectedMugPackaging ?? localMugPackaging;
-  const mugPricePerUnit = getMugPackagingOption(mugPackaging).pricePhp;
-  const mugQuantity = Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1)));
-  const mugEstimatedTotal = mugPricePerUnit * mugQuantity;
   const mugOrderCardClass = 'rounded-xl border border-[#e5e7eb] bg-white p-4 shadow-sm';
   const [paymentMethod, setPaymentMethod] = useState<'cash'>('cash');
   const [fulfillmentMethod, setFulfillmentMethod] = useState<'delivery' | 'pickup'>(() =>
     isAndiliAddress(customerAddresses[0]) ? 'delivery' : 'pickup',
   );
+  const [typedDeliveryAddress, setTypedDeliveryAddress] = useState('');
+  const [deliveryAddressError, setDeliveryAddressError] = useState<string | null>(null);
   const [uploadedDesign, setUploadedDesign] = useState<{ dataUrl: string; name: string } | null>(null);
   const [activeInitialImageDataUrl, setActiveInitialImageDataUrl] = useState(initialImageDataUrl);
   const [uploadError, setUploadError] = useState('');
@@ -351,12 +351,66 @@ export function InquiryForm({
   const serviceOrderFields = useMemo(() => showServiceOrderFields
     ? getServiceOrderFields(selectedService)
     : [], [selectedService, showServiceOrderFields]);
+  const serviceSettingsSignature = selectedService
+    ? JSON.stringify({
+      id: selectedService.id,
+      serviceName: selectedService.serviceName,
+      category: selectedService.category,
+      categoryLabel: selectedService.categoryLabel,
+      description: selectedService.description,
+      inquiryGuidance: selectedService.inquiryGuidance,
+      pricePhp: selectedService.pricePhp,
+      basePricePhp: selectedService.basePricePhp,
+      imageSrc: selectedService.imageSrc,
+      imageOptions: selectedService.imageOptions,
+      calendarTemplates: selectedService.calendarTemplates,
+      orderFields: serviceOrderFields,
+    })
+    : '';
+  const hasVisualServiceOptions = isMugOrder || isSintraBoardOrder || isKeychainOrder || isLaserEngravingOrder
+    || isMagnetOrder || (isCalendarOrder && calendarTemplateCount > 0);
   const activeServiceFieldValues = serviceFieldValues[draft.serviceId]
     ?? getInitialServiceOrderValues(serviceOrderFields);
-  const laserEngravingItem = getLaserEngravingItem(
-    selectedLaserEngravingItem ?? activeServiceFieldValues.engravingItem ?? '',
-  ).value;
-  const laserEngravingPlacementOptions: readonly string[] = getLaserEngravingItem(laserEngravingItem).placementOptions;
+  const mugImageOptions = getServiceImageOptions(selectedService, 'mugPackaging');
+  const selectedMugOption = mugImageOptions.find((option) => option.id === mugPackaging || option.label === mugPackaging)
+    ?? mugImageOptions.find((option) => option.label === activeServiceFieldValues.mugPackaging)
+    ?? mugImageOptions[0];
+  const mugPricePerUnit = selectedMugOption?.pricePhp ?? 0;
+  const mugQuantity = Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1)));
+  const mugEstimatedTotal = mugPricePerUnit * mugQuantity;
+  const keychainImageOptions = getServiceImageOptions(selectedService, 'keychainDimensions');
+  const engravingImageOptions = getServiceImageOptions(selectedService, 'engravingItem');
+  const magnetImageOptions = getServiceImageOptions(selectedService, 'magnetStyle');
+  const imageOptionFieldKey = IMAGE_OPTION_FIELD_BY_SERVICE[selectedService?.id ?? ''];
+  const keychainSizeValue = selectedKeychainSize && keychainImageOptions.some((option) => option.label === selectedKeychainSize)
+    ? selectedKeychainSize
+    : activeServiceFieldValues.keychainDimensions ?? keychainImageOptions[0]?.label ?? '';
+  const laserEngravingItem = selectedLaserEngravingItem && engravingImageOptions.some((option) => option.label === selectedLaserEngravingItem)
+    ? selectedLaserEngravingItem
+    : activeServiceFieldValues.engravingItem && engravingImageOptions.some((option) => option.label === activeServiceFieldValues.engravingItem)
+      ? activeServiceFieldValues.engravingItem
+      : engravingImageOptions[0]?.label ?? getLaserEngravingItem('').value;
+  const selectedImageOptionLabel = imageOptionFieldKey === 'mugPackaging'
+    ? selectedMugOption?.label
+    : imageOptionFieldKey === 'keychainDimensions'
+      ? keychainSizeValue
+      : imageOptionFieldKey === 'engravingItem'
+        ? laserEngravingItem
+        : imageOptionFieldKey
+          ? activeServiceFieldValues[imageOptionFieldKey]
+          : undefined;
+  const selectedConfiguredImageOption = imageOptionFieldKey
+    ? getServiceImageOptions(selectedService, imageOptionFieldKey).find((option) => option.label === selectedImageOptionLabel)
+    : undefined;
+  const selectedCalendarTemplate = selectedService?.calendarTemplates?.find((template) => template.isActive && template.name === activeServiceFieldValues.calendarTemplate);
+  const imageOptionQuantity = Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1)));
+  const selectedOptionLabel = selectedConfiguredImageOption?.label ?? selectedCalendarTemplate?.name;
+  const selectedOptionUnitPrice = selectedConfiguredImageOption?.pricePhp ?? selectedCalendarTemplate?.pricePhp;
+  const imageOptionEstimatedTotal = (selectedOptionUnitPrice ?? 0) * imageOptionQuantity;
+  const laserEngravingPlacementOptions: readonly string[] = getLaserEngravingItem(
+    laserEngravingItem,
+    selectedService?.engravingItemImages,
+  ).placementOptions;
   const currentLaserEngravingPlacement = activeServiceFieldValues.engravingPlacement ?? '';
   const laserEngravingPlacement = laserEngravingPlacementOptions.includes(currentLaserEngravingPlacement)
     ? currentLaserEngravingPlacement
@@ -433,22 +487,27 @@ export function InquiryForm({
     setServiceFieldValues((current) => {
       const existing = current[draft.serviceId];
       const merged = { ...defaults, ...existing };
+      for (const field of serviceOrderFields) {
+        if (field.kind === 'select' && field.options?.length && !field.options.includes(merged[field.key] ?? '')) {
+          merged[field.key] = field.defaultValue ?? field.options[0] ?? '';
+        }
+      }
       if (existing && Object.keys(merged).length === Object.keys(existing).length
         && Object.entries(merged).every(([key, value]) => existing[key] === value)) return current;
       return { ...current, [draft.serviceId]: merged };
     });
   }, [draft.serviceId, serviceOrderFields, showServiceOrderFields]);
   useEffect(() => {
-    if (!isKeychainOrder || !selectedKeychainSize) return;
+    if (!isKeychainOrder || !keychainSizeValue) return;
     setServiceFieldValues((current) => {
       const existing = current[draft.serviceId] ?? activeServiceFieldValues;
-      if (existing.keychainDimensions === selectedKeychainSize) return current;
+      if (existing.keychainDimensions === keychainSizeValue) return current;
       return {
         ...current,
-        [draft.serviceId]: { ...existing, keychainDimensions: selectedKeychainSize },
+        [draft.serviceId]: { ...existing, keychainDimensions: keychainSizeValue },
       };
     });
-  }, [activeServiceFieldValues, draft.serviceId, isKeychainOrder, selectedKeychainSize]);
+  }, [activeServiceFieldValues, draft.serviceId, isKeychainOrder, keychainSizeValue]);
   useEffect(() => {
     if (!isLaserEngravingOrder || !selectedLaserEngravingItem) return;
     const itemPlacements: readonly string[] = getLaserEngravingItem(selectedLaserEngravingItem).placementOptions;
@@ -470,11 +529,12 @@ export function InquiryForm({
     });
   }, [activeServiceFieldValues, draft.serviceId, isLaserEngravingOrder, selectedLaserEngravingItem]);
   const reviewService = services.find((service) => service.id === reviewPayload?.serviceId);
+  const reviewDeliveryAddress = reviewPayload?.orderFieldAnswers?.find((answer) => answer.key === 'requestDeliveryAddress')?.value;
   const selectedSavedAddress = selectedAddressIndex === null
     ? undefined
     : customerAddresses[selectedAddressIndex];
-  const isDeliveryAvailable = isAndiliAddress(selectedSavedAddress);
-  const effectiveFulfillmentMethod = !isDeliveryAvailable ? 'pickup' : fulfillmentMethod;
+  const isDeliveryAvailable = isAndiliAddress(selectedSavedAddress ?? typedDeliveryAddress);
+  const effectiveFulfillmentMethod = fulfillmentMethod;
   const deliveryDistanceKm = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
     && Number.isFinite(selectedSavedAddress.latitude)
     && Number.isFinite(selectedSavedAddress.longitude)
@@ -485,42 +545,63 @@ export function InquiryForm({
     : Math.max(1, Math.ceil(deliveryDistanceKm));
   const mugDeliveryFee = Math.max(5, (deliveryBilledKilometers ?? 1) * 5);
   const mugEstimatedTotalWithDelivery = mugEstimatedTotal
-    + (effectiveFulfillmentMethod === 'delivery' ? mugDeliveryFee : 0);
+    + (effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable ? mugDeliveryFee : 0);
   const selectedDeliveryPhone = selectedSavedAddress && typeof selectedSavedAddress !== 'string'
     ? selectedSavedAddress.phoneNumber?.replace(/\D/g, '').match(/^09\d{9}$/)?.[0] || customerPhoneNumber
     : customerPhoneNumber;
-  const requiredServiceFieldsAreFilled = visibleServiceOrderFields.every((field) => {
-    if (!isServiceOrderFieldRequired(field, activeServiceFieldValues)) return true;
-    if (field.kind === 'artwork') return hasCustomerUpload;
-    if (field.requiredWithoutArtwork && hasAttachedArtwork) return true;
-    const value = (field.key === 'mugPackaging'
-      ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
-      : field.key === 'engravingItem'
-        ? laserEngravingItem
-        : field.key === 'engravingPlacement'
-          ? laserEngravingPlacement
-          : field.key === 'keychainDimensions'
-            ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
-            : activeServiceFieldValues[field.key] ?? '').trim();
-    return field.kind === 'checkbox' ? value === 'true' : Boolean(value);
-  });
-  const requestFormValidation = validateInquiryDraft(
-    { ...draft, message: showServiceOrderFields ? 'Service request details' : draft.message },
-    {
-      requireService: !isContact,
-      requireEmail: isContact,
-      requirePhPhone: !hideContactFields || showCustomerPhoneField,
-    },
-  );
-  const isRequestFormComplete = !hasValidationErrors(requestFormValidation)
-    && (!showServiceOrderFields || requiredServiceFieldsAreFilled)
-    && (effectiveFulfillmentMethod !== 'delivery' || Boolean(selectedSavedAddress));
 
-  useEffect(() => {
-    if (!isDeliveryAvailable && fulfillmentMethod === 'delivery') {
-      setFulfillmentMethod('pickup');
+  function fulfillmentRestrictionMessage(): string {
+    if (isDeliveryAvailable) return '';
+    if (!selectedSavedAddress && !typedDeliveryAddress.trim()) {
+      return t('Enter or choose an address in Andili, Mawab to enable delivery.');
     }
-  }, [isDeliveryAvailable, fulfillmentMethod]);
+    return t('Delivery is available only in Andili, Mawab. This address can only use pick-up.');
+  }
+
+  function updateFulfillmentMethod(method: 'delivery' | 'pickup') {
+    setFulfillmentMethod(method);
+    setSubmitError(null);
+    if (method === 'pickup') setDeliveryAddressError(null);
+  }
+
+  function renderFulfillmentChoices() {
+    const restrictionMessage = fulfillmentRestrictionMessage();
+    return (
+      <fieldset className="flex flex-col gap-2" aria-describedby={effectiveFulfillmentMethod === 'delivery' && restrictionMessage ? `fulfillment-help-${mode}` : undefined}>
+        <legend className="text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {([
+            { value: 'pickup', label: t('Pick-up') },
+            { value: 'delivery', label: t('Delivery') },
+          ] as const).map((choice) => {
+            const selected = effectiveFulfillmentMethod === choice.value;
+            return (
+              <label
+                key={choice.value}
+                className={`flex min-h-12 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm font-semibold transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] text-[#087fa1]' : 'border-[#dedede] bg-white text-[#303030] hover:border-[#9ccbd9]'} ${choice.value === 'delivery' && deliveryAddressError ? 'border-[#C8004B]' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name={`fulfillmentMethod-${mode}`}
+                  value={choice.value}
+                  checked={selected}
+                  onChange={() => updateFulfillmentMethod(choice.value)}
+                  aria-describedby={effectiveFulfillmentMethod === 'delivery' && restrictionMessage ? `fulfillment-help-${mode}` : undefined}
+                  className="h-4 w-4 shrink-0 accent-[#087fa1]"
+                />
+                <span>{choice.label}</span>
+              </label>
+            );
+          })}
+        </div>
+        {effectiveFulfillmentMethod === 'delivery' && restrictionMessage && (
+          <p id={`fulfillment-help-${mode}`} role="status" className="text-xs font-medium leading-5 text-[#b42318]">
+            {restrictionMessage}
+          </p>
+        )}
+      </fieldset>
+    );
+  }
 
   function handleChange<K extends keyof InquiryDraft>(field: K, value: InquiryDraft[K]) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -561,10 +642,10 @@ export function InquiryForm({
   }
 
   function handleServiceFieldChange(key: string, value: string) {
-    if (key === 'mugPackaging') handleMugPackagingChange(value === 'With Box' ? 'with-box' : 'no-box');
+    if (key === 'mugPackaging') handleMugPackagingChange(value);
     if (key === 'boardSize') onBoardSizeChange?.(value);
-    if (key === 'keychainDimensions') onKeychainSizeChange?.(value as KeychainSizeValue);
-    if (key === 'engravingItem') onLaserEngravingItemChange?.(value as LaserEngravingItemValue);
+    if (key === 'keychainDimensions') onKeychainSizeChange?.(value);
+    if (key === 'engravingItem') onLaserEngravingItemChange?.(value);
     if (key === 'calendarTemplate') {
       const template = selectedService?.calendarTemplates?.find((item) => item.isActive && item.name === value);
       if (template) onCalendarTemplateChange?.(template.id);
@@ -784,16 +865,24 @@ export function InquiryForm({
     }));
   }
 
-  function handleMugPackagingChange(packaging: MugPackagingOptionValue) {
-    setLocalMugPackaging(packaging);
+  function handleMugPackagingChange(packaging: string) {
+    const option = mugImageOptions.find((candidate) => candidate.id === packaging || candidate.label === packaging) ?? mugImageOptions[0];
+    setLocalMugPackaging(option?.id ?? packaging);
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: {
         ...(current[draft.serviceId] ?? activeServiceFieldValues),
-        mugPackaging: getMugPackagingOption(packaging).title,
+        mugPackaging: option?.label ?? packaging,
       },
     }));
-    onMugPackagingChange?.(packaging);
+    setServiceFieldErrors((current) => {
+      if (!current.mugPackaging) return current;
+      const next = { ...current };
+      delete next.mugPackaging;
+      return next;
+    });
+    if (submitError) setSubmitError(null);
+    onMugPackagingChange?.(option?.id ?? packaging);
   }
 
   async function handleSaveDeliveryAddress(address: CustomerAddress) {
@@ -803,6 +892,7 @@ export function InquiryForm({
     try {
       await saveCustomerAddress(address);
       setSelectedAddressIndex(addresses.length);
+      setDeliveryAddressError(isAndiliAddress(address) ? null : t('Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.'));
       setAddingAddress(false);
       setAddressChooserOpen(false);
     } catch (error) {
@@ -811,24 +901,55 @@ export function InquiryForm({
     }
   }
 
+  function focusFirstInvalidControl(form: HTMLFormElement) {
+    window.requestAnimationFrame(() => {
+      const firstInvalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (!firstInvalid) return;
+      const behavior: ScrollBehavior = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
+      firstInvalid.scrollIntoView?.({ behavior, block: 'center' });
+      firstInvalid.focus({ preventScroll: true });
+    });
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
     event.preventDefault();
-    if (!customerSession && onGuestSubmit) {
-      onGuestSubmit();
+
+    if (hideContactFields && customerProfileStatus !== 'loaded') {
+      setSubmitError(t(customerProfileStatus === 'error'
+        ? 'We could not load your customer profile, so we cannot confirm the phone number for this request. Refresh the page and try again.'
+        : 'Loading your customer profile. Please wait before submitting your request.'));
       return;
     }
+
+    const selectedAddress = selectedAddressIndex === null ? null : customerAddresses[selectedAddressIndex] ?? null;
+    const deliveryAddressValue = selectedAddress
+      ? typeof selectedAddress === 'string'
+        ? selectedAddress
+        : selectedAddress.address
+      : typedDeliveryAddress.trim();
+    if (showAddressControl && effectiveFulfillmentMethod === 'delivery' && (!isDeliveryAvailable || !deliveryAddressValue)) {
+      const message = !deliveryAddressValue
+        ? t('Enter or choose an address in Andili, Mawab to enable delivery.')
+        : t('Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.');
+      setDeliveryAddressError(message);
+      setSubmitError(message);
+      focusFirstInvalidControl(form);
+      return;
+    }
+    setDeliveryAddressError(null);
 
     const orderFieldAnswers = visibleServiceOrderFields.map((field) => ({
       key: field.key,
       label: field.label,
       value: field.key === 'mugPackaging'
-        ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+        ? selectedMugOption?.label ?? ''
         : field.key === 'engravingItem'
           ? laserEngravingItem
         : field.key === 'engravingPlacement'
           ? laserEngravingPlacement
         : field.key === 'keychainDimensions'
-          ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
+          ? keychainSizeValue
           : activeServiceFieldValues[field.key] ?? (field.kind === 'checkbox' ? 'false' : ''),
     }));
     const serviceDetails = visibleServiceOrderFields
@@ -838,25 +959,37 @@ export function InquiryForm({
           : field.key === 'engravingPlacement'
             ? laserEngravingPlacement
           : field.key === 'keychainDimensions'
-            ? selectedKeychainSize ?? activeServiceFieldValues[field.key]
+            ? keychainSizeValue
           : activeServiceFieldValues[field.key])?.trim();
         return value ? `${t(field.label)}: ${value}` : '';
       })
       .filter(Boolean);
-    const serviceDetailsText = serviceDetails.length
-      ? `${selectedService?.serviceName ?? t('Service')} details:\n${serviceDetails.map((detail) => `• ${detail}`).join('\n')}`
+  const pricedOptionDetail = selectedOptionLabel && selectedOptionUnitPrice !== undefined
+    ? `Selected option price: ${selectedOptionLabel} — ₱${selectedOptionUnitPrice} × ${imageOptionQuantity} = ₱${imageOptionEstimatedTotal}`
+    : '';
+  const serviceDetailsText = serviceDetails.length || pricedOptionDetail
+      ? `${selectedService?.serviceName ?? t('Service')} details:\n${[...serviceDetails, pricedOptionDetail].filter(Boolean).map((detail) => `• ${detail}`).join('\n')}`
       : '';
-    const selectedAddress = selectedAddressIndex === null ? null : customerAddresses[selectedAddressIndex] ?? null;
-    const addressText = showAddressControl && effectiveFulfillmentMethod === 'delivery' && selectedAddress
-      ? typeof selectedAddress === 'string'
-        ? selectedAddress
-        : `${selectedAddress.label}: ${selectedAddress.address}${selectedAddress.phoneNumber ? `\n${t('Phone number')}: ${selectedAddress.phoneNumber}` : ''}`
+    const addressText = showAddressControl && effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable
+      ? selectedAddress
+        ? typeof selectedAddress === 'string'
+          ? selectedAddress
+          : `${selectedAddress.label}: ${selectedAddress.address}${selectedAddress.phoneNumber ? `\n${t('Phone number')}: ${selectedAddress.phoneNumber}` : ''}`
+        : deliveryAddressValue
       : '';
+    const fulfillmentAnswers = showServiceOrderFields && !isContact
+      ? [
+        { key: 'requestFulfillmentMethod', label: 'Delivery or pick-up', value: effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up' },
+        ...(effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable && deliveryAddressValue
+          ? [{ key: 'requestDeliveryAddress', label: 'Delivery Address', value: deliveryAddressValue }]
+          : []),
+      ]
+      : [];
     const orderDetails = isMugOrder
       ? [
         'Product: Quaff Mug - Customize',
         'Mug specifications: 8 cm diameter · 9.5 cm tall; 20 × 8 cm curved wrap print area',
-        `Mug packaging: ${t(getMugPackagingOption(mugPackaging).title)} (₱${mugPricePerUnit} per mug)`,
+        `Mug packaging: ${t(selectedMugOption?.label ?? '')} (₱${mugPricePerUnit} per mug)`,
         `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
         `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
         `Estimated product total: ₱${mugEstimatedTotal}`,
@@ -888,34 +1021,38 @@ export function InquiryForm({
       ].filter(Boolean).join('\n') : '';
     const payload: InquiryDraft = {
       ...draft,
+      contactInfo: hideContactFields && customerPhoneNumber ? customerPhoneNumber : draft.contactInfo,
       serviceId: isContact ? 'General Inquiry' : draft.serviceId,
       quantity: isDocumentPrintingOrder && Number.isInteger(documentPrintCopies) && documentPrintCopies >= 1
         ? Math.min(999, documentPrintCopies)
         : Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
       imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
       attachmentFileName: uploadedDesign?.name,
-      orderFieldAnswers,
+      orderFieldAnswers: [...orderFieldAnswers, ...fulfillmentAnswers],
       message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
         .filter(Boolean)
         .join('\n\n'),
     };
 
-    if (payload.message.length > 2000) {
-      setSubmitError('Shorten your request so it fits with the selected address.');
-      return;
-    }
+    const validation = validateInquiryDraft(payload, {
+      requireService: !isContact,
+      requireEmail: isContact,
+      requirePhPhone: !hideContactFields || showCustomerPhoneField,
+    });
+    setErrors(validation);
+    let hasServiceFieldErrors = false;
 
     if (showServiceOrderFields) {
       const nextFieldErrors: Record<string, string> = {};
       visibleServiceOrderFields.forEach((field) => {
         const value = (field.key === 'mugPackaging'
-          ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+          ? selectedMugOption?.label ?? ''
           : field.key === 'engravingItem'
             ? laserEngravingItem
           : field.key === 'engravingPlacement'
             ? laserEngravingPlacement
           : field.key === 'keychainDimensions'
-            ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? ''
+            ? keychainSizeValue
             : activeServiceFieldValues[field.key] ?? '').trim();
         const isRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues);
         if (isRequired && !(field.requiredWithoutArtwork && hasAttachedArtwork) && (field.kind === 'artwork' ? !hasCustomerUpload : field.kind === 'checkbox' ? value !== 'true' : !value)) {
@@ -949,24 +1086,27 @@ export function InquiryForm({
         nextFieldErrors.coloredPageCount = 'Colored pages cannot exceed the total page count.';
       }
       setServiceFieldErrors(nextFieldErrors);
-      if (Object.keys(nextFieldErrors).length > 0) return;
+      hasServiceFieldErrors = Object.keys(nextFieldErrors).length > 0;
     }
 
-    const validation = validateInquiryDraft(payload, {
-      requireService: !isContact,
-      requireEmail: isContact,
-      requirePhPhone: !hideContactFields || showCustomerPhoneField,
-    });
     if (hideContactFields && (validation.customerName || validation.email)) {
       setSubmitError('Please complete your customer account details before submitting your request.');
+      focusFirstInvalidControl(form);
       return;
     }
-    if (hasValidationErrors(validation)) {
-      setErrors(validation);
-      window.requestAnimationFrame(() => {
-        const firstInvalid = document.querySelector<HTMLElement>('[aria-invalid="true"]');
-        firstInvalid?.focus();
-      });
+    if (hasServiceFieldErrors || hasValidationErrors(validation)) {
+      setSubmitError('Please correct the highlighted fields before continuing.');
+      focusFirstInvalidControl(form);
+      return;
+    }
+
+    if (payload.message.length > 2000) {
+      setSubmitError('Shorten your request so it fits with the selected address.');
+      return;
+    }
+
+    if (!customerSession && onGuestSubmit) {
+      onGuestSubmit();
       return;
     }
 
@@ -992,6 +1132,7 @@ export function InquiryForm({
 
     if (submitText && !isContact && !existingInquiry) {
       setReviewPayload(payload);
+      setReviewedServiceSettingsSignature(serviceSettingsSignature);
       setSubmitError(null);
       setReviewOpen(true);
       return;
@@ -1022,6 +1163,11 @@ export function InquiryForm({
 
   function handleConfirmRequest() {
     if (!reviewPayload) return;
+    if (reviewedServiceSettingsSignature !== serviceSettingsSignature) {
+      setReviewOpen(false);
+      setSubmitError(t('This service was updated while you were reviewing. Please review the latest details and prices before submitting.'));
+      return;
+    }
     void saveInquiry(reviewPayload);
   }
 
@@ -1046,10 +1192,12 @@ export function InquiryForm({
       [resetServiceId]: getInitialServiceOrderValues(getServiceOrderFields(services.find((service) => service.id === resetServiceId))),
     }));
     setServiceFieldErrors({});
-    setLocalMugPackaging('no-box');
-    onMugPackagingChange?.('no-box');
+    setLocalMugPackaging(mugImageOptions[0]?.id ?? 'no-box');
+    onMugPackagingChange?.(mugImageOptions[0]?.id ?? 'no-box');
     setPaymentMethod('cash');
-    setFulfillmentMethod('delivery');
+    setFulfillmentMethod(isAndiliAddress(customerAddresses[0]) ? 'delivery' : 'pickup');
+    setTypedDeliveryAddress('');
+    setDeliveryAddressError(null);
     setUploadedDesign(null);
     setUploadError('');
     setErrors({});
@@ -1178,17 +1326,30 @@ export function InquiryForm({
             value={draft.customerName}
             onChange={(e) => handleChange('customerName', e.target.value)}
             aria-invalid={Boolean(errors.customerName)}
+            aria-describedby={errors.customerName ? `inquiry-name-${mode}-error` : undefined}
             placeholder={t('Your name')}
             className={inputClass(Boolean(errors.customerName))}
           />
           {errors.customerName && (
-            <p className="text-xs font-medium text-[#A3003D]">{t(errors.customerName)}</p>
+            <p id={`inquiry-name-${mode}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(errors.customerName)}</p>
           )}
         </div>}
+
+        {hideContactFields && customerProfileStatus === 'loading' && (
+          <p role="status" className="rounded-lg border border-[#DCE8ED] bg-[#F5FAFC] px-3 py-2 text-sm text-[#536F79]">
+            {t('Loading your customer profile. Please wait before submitting your request.')}
+          </p>
+        )}
+        {hideContactFields && customerProfileStatus === 'error' && (
+          <p role="alert" className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">
+            {t('We could not load your customer profile, so we cannot confirm the phone number for this request. Refresh the page and try again.')}
+          </p>
+        )}
 
         {showCustomerPhoneField && <div className="flex flex-col gap-2">
           <label htmlFor={`inquiry-phone-${mode}`} className="text-sm font-medium text-[#222222]">
             {t('Phone number')}
+            {hideContactFields && !customerPhoneNumber && customerProfileStatus === 'loaded' && <span className="ml-1 text-[#C8004B" aria-hidden="true">*</span>}
           </label>
           <div
             data-invalid={errors.contactInfo ? 'true' : 'false'}
@@ -1209,13 +1370,15 @@ export function InquiryForm({
               value={draft.contactInfo}
               onChange={(e) => handlePhoneChange(e.target.value)}
               onBlur={handlePhoneBlur}
+              required={hideContactFields && !customerPhoneNumber && customerProfileStatus === 'loaded'}
               aria-invalid={Boolean(errors.contactInfo)}
+              aria-describedby={errors.contactInfo ? `inquiry-phone-${mode}-error` : undefined}
               placeholder={t('Your phone number')}
               className="h-full min-w-0 flex-1 border-0 bg-transparent px-3.5 text-sm text-black placeholder:text-[#9CA3AF] tabular-nums focus:outline-none"
             />
           </div>
           {errors.contactInfo && (
-            <p className="text-xs font-medium text-[#A3003D]">{t(errors.contactInfo)}</p>
+            <p id={`inquiry-phone-${mode}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(errors.contactInfo)}</p>
           )}
         </div>}
 
@@ -1233,11 +1396,12 @@ export function InquiryForm({
             onChange={(e) => handleEmailChange(e.target.value)}
             onBlur={handleEmailBlur}
             aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? `inquiry-email-${mode}-error` : undefined}
             placeholder={t('Your email')}
             className={inputClass(Boolean(errors.email))}
           />
           {errors.email && (
-            <p className="text-xs font-medium text-[#A3003D]">{t(errors.email)}</p>
+            <p id={`inquiry-email-${mode}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(errors.email)}</p>
           )}
         </div>}
 
@@ -1252,6 +1416,7 @@ export function InquiryForm({
               value={draft.serviceId}
               onChange={handleServiceChange}
               ariaLabelledBy={`inquiry-service-label-${mode}`}
+              ariaDescribedBy={errors.serviceId ? `inquiry-service-${mode}-error` : undefined}
               invalid={Boolean(errors.serviceId)}
               placeholder={t('Select a service...')}
               options={services.map((service) => ({
@@ -1260,7 +1425,7 @@ export function InquiryForm({
               }))}
               className={inputClass(Boolean(errors.serviceId))}
             />
-            {errors.serviceId && <p className="text-xs font-medium text-[#A3003D]">{t(errors.serviceId)}</p>}
+            {errors.serviceId && <p id={`inquiry-service-${mode}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(errors.serviceId)}</p>}
             {selectedService && !errors.serviceId && (
               <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                 {selectedService.pricePhp} · {selectedService.reservationFeePhp}
@@ -1282,25 +1447,25 @@ export function InquiryForm({
                   {isServiceOrderFieldRequired(mugPackagingServiceField, activeServiceFieldValues) && <span className="ml-1 text-[#087fa1]">*</span>}
                 </legend>
                 <div className="grid grid-cols-2 gap-2" role="group" aria-label={t(mugPackagingServiceField.label)}>
-                  {MUG_PACKAGING_OPTIONS.map((option) => {
-                    const selected = mugPackaging === option.value;
-                    const optionEnabled = !mugPackagingServiceField.options?.length || mugPackagingServiceField.options.includes(option.title);
+                  {mugImageOptions.map((option) => {
+                    const selected = selectedMugOption?.id === option.id;
+                    const optionEnabled = !mugPackagingServiceField.options?.length || mugPackagingServiceField.options.includes(option.label);
                     if (!optionEnabled) return null;
                     return (
                       <button
-                        key={option.value}
+                        key={option.id}
                         type="button"
-                        aria-label={`${t(option.title)}, ₱${option.pricePhp} ${t('per mug')}`}
+                        aria-label={`${t(option.label)}, ₱${option.pricePhp} ${t('per mug')}`}
                         aria-pressed={selected}
                         aria-invalid={Boolean(serviceFieldErrors[mugPackagingServiceField.key])}
                         aria-describedby={serviceFieldErrors[mugPackagingServiceField.key] ? `service-order-${mode}-mugPackaging-error` : undefined}
-                        onClick={() => handleMugPackagingChange(option.value)}
+                        onClick={() => handleMugPackagingChange(option.id)}
                         className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${serviceFieldErrors[mugPackagingServiceField.key] ? 'border-[#C8004B]' : ''}`}
                       >
                         <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
-                          <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                          <img src={option.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
                         </span>
-                        <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
+                        <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.label)}</span>
                         <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
                       </button>
                     );
@@ -1315,7 +1480,9 @@ export function InquiryForm({
             )}
 
             <div className="space-y-4">
-              <div className={`${mugOrderCardClass} space-y-3`}>
+              <div
+                className={`${mugOrderCardClass} space-y-3 ${artworkField && serviceFieldErrors[artworkField.key] ? 'border-[#C8004B] ring-1 ring-[#C8004B]/20' : ''}`}
+              >
                 <div>
                   <p className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? 'Upload image or file')}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</p>
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
@@ -1332,10 +1499,10 @@ export function InquiryForm({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2"><button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
+                  <div className="flex flex-wrap gap-2"><button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{canUploadDocuments && <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
                 )}
                 {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
-                {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
+                {artworkField && serviceFieldErrors[artworkField.key] && <p id={`service-order-${mode}-${artworkField.key}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
               </div>
 
               <div className={`${mugOrderCardClass} flex flex-col gap-3`}>
@@ -1408,25 +1575,7 @@ export function InquiryForm({
             </div>
 
             <div className={`${mugOrderCardClass} space-y-2`}>
-              <label htmlFor={`mug-fulfillment-${mode}`} className="block text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
-              <ContainedDropdown
-                id={`mug-fulfillment-${mode}`}
-                name="fulfillmentMethod"
-                value={effectiveFulfillmentMethod}
-                onChange={(nextValue) => setFulfillmentMethod(nextValue as 'delivery' | 'pickup')}
-                options={[
-                  ...(isDeliveryAvailable ? [{ value: 'delivery', label: t('Delivery') }] : []),
-                  { value: 'pickup', label: t('Pick-up') },
-                ]}
-                className="h-11 w-full rounded-lg border border-[#dedede] bg-white px-3 text-sm text-[#333333] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20"
-              />
-              {!isDeliveryAvailable && (
-                <p className="text-xs font-medium leading-5 text-[#b42318]">
-                  {selectedSavedAddress
-                    ? t('Delivery is available only in Andili, Mawab. This address can only use pick-up.')
-                    : t('Choose a saved address in Andili, Mawab to enable delivery.')}
-                </p>
-              )}
+              {renderFulfillmentChoices()}
             </div>
 
           </section>
@@ -1439,17 +1588,26 @@ export function InquiryForm({
               <p className="mt-1 text-sm leading-5 text-[#6b7280]">{t(isSintraBoardOrder ? 'Choose a board size and orientation, then describe or attach your artwork.' : selectedService.inquiryGuidance)}</p>
               {isCalendarOrder && calendarTemplateCount === 0 && <p role="status" className="mt-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] px-3.5 py-3 text-sm leading-5 text-[#536F79]">{t('No calendar templates are available right now. You can still send your calendar details, and the shop can confirm a design with you.')}</p>}
             </header>
+            {!hasVisualServiceOptions && selectedService.imageSrc && (
+              <figure className="flex min-w-0 items-center gap-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] p-2.5">
+                <img src={selectedService.imageSrc} alt={`${selectedService.serviceName} service example`} className="h-20 w-28 shrink-0 rounded-lg bg-white object-cover" />
+                <figcaption className="min-w-0">
+                  <span className="block text-xs font-semibold text-[#536F79]">{t('Service photo')}</span>
+                  <span className="mt-1 block text-sm font-semibold text-[#303030]">{t(selectedService.serviceName)}</span>
+                </figcaption>
+              </figure>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               {renderedServiceOrderFields.map((field) => {
                 const fieldId = `service-order-${mode}-${field.key}`;
                 const fieldValue = field.key === 'mugPackaging'
-                  ? mugPackaging === 'with-box' ? 'With Box' : 'No Box'
+                  ? selectedMugOption?.label ?? ''
                   : field.key === 'engravingItem'
                     ? laserEngravingItem
                   : field.key === 'engravingPlacement'
                     ? laserEngravingPlacement
                   : field.key === 'keychainDimensions'
-                    ? selectedKeychainSize ?? activeServiceFieldValues[field.key] ?? KEYCHAIN_SIZE_OPTIONS[0].value
+                    ? keychainSizeValue
                     : activeServiceFieldValues[field.key] ?? '';
                 const fieldError = serviceFieldErrors[field.key];
                 const fieldRequired = isServiceOrderFieldRequired(field, activeServiceFieldValues)
@@ -1466,9 +1624,8 @@ export function InquiryForm({
                       </label>
                     ))}
                     {field.key === 'boardSize' && isSintraBoardOrder ? (
-                      <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-labelledby={`${fieldId}-label`}>
                         {field.options?.map((option) => {
-                          const visual = getSintraBoardSizeVisual(option);
                           const selected = fieldValue === option;
                           return (
                             <button
@@ -1482,37 +1639,33 @@ export function InquiryForm({
                               className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
                             >
                               <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
-                                <span
-                                  className="block max-h-[90%] max-w-[82%] overflow-hidden rounded-[2px] border-[3px] border-white bg-white shadow-[0_2px_7px_rgba(22,52,62,0.22)]"
-                                  style={{ height: `${visual.thumbnailHeightPx}px`, aspectRatio: visual.aspectRatio }}
-                                >
-                                  <img src={selectedService.imageSrc || '/services/sintra-board.jpg'} alt="" aria-hidden="true" className="h-full w-full object-cover" />
-                                </span>
+                                <img src={getServiceImageOptions(selectedService, 'boardSize').find((imageOption) => imageOption.label === option)?.imageSrc ?? getSintraBoardSizeImage(option, selectedService.sintraBoardSizeImages, selectedService.imageSrc || '/services/sintra-board.jpg')} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
                               </span>
                               <span className={`text-xs font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                              <span className="text-[11px] text-[#68747a]">₱{getServiceImageOptions(selectedService, 'boardSize').find((imageOption) => imageOption.label === option)?.pricePhp ?? selectedService.basePricePhp ?? 0} {t('per item')}</span>
                             </button>
                           );
                         })}
                       </div>
                     ) : field.key === 'mugPackaging' && isMugOrder ? (
                       <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
-                        {MUG_PACKAGING_OPTIONS.map((option) => {
-                          const selected = mugPackaging === option.value;
+                        {mugImageOptions.map((option) => {
+                          const selected = selectedMugOption?.id === option.id;
                           return (
                             <button
-                              key={option.value}
+                              key={option.id}
                               type="button"
-                              aria-label={`${t(option.title)}, ₱${option.pricePhp} ${t('per mug')}`}
+                              aria-label={`${t(option.label)}, ₱${option.pricePhp} ${t('per mug')}`}
                               aria-pressed={selected}
                               aria-invalid={Boolean(fieldError)}
                               aria-describedby={fieldError ? `${fieldId}-error` : undefined}
-                              onClick={() => handleMugPackagingChange(option.value)}
+                              onClick={() => handleMugPackagingChange(option.id)}
                               className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
                             >
                               <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb]">
-                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                                <img src={option.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
                               </span>
-                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.title)}</span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option.label)}</span>
                               <span className="text-xs text-[#68747a]">₱{option.pricePhp} {t('per mug')}</span>
                             </button>
                           );
@@ -1520,46 +1673,48 @@ export function InquiryForm({
                       </div>
                     ) : field.key === 'keychainDimensions' && isKeychainOrder ? (
                       <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
-                        {KEYCHAIN_SIZE_OPTIONS.map((option) => {
-                          const selected = fieldValue === option.value;
+                        {keychainImageOptions.map((option) => {
+                          const selected = fieldValue === option.label;
                           return (
                             <button
-                              key={option.value}
+                              key={option.id}
                               type="button"
-                              aria-label={`${t('Select keychain size')} ${option.value}`}
+                              aria-label={`${t('Select keychain size')} ${option.label}, ₱${option.pricePhp}`}
                               aria-pressed={selected}
                               aria-invalid={Boolean(fieldError)}
                               aria-describedby={fieldError ? `${fieldId}-error` : undefined}
-                              onClick={() => handleServiceFieldChange(field.key, option.value)}
+                              onClick={() => handleServiceFieldChange(field.key, option.label)}
                               className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
                             >
                               <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
-                                <img src={option.image} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
+                                <img src={option.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
                               </span>
-                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{option.value}</span>
+                              <span className={`text-sm font-semibold ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{option.label}</span>
+                              <span className="text-[11px] text-[#68747a]">₱{option.pricePhp} {t('per item')}</span>
                             </button>
                           );
                         })}
                       </div>
                     ) : field.key === 'engravingItem' && isLaserEngravingOrder ? (
                       <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby={`${fieldId}-label`}>
-                        {LASER_ENGRAVING_ITEMS.map((item) => {
-                          const selected = laserEngravingItem === item.value;
+                        {engravingImageOptions.map((item) => {
+                          const selected = laserEngravingItem === item.label;
                           return (
                             <button
-                              key={item.value}
+                              key={item.id}
                               type="button"
-                              aria-label={`${t('Select item to engrave')}: ${t(item.value)}`}
+                              aria-label={`${t('Select item to engrave')}: ${t(item.label)}, ₱${item.pricePhp}`}
                               aria-pressed={selected}
                               aria-invalid={Boolean(fieldError)}
                               aria-describedby={fieldError ? `${fieldId}-error` : undefined}
-                              onClick={() => handleServiceFieldChange(field.key, item.value)}
+                              onClick={() => handleServiceFieldChange(field.key, item.label)}
                               className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
                             >
                               <span className="flex h-[4.6rem] w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
-                                <img src={item.image} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
+                                <img src={item.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full object-contain" />
                               </span>
-                              <span className={`text-xs font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(item.value)}</span>
+                              <span className={`text-xs font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(item.label)}</span>
+                              <span className="text-[11px] text-[#68747a]">₱{item.pricePhp} {t('per item')}</span>
                             </button>
                           );
                         })}
@@ -1583,6 +1738,7 @@ export function InquiryForm({
                                 <img src={template.imageSrc} alt="" aria-hidden="true" className="h-full max-w-full rounded-md object-contain" />
                               </span>
                               <span className={`text-sm font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{template.name}</span>
+                              <span className="text-[11px] text-[#68747a]">₱{template.pricePhp ?? selectedService.basePricePhp ?? 0} {t('per item')}</span>
                             </button>
                           );
                         })}
@@ -1591,6 +1747,7 @@ export function InquiryForm({
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-labelledby={`${fieldId}-label`}>
                         {field.options?.map((option, index) => {
                           const selected = fieldValue === option;
+                          const imageOption = magnetImageOptions.find((item) => item.label === option);
                           return (
                             <button
                               key={`${option}-${index}`}
@@ -1603,9 +1760,10 @@ export function InquiryForm({
                               className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] ${selected ? 'border-[#0799bf] bg-[#eaf8fc] shadow-[0_0_0_1px_rgba(7,153,191,0.14)]' : 'border-[#dedede] bg-white hover:border-[#9ccbd9] hover:bg-[#f8fcfd]'} ${fieldError ? 'border-[#C8004B]' : ''}`}
                             >
                               <span className="flex h-20 w-full items-center justify-center overflow-hidden rounded-lg bg-[#f7fafb] p-1">
-                                <MagnetStyleArtwork styleName={option} variantIndex={index} />
+                                <MagnetStyleImagePreview styleName={option} variantIndex={index} imageSrc={imageOption?.imageSrc} defaultImageSrc={imageOption?.defaultImageSrc} />
                               </span>
                               <span className={`text-sm font-semibold leading-tight ${selected ? 'text-[#087fa1]' : 'text-[#303030]'}`}>{t(option)}</span>
+                              {imageOption && <span className="text-[10px] text-[#68747a]">₱{imageOption.pricePhp} {t('per item')}</span>}
                             </button>
                           );
                         })}
@@ -1675,7 +1833,10 @@ export function InquiryForm({
         )}
 
         {showServiceOrderFields && !isMugOrder && selectedService && (
-          <section className={`${mugOrderCardClass} space-y-3`} aria-labelledby={`service-design-title-${mode}`}>
+          <section
+            className={`${mugOrderCardClass} space-y-3 ${artworkField && serviceFieldErrors[artworkField.key] ? 'border-[#C8004B] ring-1 ring-[#C8004B]/20' : ''}`}
+            aria-labelledby={`service-design-title-${mode}`}
+          >
             <header>
               <h3 id={`service-design-title-${mode}`} className="text-sm font-semibold text-[#222222]">{t(artworkField?.label ?? (isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload image or file'))}{!artworkUploadIsRequired && <span className="ml-2 text-xs font-normal text-[#6b7280]">{t('Optional')}</span>}</h3>
               {artworkField?.helperText && <p id={`service-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
@@ -1697,8 +1858,8 @@ export function InquiryForm({
                   <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t(emptyArtworkPrompt)}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
-                  <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose a file')}</button>
+                  <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
+                  <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose a file')}</button>
                   {uploadedDesign && <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
                 </div>
               </div>
@@ -1721,18 +1882,18 @@ export function InquiryForm({
                   <p className="text-sm font-medium text-[#333333]">{t('Product preview attached to request')}</p>
                   <p className="mt-1 text-xs text-[#6b7280]">{t(emptyArtworkPrompt)}</p>
                 </div>
-                <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
+                <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
+                <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
                   <Upload size={16} aria-hidden="true" />{t('Choose an image')}
                 </button>
-                {canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}
+                {canUploadDocuments && <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}
               </div>
             )}
             {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
-            {artworkField && serviceFieldErrors[artworkField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
+            {artworkField && serviceFieldErrors[artworkField.key] && <p id={`service-order-${mode}-${artworkField.key}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`service-order-${mode}-${documentPrintDetailsField.key}`} className="text-sm font-semibold text-[#222222]">
@@ -1746,11 +1907,12 @@ export function InquiryForm({
                   value={activeServiceFieldValues[documentPrintDetailsField.key] ?? ''}
                   onChange={(event) => handleServiceFieldChange(documentPrintDetailsField.key, event.target.value)}
                   aria-invalid={Boolean(serviceFieldErrors[documentPrintDetailsField.key])}
+                  aria-describedby={serviceFieldErrors[documentPrintDetailsField.key] ? `service-order-${mode}-${documentPrintDetailsField.key}-error` : undefined}
                   placeholder={documentPrintDetailsField.placeholder ? t(documentPrintDetailsField.placeholder) : undefined}
                   className={`min-h-24 w-full rounded-[10px] border bg-[#FEFEFE] px-4 py-3 text-sm leading-6 text-black placeholder:text-[#9CA3AF] focus:border-[#0799bf] focus:outline-none focus:ring-2 focus:ring-[#0799bf]/20 ${serviceFieldErrors[documentPrintDetailsField.key] ? 'border-[#C8004B]' : 'border-[#DCDCDC]'}`}
                 />
                 {documentPrintDetailsField.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(documentPrintDetailsField.helperText)}</p>}
-                {serviceFieldErrors[documentPrintDetailsField.key] && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[documentPrintDetailsField.key] ?? '')}</p>}
+                {serviceFieldErrors[documentPrintDetailsField.key] && <p id={`service-order-${mode}-${documentPrintDetailsField.key}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[documentPrintDetailsField.key] ?? '')}</p>}
               </div>
             )}
           </section>
@@ -1796,6 +1958,16 @@ export function InquiryForm({
             </div>
             <p className="text-xs text-[var(--ink-muted)]">{t('You can confirm the final quantity with the shop.')}</p>
           </div>
+        )}
+
+        {showServiceOrderFields && !isMugOrder && !isDocumentPrintingOrder && selectedOptionLabel && selectedOptionUnitPrice !== undefined && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE8ED] bg-[#F8FBFC] px-4 py-3 text-sm" aria-live="polite" aria-label={t('Selected option estimate')}>
+            <div className="min-w-0">
+              <p className="font-semibold text-[#222222]">{t(selectedOptionLabel)}</p>
+              <p className="mt-1 text-xs text-[#6b7280]">{imageOptionQuantity} × ₱{selectedOptionUnitPrice}</p>
+            </div>
+            <p className="shrink-0 font-bold tabular-nums text-[#087fa1]">₱{imageOptionEstimatedTotal.toLocaleString('en-PH')}</p>
+          </section>
         )}
 
         {!isMugOrder && !showServiceOrderFields && <div className="flex flex-col gap-2">
@@ -1844,29 +2016,11 @@ export function InquiryForm({
                   <p className="text-xs leading-5 text-[#6b7280]">{t('No payment is due when you send this request.')}</p>
                 </div>
                 <div className="flex flex-col gap-2">
-                  <label htmlFor={`service-fulfillment-${mode}`} className="text-sm font-semibold text-[#222222]">{t('Delivery or pick-up')}</label>
-                  <ContainedDropdown
-                    id={`service-fulfillment-${mode}`}
-                    name="fulfillmentMethod"
-                    value={effectiveFulfillmentMethod}
-                    onChange={(nextValue) => setFulfillmentMethod(nextValue as 'delivery' | 'pickup')}
-                    options={[
-                      ...(isDeliveryAvailable ? [{ value: 'delivery', label: t('Delivery') }] : []),
-                      { value: 'pickup', label: t('Pick-up') },
-                    ]}
-                    className={inputClass(false)}
-                  />
-                  {!isDeliveryAvailable && (
-                    <p className="text-xs font-medium leading-5 text-[#b42318]">
-                      {selectedSavedAddress
-                        ? t('Delivery is available only in Andili, Mawab. This address can only use pick-up.')
-                        : t('Choose a saved address in Andili, Mawab to enable delivery.')}
-                    </p>
-                  )}
+                  {renderFulfillmentChoices()}
                 </div>
               </div>
             </section>
-            {effectiveFulfillmentMethod === 'delivery' && (
+            {effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable && (
               <div className={`${mugOrderCardClass} flex items-center justify-between gap-4`}>
                 <div>
                   <p className="text-sm font-semibold text-[#222222]">{t('Estimated delivery fee')}</p>
@@ -1878,78 +2032,85 @@ export function InquiryForm({
           </>
         )}
 
-        {showAddressControl && (!isMugOrder || effectiveFulfillmentMethod === 'delivery' || !isDeliveryAvailable) && (
+        {showAddressControl && effectiveFulfillmentMethod === 'delivery' && (
           <div className="flex flex-col gap-2">
             <p className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ink-strong)]">
               <MapPin className="h-4 w-4 text-[#1683a2]" aria-hidden="true" />
               {t('Delivery Address')}
             </p>
-            <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-              {selectedSavedAddress ? (
-                <button
-                  type="button"
-                  onClick={() => setAddressChooserOpen(true)}
-                  disabled={effectiveFulfillmentMethod !== 'delivery'}
-                  aria-label={`${t('Delivery Address')}: ${typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}. ${t('Change')}`}
-                  aria-haspopup="dialog"
-                  className="grid w-full min-w-0 appearance-none gap-3 rounded-lg border-0 bg-transparent p-0 text-left font-[inherit] text-inherit disabled:cursor-default disabled:opacity-100 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4 enabled:cursor-pointer enabled:transition-colors enabled:hover:bg-white/60 enabled:focus-visible:outline enabled:focus-visible:outline-2 enabled:focus-visible:outline-offset-2 enabled:focus-visible:outline-[#0799bf]"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-[var(--ink-strong)]">
-                      {draft.customerName || customerSession?.fullName || t('Customer')}
-                    </span>
-                    {selectedDeliveryPhone && (
-                      <span className="mt-1 block text-sm text-[var(--ink-muted)]">
-                        {formatPhAddressPhone(selectedDeliveryPhone)}
+            <div className={`rounded-xl border bg-[var(--surface-soft)] p-4 ${deliveryAddressError ? 'border-[#C8004B] ring-1 ring-[#C8004B]/20' : 'border-[var(--line)]'}`}>
+              {customerSession ? (
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                  {selectedSavedAddress ? (
+                    <button
+                      type="button"
+                      onClick={() => setAddressChooserOpen(true)}
+                      aria-invalid={Boolean(deliveryAddressError)}
+                      aria-describedby={deliveryAddressError ? `delivery-address-error-${mode}` : undefined}
+                      aria-label={`${t('Delivery Address')}: ${typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}. ${t('Change')}`}
+                      aria-haspopup="dialog"
+                      className="grid w-full min-w-0 appearance-none gap-3 rounded-lg border-0 bg-transparent p-0 text-left font-[inherit] text-inherit cursor-pointer transition-colors hover:bg-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,2fr)_auto] sm:items-center sm:gap-4"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-[var(--ink-strong)]">
+                          {draft.customerName || customerSession.fullName || t('Customer')}
+                        </span>
+                        {selectedDeliveryPhone && (
+                          <span className="mt-1 block text-sm text-[var(--ink-muted)]">
+                            {formatPhAddressPhone(selectedDeliveryPhone)}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  <span className="min-w-0 break-words text-sm leading-5 text-[var(--ink-strong)]">
-                    {typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}
-                  </span>
-                  {selectedAddressIndex === 0 && (
-                    <span className="w-fit rounded-md border border-[#1683a2]/30 bg-[#38BDF8]/15 px-2 py-1 text-xs font-semibold text-[#087da5]">
-                      {t('Default')}
-                    </span>
+                      <span className="min-w-0 break-words text-sm leading-5 text-[var(--ink-strong)]">
+                        {typeof selectedSavedAddress === 'string' ? selectedSavedAddress : selectedSavedAddress.address}
+                      </span>
+                      {selectedAddressIndex === 0 && (
+                        <span className="w-fit rounded-md border border-[#1683a2]/30 bg-[#38BDF8]/15 px-2 py-1 text-xs font-semibold text-[#087da5]">
+                          {t('Default')}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
                   )}
-                </button>
-              ) : (
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-                  <p className="min-w-0 text-sm text-[var(--ink-muted)]">{t('No saved address selected.')}</p>
-                  {customerAddresses.length === 0 && (
-                    customerSession ? (
-                      <button
-                        type="button"
-                        onClick={() => setAddingAddress(true)}
-                        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        {t('Add Address')}
-                      </button>
-                    ) : (
-                      <Link
-                        to="/login"
-                        state={{ returnTo: location.pathname, returnState: location.state }}
-                        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        {t('Add Address')}
-                      </Link>
-                    )
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => customerAddresses.length > 0 ? setAddressChooserOpen(true) : setAddingAddress(true)}
+                    aria-invalid={Boolean(deliveryAddressError)}
+                    aria-describedby={deliveryAddressError ? `delivery-address-error-${mode}` : undefined}
+                    className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+                  >
+                    {customerAddresses.length > 0 ? t('Change') : <><Plus className="h-4 w-4" aria-hidden="true" />{t('Add Address')}</>}
+                  </button>
                 </div>
-              )}
-              {customerAddresses.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAddressChooserOpen(true)}
-                  className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-[#1683a2]/30 bg-white px-4 text-sm font-semibold text-[#087da5] transition-colors hover:border-[#1683a2] hover:bg-[#38BDF8]/10"
-                >
-                  {t('Change')}
-                </button>
+              ) : (
+                <label htmlFor={`guest-delivery-address-${mode}`} className="block text-sm font-semibold text-[var(--ink-strong)]">
+                  {t('Enter delivery address')}
+                  <textarea
+                    id={`guest-delivery-address-${mode}`}
+                    name="deliveryAddress"
+                    rows={3}
+                    maxLength={500}
+                    value={typedDeliveryAddress}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setTypedDeliveryAddress(value);
+                      if (isAndiliAddress(value)) setDeliveryAddressError(null);
+                      setSubmitError(null);
+                    }}
+                    aria-invalid={Boolean(deliveryAddressError)}
+                    aria-describedby={deliveryAddressError ? `delivery-address-error-${mode}` : `delivery-address-help-${mode}`}
+                    placeholder={t('House number, street, barangay, Andili, Mawab')}
+                    className={`mt-1.5 min-h-24 w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-[#303030] outline-none transition-colors focus:border-[#0799bf] focus:ring-2 focus:ring-[#0799bf]/20 ${deliveryAddressError ? 'border-[#C8004B]' : 'border-[#dedede]'}`}
+                  />
+                  {!deliveryAddressError && <span id={`delivery-address-help-${mode}`} className="mt-1 block text-xs font-normal leading-5 text-[var(--ink-muted)]">{t('Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.')}</span>}
+                </label>
               )}
             </div>
-            {!customerSession && <p className="text-xs text-[var(--ink-muted)]">{t('Sign in to save addresses.')}</p>}
+            {deliveryAddressError && <p id={`delivery-address-error-${mode}`} role="alert" className="text-xs font-medium leading-5 text-[#A3003D]">{deliveryAddressError}</p>}
+            {customerSession && selectedSavedAddress && !isDeliveryAvailable && (
+              <p role="status" className="text-xs font-medium leading-5 text-[#b42318]">{t('Delivery is available only in Andili, Mawab. This address can only use pick-up.')}</p>
+            )}
           </div>
         )}
 
@@ -1962,7 +2123,7 @@ export function InquiryForm({
               </div>
               <span className="font-semibold tabular-nums text-[#087fa1]">₱{mugEstimatedTotal.toLocaleString('en-PH')}</span>
             </div>
-            {effectiveFulfillmentMethod === 'delivery' && (
+            {effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable && (
               <div className="flex items-center justify-between gap-4 border-t border-[#e5e7eb] pt-3">
                 <div>
                   <p className="font-medium text-[#333333]">{t('Shipping fee')}</p>
@@ -2025,7 +2186,7 @@ export function InquiryForm({
           )}
           <button
             type="submit"
-            disabled={isSaving || (Boolean(submitText && showServiceOrderFields && !isContact) && !isRequestFormComplete)}
+            disabled={isSaving}
             className={`${submitClassName ?? 'btn-lime-clean w-full'} ${submitText && !isContact ? 'sm:w-1/2' : ''} disabled:cursor-not-allowed disabled:opacity-60 ${isSaving ? 'cursor-wait' : ''}`}
           >
             {t(isSaving ? 'Saving request…' : existingInquiry ? 'Save changes' : submitText ?? (isContact ? 'Send message' : 'Submit order request'))}
@@ -2080,6 +2241,12 @@ export function InquiryForm({
                   <dt className="text-xs font-medium text-[#6b7280]">{t(isDocumentPrintingOrder ? 'Number of copies' : 'Quantity')}</dt>
                   <dd className="mt-1 text-sm font-semibold text-[#222222]">{reviewPayload.quantity ?? 1}</dd>
                 </div>
+                {!isMugOrder && selectedOptionLabel && selectedOptionUnitPrice !== undefined && (
+                  <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                    <dt className="text-xs font-medium text-[#6b7280]">{t('Selected option')}</dt>
+                    <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(selectedOptionLabel)} · ₱{selectedOptionUnitPrice} × {reviewPayload.quantity ?? 1} = ₱{(selectedOptionUnitPrice * (reviewPayload.quantity ?? 1)).toLocaleString('en-PH')}</dd>
+                  </div>
+                )}
                 {!isContact && (
                   <>
                     <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
@@ -2127,7 +2294,7 @@ export function InquiryForm({
                     <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
                       <dt className="text-xs font-medium text-[#6b7280]">{t('Mug Packaging')}</dt>
                       <dd className="mt-1 text-sm font-semibold text-[#222222]">
-                        {t(mugPackaging === 'no-box' ? 'No Box' : 'With Box')} · ₱{mugPricePerUnit} {t('per mug')}
+                        {t(selectedMugOption?.label ?? '')} · ₱{mugPricePerUnit} {t('per mug')}
                       </dd>
                     </div>
                     <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
@@ -2142,20 +2309,16 @@ export function InquiryForm({
                     </div>
                   </>
                 )}
-                {showAddressControl && selectedSavedAddress && effectiveFulfillmentMethod === 'delivery' && (
+                {showAddressControl && reviewDeliveryAddress && effectiveFulfillmentMethod === 'delivery' && (
                   <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3 sm:col-span-2">
                     <dt className="text-xs font-medium text-[#6b7280]">{t('Delivery Address')}</dt>
-                    <dd className="mt-1 break-words text-sm font-medium text-[#333333]">
-                      {typeof selectedSavedAddress === 'string'
-                        ? selectedSavedAddress
-                        : `${selectedSavedAddress.label} · ${selectedSavedAddress.address}`}
-                    </dd>
+                    <dd className="mt-1 break-words text-sm font-medium text-[#333333]">{reviewDeliveryAddress}</dd>
                   </div>
                 )}
                 {!isMugOrder && !isDocumentPrintingOrder && selectedService && (
                   <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
                     <dt className="text-xs font-medium text-[#6b7280]">{t('Price guide')}</dt>
-                    <dd className="mt-1 text-sm font-semibold text-[#222222]">{t(selectedService.id === 'document-printing' ? '₱5–₱10 per page' : selectedService.pricePhp)}</dd>
+                    <dd className="mt-1 text-sm font-semibold text-[#222222]">{selectedOptionUnitPrice !== undefined ? `₱${selectedOptionUnitPrice} ${t('per item')}` : t(selectedService.id === 'document-printing' ? '₱5–₱10 per page' : selectedService.pricePhp)}</dd>
                   </div>
                 )}
               </dl>
@@ -2193,7 +2356,7 @@ export function InquiryForm({
                   </p>
                 </div>
               )}
-              {showServiceOrderFields && !isMugOrder && effectiveFulfillmentMethod === 'delivery' && (
+        {showServiceOrderFields && !isMugOrder && effectiveFulfillmentMethod === 'delivery' && isDeliveryAvailable && (
                 <div className="rounded-xl border border-[#d7e1e7] bg-white p-4">
                   <div className="flex items-center justify-between gap-4">
                     <div>
@@ -2287,6 +2450,9 @@ export function InquiryForm({
                     aria-pressed={isSelected}
                     onClick={() => {
                       setSelectedAddressIndex(index);
+                      setDeliveryAddressError(isAndiliAddress(address)
+                        ? null
+                        : t('Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.'));
                       setAddressChooserOpen(false);
                     }}
                     className={`flex w-full items-start justify-between gap-4 rounded-xl border p-4 text-left transition-colors ${isSelected ? 'border-[#1683a2] bg-[#38BDF8]/10' : 'border-[var(--line)] bg-white hover:bg-[var(--surface-soft)]'}`}

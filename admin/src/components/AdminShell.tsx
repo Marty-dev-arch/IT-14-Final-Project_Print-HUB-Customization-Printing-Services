@@ -120,6 +120,9 @@ export function AdminShell() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationInquiries, setNotificationInquiries] = useState<InquiryItem[]>([]);
   const [orderRequestCount, setOrderRequestCount] = useState(0);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const mobileDrawerCloseButtonRef = useRef<HTMLButtonElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
 
@@ -162,6 +165,52 @@ export function AdminShell() {
   }, []);
 
   useEffect(() => {
+    if (!mobileOpen) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    mobileDrawerCloseButtonRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      const drawerItems = Array.from(mobileDrawerRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? []);
+      const profileItems = Array.from(document.getElementById('admin-profile-actions')?.querySelectorAll<HTMLElement>(focusableSelector) ?? []);
+      const focusableItems = [...drawerItems, ...profileItems].filter((item) => item.getClientRects().length > 0);
+      if (focusableItems.length === 0) {
+        event.preventDefault();
+        mobileDrawerRef.current?.focus();
+        return;
+      }
+
+      const activeIndex = focusableItems.indexOf(document.activeElement as HTMLElement);
+      if (activeIndex < 0) {
+        event.preventDefault();
+        focusableItems[event.shiftKey ? focusableItems.length - 1 : 0]?.focus();
+      } else if (event.shiftKey && activeIndex === 0) {
+        event.preventDefault();
+        focusableItems[focusableItems.length - 1]?.focus();
+      } else if (!event.shiftKey && activeIndex === focusableItems.length - 1) {
+        event.preventDefault();
+        focusableItems[0]?.focus();
+      }
+    };
+
+    const closeDrawerOnDesktopResize = () => {
+      if (window.matchMedia('(min-width: 1024px)').matches) setMobileOpen(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', closeDrawerOnDesktopResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', closeDrawerOnDesktopResize);
+      document.body.style.overflow = previousBodyOverflow;
+      if (window.matchMedia('(max-width: 1023px)').matches) mobileMenuButtonRef.current?.focus();
+    };
+  }, [mobileOpen]);
+
+  useEffect(() => {
     if (stage !== 'authenticated' || !admin?.id) return;
 
     let active = true;
@@ -173,7 +222,9 @@ export function AdminShell() {
         ]);
         if (active) {
           setNotificationInquiries([...messages.inquiries, ...requests.inquiries]);
-          setOrderRequestCount(requests.inquiries.length);
+          setOrderRequestCount(requests.inquiries.filter((inquiry) =>
+            inquiry.status === 'Pending' || inquiry.status === 'Answered',
+          ).length);
         }
       } catch {
         // Keep the last notification snapshot available while the API reconnects.
@@ -285,9 +336,9 @@ export function AdminShell() {
     setProfileMenuOpen(true);
   }
 
-  const renderSidebarInner = (iconOnly = collapsed) => (
+  const renderSidebarInner = (iconOnly = collapsed, showBrand = true) => (
     <>
-      <div className={`flex gap-2 py-2 ${iconOnly ? 'flex-col items-center px-2' : 'items-center justify-between px-2'}`}>
+      {showBrand && <div className={`flex gap-2 py-2 ${iconOnly ? 'flex-col items-center px-2' : 'items-center justify-between px-2'}`}>
         <Link to="/dashboard" title="Print HUB" aria-label="Print HUB dashboard" className={`flex min-w-0 ${iconOnly ? 'w-full justify-center' : 'items-center gap-2'}`}>
           <img
             src="/rj-print-hub-logo.png"
@@ -298,9 +349,9 @@ export function AdminShell() {
             Print HUB
           </span>}
         </Link>
-      </div>
+      </div>}
 
-      <nav aria-label="Administrator navigation" className={`mt-5 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto ${iconOnly ? 'px-1' : 'px-2'}`}>
+      <nav aria-label="Administrator navigation" className={`mt-5 min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto ${iconOnly ? 'px-1' : 'px-2'}`}>
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const badgeCount = item.to === '/order-request'
@@ -399,7 +450,7 @@ export function AdminShell() {
         {unreadMessageCount > 0 ? `${unreadMessageCount} unread message conversation${unreadMessageCount === 1 ? '' : 's'}.` : 'No unread message conversations.'}
       </div>
       {/* Mobile Header */}
-      <div className="flex items-center justify-between border-b border-[#DCE8ED] bg-white/95 px-4 py-3 backdrop-blur-xl lg:hidden">
+      <div inert={mobileOpen} className={`${mobileOpen ? 'invisible' : 'flex'} items-center justify-between border-b border-[#DCE8ED] bg-white/95 px-4 py-3 backdrop-blur-xl lg:hidden`}>
         <div className="flex items-center gap-3">
           <img
             src="/rj-print-hub-logo.png"
@@ -410,10 +461,12 @@ export function AdminShell() {
         </div>
         <button
           type="button"
+          ref={mobileMenuButtonRef}
           onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label="Toggle admin navigation"
+          aria-label={mobileOpen ? 'Close administrator navigation' : 'Open administrator navigation'}
           aria-expanded={mobileOpen}
           aria-controls="admin-mobile-navigation"
+          aria-haspopup="dialog"
           className="flex h-11 w-11 items-center justify-center rounded-xl text-[#151515] hover:bg-[#F5FAFC] cursor-pointer"
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -436,17 +489,46 @@ export function AdminShell() {
         </button>
       </aside>
 
-      {/* Mobile Drawer */}
-      <aside
-        id="admin-mobile-navigation"
-        className={`${mobileOpen ? 'block' : 'hidden'} max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-[#DCE8ED] bg-white py-4 shadow-[0_12px_24px_rgba(21,33,39,0.08)] lg:hidden`}
+      {/* Mobile navigation drawer overlays the page instead of taking layout space. */}
+      {mobileOpen && <div
+        className="fixed inset-0 z-[100] bg-[#152127]/45 backdrop-blur-sm lg:hidden"
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) setMobileOpen(false);
+        }}
       >
-        {renderSidebarInner(false)}
-      </aside>
+        <aside
+          id="admin-mobile-navigation"
+          ref={mobileDrawerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Administrator navigation"
+          tabIndex={-1}
+          className="admin-mobile-drawer-enter absolute inset-y-0 start-0 flex w-[min(20rem,88vw)] max-w-full flex-col overflow-hidden border-e border-[#DCE8ED] bg-white shadow-[0_20px_48px_rgba(21,33,39,0.2)]"
+        >
+          <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#DCE8ED] px-4">
+            <Link to="/dashboard" onClick={() => setMobileOpen(false)} aria-label="Print HUB dashboard" className="flex min-w-0 items-center gap-2">
+              <img src="/rj-print-hub-logo.png" alt="Print HUB" className="h-10 w-[68px] shrink-0 object-contain" />
+              <span className="truncate text-lg font-bold tracking-tight text-[#151515]">Print HUB</span>
+            </Link>
+            <button
+              type="button"
+              ref={mobileDrawerCloseButtonRef}
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close administrator navigation"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#151515] transition-colors hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain py-3">
+            {renderSidebarInner(false, false)}
+          </div>
+        </aside>
+      </div>}
 
       {/* Warm, open dashboard workspace */}
-      <main id="admin-main-content" tabIndex={-1} className={`admin-main-canvas min-w-0 flex-1 flex flex-col px-5 pb-8 sm:px-8 lg:px-9 ${location.pathname === '/messages' ? 'min-h-0 overflow-hidden' : ''}`}>
-        <header className="relative z-20 flex min-h-[78px] flex-wrap items-center justify-between gap-4 border-b border-[#DCE8ED] py-4">
+      <main id="admin-main-content" inert={mobileOpen} tabIndex={-1} className={`admin-main-canvas min-w-0 flex-1 flex flex-col px-4 pb-6 sm:px-8 sm:pb-8 lg:px-9 ${location.pathname === '/messages' ? 'min-h-0 overflow-hidden' : ''}`}>
+        <header className="relative z-20 flex min-h-[68px] flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-[#DCE8ED] py-3 sm:min-h-[78px] sm:gap-4 sm:py-4">
           <div className="flex min-w-0 flex-col text-sm text-[#667982]">
             <span className="font-semibold text-[#151515]">{currentPage?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Dashboard')}</span>
             {location.pathname === '/dashboard' && (
@@ -629,14 +711,14 @@ export function AdminShell() {
           <button
             type="button"
             aria-label="Close profile actions"
-            className="fixed inset-0 z-[60] cursor-default bg-[#152127]/45 backdrop-blur-sm"
+            className={`fixed inset-0 ${mobileOpen ? 'z-[110]' : 'z-[60]'} cursor-default bg-[#152127]/45 backdrop-blur-sm`}
             onClick={() => setProfileMenuOpen(false)}
           />
           <div
             id="admin-profile-actions"
             role="menu"
             aria-label="Profile actions"
-            className="fixed z-[61] rounded-[20px] border border-[#DCE8ED] bg-white p-3 text-[#151515] shadow-[0_16px_48px_rgba(21,33,39,0.16)]"
+            className={`fixed ${mobileOpen ? 'z-[111]' : 'z-[61]'} rounded-[20px] border border-[#DCE8ED] bg-white p-3 text-[#151515] shadow-[0_16px_48px_rgba(21,33,39,0.16)]`}
             style={{ left: profileCardPosition.left, top: profileCardPosition.top, width: profileCardPosition.width }}
           >
             <div className="flex items-center gap-3 px-2 py-2">

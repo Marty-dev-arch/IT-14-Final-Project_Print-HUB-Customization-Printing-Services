@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star } from 'lucide-react';
+import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { SERVICE_BY_ID } from '../data/services';
 import { apiUrl } from '../lib/api';
 import type { ServiceReview } from '../types/domain';
 import { ScrollReveal } from './ScrollReveal';
@@ -19,12 +19,9 @@ function formatReviewDate(value: string, language: 'en' | 'tl'): string {
   });
 }
 
-function getServiceName(serviceId: string): string {
-  return SERVICE_BY_ID[serviceId]?.serviceName ?? serviceId;
-}
-
 export function ReviewSlider() {
   const { language, t } = useLanguage();
+  const { services } = useAppStore();
   const [reviews, setReviews] = useState<ServiceReview[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
@@ -111,7 +108,7 @@ export function ReviewSlider() {
                   const review = reviews[itemIndex];
                   if (!review) return null;
                   const isHighlighted = review.id === highlightedId;
-                  const serviceName = getServiceName(review.serviceId);
+                  const serviceName = services.find((service) => service.id === review.serviceId)?.serviceName ?? review.serviceId;
 
                   return (
                     <button
