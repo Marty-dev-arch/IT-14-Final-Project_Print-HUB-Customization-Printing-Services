@@ -11,16 +11,19 @@ import { securityHeadersMiddleware } from './security/headers.js';
 export function createApp(customStore?: BackendStore, app: Express = express()): Express {
   const store = customStore ?? createStore();
 
-  const allowedOrigins = new Set(
-    [
-      process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:5173',
-      process.env.ADMIN_ORIGIN?.trim() || 'http://localhost:5174',
-      'https://rj-print-hub-customer.vercel.app',
-      'https://rj-print-hub-admin.vercel.app',
-      'https://rjhubprinting.com',
-      'https://admin.rjhubprinting.com',
-    ].filter(Boolean),
-  );
+  const configuredOrigins = [
+    process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:5173',
+    process.env.ADMIN_ORIGIN?.trim() || 'http://localhost:5174',
+  ].flatMap((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean));
+  const allowedOrigins = new Set([
+    ...configuredOrigins,
+    'https://rj-print-hub.vercel.app',
+    'https://rj-print-hub-customer.vercel.app',
+    'https://rj-print-hub-admin-xi.vercel.app',
+    'https://rj-print-hub-admin.vercel.app',
+    'https://rjhubprinting.com',
+    'https://admin.rjhubprinting.com',
+  ]);
 
   app.disable('x-powered-by');
   // Express uses these validators to return 304 responses when an admin
