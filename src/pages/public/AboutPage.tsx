@@ -18,11 +18,11 @@ const VALUE_ITEMS = [
 
 export function AboutPage() {
   const { t } = useLanguage();
-  const { publicInquiryCount } = useAppStore();
+  const { completedRequestCount } = useAppStore();
   const studioStats = [
     { value: '2023', label: 'Started in Mawab' },
     { value: '3 Years', label: 'Years Experience' },
-    { value: String(publicInquiryCount), label: 'Requests Received' },
+    { value: String(completedRequestCount), label: 'Requests Completed' },
     { value: '3', label: 'Skilled Members' },
   ] as const;
 
