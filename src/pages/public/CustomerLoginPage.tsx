@@ -688,11 +688,12 @@ export function CustomerLoginPage() {
                             id="customer-phone"
                             type="tel"
                             autoComplete="tel"
-                            inputMode="tel"
-                            maxLength={20}
+                            inputMode="numeric"
+                            maxLength={11}
+                            pattern="09[0-9]{9}"
                             required
                             value={phoneInput}
-                            onChange={(event) => { setPhoneInput(event.target.value); setAuthError(null); }}
+                            onChange={(event) => { setPhoneInput(event.target.value.replace(/\D/g, '').slice(0, 11)); setAuthError(null); }}
                             placeholder=" "
                             className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
                           />
