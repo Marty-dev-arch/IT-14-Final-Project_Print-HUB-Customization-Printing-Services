@@ -1988,6 +1988,19 @@ export class LocalFileStore implements BackendStore {
     return review;
   }
 
+  async updateServiceReview(
+    reviewId: string,
+    customerAccountId: string,
+    input: Pick<ServiceReviewRecord, 'rating' | 'reviewText' | 'photoUrls'>,
+  ): Promise<ServiceReviewRecord | null> {
+    const review = (this.data.serviceReviews ?? []).find((item) => item.id === reviewId && item.customerAccountId === customerAccountId);
+    if (!review) return null;
+    const updated: ServiceReviewRecord = { ...review, ...structuredClone(input) };
+    this.data.serviceReviews = (this.data.serviceReviews ?? []).map((item) => item.id === reviewId ? updated : item);
+    this.persist();
+    return updated;
+  }
+
   async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {
     return [...(this.data.blogPhotos ?? [])]
       .filter((photo) => !publishedOnly || photo.published)
@@ -4252,6 +4265,21 @@ export class SupabaseStore implements BackendStore {
       throw new Error('Unable to save your review. Please try again.');
     }
     return mapServiceReviewRow(data);
+  }
+
+  async updateServiceReview(
+    reviewId: string,
+    customerAccountId: string,
+    input: Pick<ServiceReviewRecord, 'rating' | 'reviewText' | 'photoUrls'>,
+  ): Promise<ServiceReviewRecord | null> {
+    const { data, error } = await this.db.from('service_reviews')
+      .update({ rating: input.rating, review_text: input.reviewText, photo_urls: input.photoUrls })
+      .eq('id', reviewId)
+      .eq('customer_account_id', customerAccountId)
+      .select('*')
+      .maybeSingle();
+    if (error) throw new Error('Unable to save your review. Please try again.');
+    return data ? mapServiceReviewRow(data) : null;
   }
 
   async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {

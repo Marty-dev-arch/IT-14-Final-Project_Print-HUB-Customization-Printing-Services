@@ -8,7 +8,7 @@ const MAX_PHOTOS = 3;
 const MAX_PHOTO_BYTES = 450 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-type ReviewPhoto = { name: string; dataUrl: string };
+type ReviewPhoto = { id: string; name: string; src: string; dataUrl?: string; existingUrl?: string };
 
 function readPhoto(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -24,19 +24,26 @@ function readPhoto(file: File): Promise<string> {
 export function VerifiedServiceReviewForm({
   inquiryId,
   serviceName,
+  existingReview,
   onCancel,
   onSubmitted,
 }: {
   inquiryId: string;
   serviceName: string;
+  existingReview?: ServiceReview;
   onCancel: () => void;
   onSubmitted: (review: ServiceReview) => void;
 }) {
   const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [rating, setRating] = useState(5);
-  const [reviewText, setReviewText] = useState('');
-  const [photos, setPhotos] = useState<ReviewPhoto[]>([]);
+  const [rating, setRating] = useState(existingReview?.rating ?? 5);
+  const [reviewText, setReviewText] = useState(existingReview?.reviewText ?? '');
+  const [photos, setPhotos] = useState<ReviewPhoto[]>(() => (existingReview?.photoUrls ?? []).map((url, index) => ({
+    id: `saved-${index}-${url}`,
+    name: `Review photo ${index + 1}`,
+    src: url,
+    existingUrl: url,
+  })));
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -59,7 +66,10 @@ export function VerifiedServiceReviewForm({
       }
     }
     try {
-      const nextPhotos = await Promise.all(files.map(async (file) => ({ name: file.name, dataUrl: await readPhoto(file) })));
+      const nextPhotos = await Promise.all(files.map(async (file, index) => {
+        const dataUrl = await readPhoto(file);
+        return { id: `new-${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`, name: file.name, src: dataUrl, dataUrl };
+      }));
       setPhotos((current) => [...current, ...nextPhotos]);
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : t('A photo could not be read. Please try again.'));
@@ -72,24 +82,25 @@ export function VerifiedServiceReviewForm({
     setError('');
     setSubmitting(true);
     try {
-      const response = await fetch(apiUrl('/api/service-reviews'), {
-        method: 'POST',
+      const response = await fetch(apiUrl(existingReview ? `/api/service-reviews/${encodeURIComponent(existingReview.id)}` : '/api/service-reviews'), {
+        method: existingReview ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           inquiryId,
           rating,
           reviewText,
-          photoDataUrls: photos.map((photo) => photo.dataUrl),
+          photoDataUrls: photos.flatMap((photo) => photo.dataUrl ? [photo.dataUrl] : []),
+          ...(existingReview ? { photoUrls: photos.flatMap((photo) => photo.existingUrl ? [photo.existingUrl] : []) } : {}),
         }),
       });
       const payload = await response.json().catch(() => ({})) as { review?: ServiceReview; error?: string };
       if (!response.ok || !payload.review) {
-        throw new Error(payload.error || t('Your review could not be submitted. Please try again.'));
+        throw new Error(payload.error || t(existingReview ? 'Your review could not be saved. Please try again.' : 'Your review could not be submitted. Please try again.'));
       }
       onSubmitted(payload.review);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : t('Your review could not be submitted. Please try again.'));
+      setError(submitError instanceof Error ? submitError.message : t(existingReview ? 'Your review could not be saved. Please try again.' : 'Your review could not be submitted. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +110,7 @@ export function VerifiedServiceReviewForm({
     <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 rounded-2xl border border-[#dce7eb] bg-[#f8fbfc] p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h4 className="text-sm font-bold text-[#17242b]">{t('Review order')} · {serviceName}</h4>
+          <h4 className="text-sm font-bold text-[#17242b]">{t(existingReview ? 'Edit your review' : 'Review order')} · {serviceName}</h4>
           <p className="mt-1 text-xs text-[#687b84]">{t('Your review is marked as a verified purchase.')}</p>
         </div>
         <button type="button" onClick={onCancel} disabled={submitting} aria-label="Close review form" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#dce7eb] bg-white text-[#687b84] hover:bg-[#f0f8fa] disabled:opacity-50"><X size={17} aria-hidden="true" /></button>
@@ -128,10 +139,10 @@ export function VerifiedServiceReviewForm({
         </button>
         <p className="mt-1.5 text-[11px] text-[#819098]">{t('Optional · JPG, PNG, or WebP · up to 3 photos, 450 KB each')}</p>
         {photos.length > 0 && <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {photos.map((photo, index) => <li key={`${photo.name}-${index}`} className="relative overflow-hidden rounded-xl border border-[#dce7eb] bg-white">
-            <img src={photo.dataUrl} alt={`Selected review photo: ${photo.name}`} className="aspect-square w-full object-cover" />
+          {photos.map((photo) => <li key={photo.id} className="relative overflow-hidden rounded-xl border border-[#dce7eb] bg-white">
+            <img src={photo.src} alt={photo.name} className="aspect-square w-full object-cover" />
             <span className="block truncate px-2 py-1.5 text-[10px] text-[#687b84]">{photo.name}</span>
-            <button type="button" onClick={() => setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index))} disabled={submitting} aria-label={`Remove ${photo.name}`} className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black disabled:opacity-50"><X size={14} aria-hidden="true" /></button>
+            <button type="button" onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))} disabled={submitting} aria-label={`${t('Remove photo')} ${photo.name}`} className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black disabled:opacity-50"><X size={14} aria-hidden="true" /></button>
           </li>)}
         </ul>}
       </div>
@@ -139,7 +150,7 @@ export function VerifiedServiceReviewForm({
       {error && <p role="alert" className="mt-3 rounded-xl border border-[#f2c5b9] bg-[#fff0ea] px-3 py-2.5 text-xs text-[#a63a27]">{error}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={submitting} className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#dce7eb] bg-white px-4 text-xs font-semibold text-[#526b78] hover:bg-[#f5fafc] disabled:opacity-50">{t('Cancel')}</button>
-        <button type="submit" disabled={submitting || reviewText.trim().length < 8} className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#0799bf] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-55">{submitting ? t('Submitting…') : t('Submit review')}</button>
+        <button type="submit" disabled={submitting || reviewText.trim().length < 8} className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#0799bf] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#087fa1] disabled:cursor-not-allowed disabled:opacity-55">{submitting ? t(existingReview ? 'Saving changes…' : 'Submitting…') : t(existingReview ? 'Save changes' : 'Submit review')}</button>
       </div>
     </form>
   );

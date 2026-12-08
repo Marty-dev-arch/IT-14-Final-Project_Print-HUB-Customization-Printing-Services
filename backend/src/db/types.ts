@@ -465,4 +465,9 @@ export interface BackendStore {
   listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]>;
   getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null>;
   createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord>;
+  updateServiceReview(
+    reviewId: string,
+    customerAccountId: string,
+    input: Pick<ServiceReviewRecord, 'rating' | 'reviewText' | 'photoUrls'>,
+  ): Promise<ServiceReviewRecord | null>;
 }

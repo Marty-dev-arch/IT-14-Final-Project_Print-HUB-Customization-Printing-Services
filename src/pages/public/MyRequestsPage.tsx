@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, ClipboardList, Clock3, FileText, RotateCcw, Star } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardList, Clock3, Eye, FileText, RotateCcw, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '../../components/StatusBadge';
 import { VerifiedServiceReviewForm } from '../../components/VerifiedServiceReviewForm';
@@ -14,6 +14,7 @@ type ReviewOrderEligibility = {
   referenceCode: string;
   reviewSubmitted: boolean;
   reviewSubmittedAt: string | null;
+  review?: ServiceReview;
 };
 
 type RequestStatusFilter = 'All' | 'Pending' | 'Processing' | 'Complete' | 'Cancelled';
@@ -266,7 +267,7 @@ export function MyRequestsPage() {
                     onReviewSubmitted={(review) => setReviewEligibility((current) => {
                       const eligible = current[inquiry.id];
                       if (!eligible) return current;
-                      return { ...current, [inquiry.id]: { ...eligible, reviewSubmitted: true, reviewSubmittedAt: review.createdAt } };
+                      return { ...current, [inquiry.id]: { ...eligible, reviewSubmitted: true, reviewSubmittedAt: review.createdAt, review } };
                     })}
                   />
                 ))}
@@ -340,9 +341,14 @@ function RequestCard({
         <div className="flex flex-wrap items-center justify-between gap-3">
           {reviewEligibility ? (
             reviewEligibility.reviewSubmitted ? (
-              <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-[#f2fbf5] px-3 py-2 text-xs font-semibold text-[#34734d]">
-                <Star size={15} className="fill-[#f5b82e] text-[#e5a91e]" aria-hidden="true" /> {t('Review submitted')}{reviewEligibility.reviewSubmittedAt ? ` · ${formatDate(reviewEligibility.reviewSubmittedAt, language)}` : ''}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-[#f2fbf5] px-3 py-2 text-xs font-semibold text-[#34734d]">
+                  <Star size={15} className="fill-[#f5b82e] text-[#e5a91e]" aria-hidden="true" /> {t('Review submitted')}{reviewEligibility.reviewSubmittedAt ? ` · ${formatDate(reviewEligibility.reviewSubmittedAt, language)}` : ''}
+                </p>
+                <button type="button" onClick={() => setShowReviewForm((open) => !open)} disabled={!reviewEligibility.review} aria-expanded={showReviewForm} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] disabled:cursor-not-allowed disabled:opacity-50">
+                  <Eye size={15} aria-hidden="true" /> {t(showReviewForm ? 'Close review' : 'View Review')}
+                </button>
+              </div>
             ) : (
               <button type="button" onClick={() => setShowReviewForm((open) => !open)} aria-expanded={showReviewForm} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc]">
                 <Star size={15} aria-hidden="true" /> {t(showReviewForm ? 'Close review' : 'Leave a review')}
@@ -364,9 +370,10 @@ function RequestCard({
             <RotateCcw size={15} aria-hidden="true" /> {t('Request Again')}
           </Link>}
         </div>
-        {reviewEligibility && !reviewEligibility.reviewSubmitted && showReviewForm && <VerifiedServiceReviewForm
+        {reviewEligibility && showReviewForm && <VerifiedServiceReviewForm
           inquiryId={inquiry.id}
           serviceName={t(serviceName ?? inquiry.serviceId)}
+          existingReview={reviewEligibility.reviewSubmitted ? reviewEligibility.review : undefined}
           onCancel={() => setShowReviewForm(false)}
           onSubmitted={(review) => {
             onReviewSubmitted?.(review);

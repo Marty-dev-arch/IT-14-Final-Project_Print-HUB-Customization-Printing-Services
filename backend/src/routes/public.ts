@@ -462,6 +462,90 @@ export function createPublicRouter(store: BackendStore): Router {
     }
   });
 
+  router.patch('/service-reviews/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Sign in with your verified customer account to edit a review.' });
+      return;
+    }
+
+    const limit = await enforceRateLimit(store, 'pub_service_review_update', [account.id, getClientIp(req)], 10, 3600);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({ error: 'You have saved several review updates recently. Please try again later.' });
+      return;
+    }
+
+    const reviewId = cleanText(req.params.id);
+    if (!isValidId(reviewId)) {
+      res.status(400).json({ error: 'That review could not be found.' });
+      return;
+    }
+    const existingReview = (await store.listCustomerServiceReviews(account.id)).find((review) => review.id === reviewId);
+    if (!existingReview) {
+      res.status(404).json({ error: 'That review could not be found in your account.' });
+      return;
+    }
+
+    const inquiry = await store.getInquiryById(existingReview.inquiryId, { includeAttachments: false });
+    if (!inquiry || inquiry.isCustomerArchived || !customerOwnsInquiry(account, inquiry)) {
+      res.status(404).json({ error: 'That order was not found in your account history.' });
+      return;
+    }
+    if (inquiry.status !== 'Completed' || inquiry.serviceId !== existingReview.serviceId) {
+      res.status(409).json({ error: 'This review can no longer be edited because its order is unavailable.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validationError = validateServiceReviewPayload({ ...body, inquiryId: existingReview.inquiryId });
+    if (validationError) {
+      res.status(400).json({ error: validationError });
+      return;
+    }
+
+    const retainedPhotoUrls: unknown = body.photoUrls === undefined ? existingReview.photoUrls : body.photoUrls;
+    if (
+      !Array.isArray(retainedPhotoUrls) ||
+      retainedPhotoUrls.length > 3 ||
+      retainedPhotoUrls.some((url) => typeof url !== 'string' || !existingReview.photoUrls.includes(url)) ||
+      new Set(retainedPhotoUrls).size !== retainedPhotoUrls.length
+    ) {
+      res.status(400).json({ error: 'Choose only photos already attached to this review.' });
+      return;
+    }
+    const existingPhotoUrlsToKeep = retainedPhotoUrls as string[];
+    const photoDataUrls = body.photoDataUrls as string[] | undefined ?? [];
+    if (existingPhotoUrlsToKeep.length + photoDataUrls.length > 3) {
+      res.status(400).json({ error: 'Upload up to 3 photos with your review.' });
+      return;
+    }
+
+    const uploadedPhotoUrls: string[] = [];
+    try {
+      for (const imageDataUrl of photoDataUrls) {
+        uploadedPhotoUrls.push(await store.savePublicImage('service-reviews', imageDataUrl));
+      }
+      const updatedReview = await store.updateServiceReview(existingReview.id, account.id, {
+        rating: Number(body.rating),
+        reviewText: cleanText(body.reviewText),
+        photoUrls: [...existingPhotoUrlsToKeep, ...uploadedPhotoUrls],
+      });
+      if (!updatedReview) {
+        await Promise.allSettled(uploadedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
+        res.status(404).json({ error: 'That review could not be found in your account.' });
+        return;
+      }
+      const removedPhotoUrls = existingReview.photoUrls.filter((url) => !existingPhotoUrlsToKeep.includes(url));
+      await Promise.allSettled(removedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
+      res.json({ review: publicServiceReviewPayload(updatedReview) });
+    } catch {
+      await Promise.allSettled(uploadedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
+      res.status(503).json({ error: 'Your review could not be saved. Check your connection and try again.' });
+    }
+  });
+
   router.post('/auth/email/signup', async (req, res) => {
     const ip = getClientIp(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -1859,6 +1943,7 @@ export function createPublicRouter(store: BackendStore): Router {
             referenceCode: inquiry.referenceCode,
             reviewSubmitted: Boolean(review),
             reviewSubmittedAt: review?.createdAt ?? null,
+            ...(review ? { review: publicServiceReviewPayload(review) } : {}),
           };
         }),
       });
