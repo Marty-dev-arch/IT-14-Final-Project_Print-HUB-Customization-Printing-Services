@@ -1591,6 +1591,7 @@ export class LocalFileStore implements BackendStore {
     senderRole: 'admin' | 'customer';
     responseText: string;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     nextStatus?: InquiryStatus;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
     const idx = this.data.inquiries.findIndex((i) => i.id === input.inquiryId);
@@ -1610,6 +1611,7 @@ export class LocalFileStore implements BackendStore {
       responseText: input.responseText.trim(),
       respondedAt: now,
       ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
+      ...(input.attachmentFileName ? { attachmentFileName: input.attachmentFileName } : {}),
     };
     const nextStatus: InquiryStatus = current.status === 'Completed'
       ? 'Completed'
@@ -3596,22 +3598,25 @@ export class SupabaseStore implements BackendStore {
     senderRole: 'admin' | 'customer';
     responseText: string;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     nextStatus?: InquiryStatus;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null> {
     const current = input.currentInquiry ?? await this.getInquiryById(input.inquiryId);
     if (!current) return null;
-    const insertResult = await this.db
-      .from('responses')
-      .insert({
-        ...(input.responseId ? { id: input.responseId } : {}),
-        inquiry_id: input.inquiryId,
-        admin_id: input.adminId,
-        sender_role: input.senderRole,
-        response_text: input.responseText.trim() || 'Sent attachment',
-        image_data_url: input.imageDataUrl ?? null,
-      })
-      .select('*')
-      .single();
+    const responseInsert = {
+      ...(input.responseId ? { id: input.responseId } : {}),
+      inquiry_id: input.inquiryId,
+      admin_id: input.adminId,
+      sender_role: input.senderRole,
+      response_text: input.responseText.trim() || 'Sent attachment',
+      image_data_url: input.imageDataUrl ?? null,
+      attachment_file_name: input.attachmentFileName ?? null,
+    };
+    let insertResult = await this.db.from('responses').insert(responseInsert).select('*').single();
+    if (isMissingAttachmentFileNameColumn(insertResult.error)) {
+      const { attachment_file_name: _legacyColumn, ...compatibleResponse } = responseInsert;
+      insertResult = await this.db.from('responses').insert(compatibleResponse).select('*').single();
+    }
     let inserted = insertResult.data;
     let insertError = insertResult.error;
     let duplicateResponse = false;

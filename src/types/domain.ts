@@ -228,6 +228,13 @@ export interface InquiryDraft {
   reservationFee?: number | null;
   imageDataUrl?: string;
   attachmentFileName?: string;
+  attachments?: InquiryAttachmentDraft[];
+}
+
+export interface InquiryAttachmentDraft {
+  id: string;
+  dataUrl: string;
+  fileName: string;
 }
 
 export interface ClientDraft {

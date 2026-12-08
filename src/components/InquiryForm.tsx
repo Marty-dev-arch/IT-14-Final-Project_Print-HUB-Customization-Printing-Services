@@ -18,7 +18,7 @@ import { getLaserEngravingItem } from '../data/laserEngravingItems';
 import { getServiceImageOptions, IMAGE_OPTION_FIELD_BY_SERVICE } from '../data/serviceImageOptions';
 import { getSintraBoardSizeImage } from '../data/sintraBoardSizeOptions';
 import { MagnetStyleImagePreview } from './MagnetStyleArtwork';
-import type { CustomerAddress, Inquiry, InquiryDraft, ValidationErrors } from '../types/domain';
+import type { CustomerAddress, Inquiry, InquiryAttachmentDraft, InquiryDraft, ValidationErrors } from '../types/domain';
 import { StatusBadge } from './StatusBadge';
 
 interface InquiryFormProps {
@@ -86,6 +86,16 @@ function createRequestSubmissionKey(): string {
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function createAttachmentId(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
@@ -261,9 +271,13 @@ export function InquiryForm({
   );
   const [typedDeliveryAddress, setTypedDeliveryAddress] = useState('');
   const [deliveryAddressError, setDeliveryAddressError] = useState<string | null>(null);
-  const [uploadedDesign, setUploadedDesign] = useState<{ dataUrl: string; name: string } | null>(null);
+  const [uploadedDesigns, setUploadedDesigns] = useState<InquiryAttachmentDraft[]>([]);
+  const uploadedDesign = uploadedDesigns[0]
+    ? { dataUrl: uploadedDesigns[0].dataUrl, name: uploadedDesigns[0].fileName, id: uploadedDesigns[0].id }
+    : null;
   const [activeInitialImageDataUrl, setActiveInitialImageDataUrl] = useState(initialImageDataUrl);
-  const [uploadError, setUploadError] = useState('');
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [isReadingUploads, setIsReadingUploads] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const documentUploadInputRef = useRef<HTMLInputElement>(null);
   const [selectedAddressIndex, setSelectedAddressIndex] = useState<number | null>(
@@ -452,9 +466,9 @@ export function InquiryForm({
       required: true,
       defaultValue: 'No Box',
     } : undefined);
-  const hasAttachedArtwork = [uploadedDesign?.dataUrl, draft.imageDataUrl, activeInitialImageDataUrl]
+  const hasAttachedArtwork = [...uploadedDesigns.map((attachment) => attachment.dataUrl), draft.imageDataUrl, activeInitialImageDataUrl]
     .some((imageDataUrl) => imageDataUrl?.startsWith('data:'));
-  const hasCustomerUpload = Boolean(uploadedDesign?.dataUrl);
+  const hasCustomerUpload = uploadedDesigns.length > 0;
   const artworkUploadIsRequired = Boolean(
     artworkField && isServiceOrderFieldRequired(artworkField, activeServiceFieldValues)
     && !(artworkField.requiredWithoutArtwork && hasAttachedArtwork),
@@ -633,8 +647,8 @@ export function InquiryForm({
       imageDataUrl: nextInitialImage,
     }));
     setActiveInitialImageDataUrl(nextInitialImage);
-    setUploadedDesign(null);
-    setUploadError('');
+    setUploadedDesigns([]);
+    setUploadErrors([]);
     setServiceFieldErrors({});
     setSubmitError(null);
     onServiceChange?.(serviceId);
@@ -759,10 +773,14 @@ export function InquiryForm({
     }
   }
 
-  function handleDesignUpload(file?: File, uploadKind: 'image' | 'file' = 'image') {
-    setUploadError('');
-    if (!file) return;
-    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  async function handleDesignUpload(files: FileList | File[] | undefined, uploadKind: 'image' | 'file' | 'mixed' = 'image') {
+    const selectedFiles = Array.from(files ?? []);
+    if (!selectedFiles.length) return;
+    if (isReadingUploads) {
+      if (uploadInputRef.current) uploadInputRef.current.value = '';
+      if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+      return;
+    }
     const imageTypeByExtension: Record<string, string> = {
       jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
       gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp',
@@ -776,63 +794,65 @@ export function InquiryForm({
     const supportedDocumentTypes = new Set(Object.values(documentTypeByExtension));
     const maxUploadMb = visibleServiceOrderFields.find((field) => field.kind === 'artwork')?.maxFileSizeMb ?? 5;
     const allowDocumentUploads = canUploadDocuments;
-    const isSupportedUpload = uploadKind === 'image'
-      ? supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension])
-      : allowDocumentUploads && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
-    if (!isSupportedUpload) {
-      setUploadError(uploadKind === 'image'
-        ? 'Choose a JPG, JPEG, PNG, WEBP, GIF, AVIF, or BMP image.'
-        : 'Choose a PDF, DOC, DOCX, or TXT document.');
-      if (uploadInputRef.current) uploadInputRef.current.value = '';
-      if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
-      return;
-    }
-    const allowedFileSizeMb = uploadKind === 'file' ? Math.min(maxUploadMb, 3) : maxUploadMb;
-    if (file.size > allowedFileSizeMb * 1024 * 1024) {
-      setUploadError(uploadKind === 'image'
-        ? `Image must be ${allowedFileSizeMb} MB or smaller.`
-        : `File must be ${allowedFileSizeMb} MB or smaller so it can be sent safely.`);
-      if (uploadInputRef.current) uploadInputRef.current.value = '';
-      if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result !== 'string') {
-        setUploadError(uploadKind === 'image'
-          ? 'Unable to preview this image. Please choose another file.'
-          : 'Unable to read this file. Please choose another one.');
-        return;
+    const names = selectedFiles.map((file) => file.name);
+    setUploadErrors((current) => current.filter((error) => !names.some((name) => error.startsWith(`${name}:`))));
+    setIsReadingUploads(true);
+    if (uploadInputRef.current) uploadInputRef.current.value = '';
+    if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+    const errors: string[] = [];
+    const accepted: InquiryAttachmentDraft[] = [];
+    for (const file of selectedFiles) {
+      const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+      const isSupportedImage = supportedImageTypes.has(file.type) || Boolean(imageTypeByExtension[extension]);
+      const isSupportedDocument = allowDocumentUploads && (supportedDocumentTypes.has(file.type) || Boolean(documentTypeByExtension[extension]));
+      const fileKind = uploadKind === 'mixed'
+        ? isSupportedImage ? 'image' : isSupportedDocument ? 'file' : null
+        : uploadKind;
+      if (!fileKind || (uploadKind === 'image' && !isSupportedImage) || (uploadKind === 'file' && !isSupportedDocument)) {
+        const allowedTypes = 'Choose a JPG, JPEG, PNG, WEBP, GIF, AVIF, or BMP image.';
+        errors.push(`${file.name}: ${uploadKind === 'mixed'
+          ? `${allowedTypes} For documents, choose PDF, DOC, DOCX, or TXT.`
+          : uploadKind === 'image' ? allowedTypes : 'Choose a PDF, DOC, DOCX, or TXT document.'}`);
+        continue;
       }
-      const detectedType = uploadKind === 'image'
-        ? (supportedImageTypes.has(file.type) ? file.type : imageTypeByExtension[extension])
-        : (supportedDocumentTypes.has(file.type) ? file.type : documentTypeByExtension[extension]);
-      const dataSeparatorIndex = reader.result.indexOf(',');
-      if (dataSeparatorIndex < 0) {
-        setUploadError(uploadKind === 'image'
-          ? 'Unable to preview this image. Please choose another file.'
-          : 'Unable to read this file. Please choose another one.');
-        return;
+      const allowedFileSizeMb = fileKind === 'file' ? Math.min(maxUploadMb, 3) : maxUploadMb;
+      if (file.size > allowedFileSizeMb * 1024 * 1024) {
+        errors.push(`${file.name}: ${fileKind === 'image' ? `Image must be ${allowedFileSizeMb} MB or smaller.` : `File must be ${allowedFileSizeMb} MB or smaller so it can be sent safely.`}`);
+        continue;
       }
-      let dataUrl = `data:${detectedType};base64,${reader.result.slice(dataSeparatorIndex + 1)}`;
-      if (uploadKind === 'image' && dataUrl.length > MAX_INLINE_IMAGE_LENGTH) {
-        const optimized = await optimizeImageForRequest(dataUrl);
-        if (!optimized) {
-          setUploadError('This image is too large to send after optimization. Please choose a smaller image.');
-          return;
+      try {
+        const rawDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read this file.'));
+          reader.onerror = () => reject(new Error('Unable to read this file.'));
+          reader.readAsDataURL(file);
+        });
+        const detectedType = fileKind === 'image'
+          ? (supportedImageTypes.has(file.type) ? file.type : imageTypeByExtension[extension])
+          : (supportedDocumentTypes.has(file.type) ? file.type : documentTypeByExtension[extension]);
+        const dataSeparatorIndex = rawDataUrl.indexOf(',');
+        if (dataSeparatorIndex < 0 || !detectedType) throw new Error('Unable to read this file.');
+        let dataUrl = `data:${detectedType};base64,${rawDataUrl.slice(dataSeparatorIndex + 1)}`;
+        if (fileKind === 'image' && dataUrl.length > MAX_INLINE_IMAGE_LENGTH) {
+          const optimized = await optimizeImageForRequest(dataUrl);
+          if (!optimized) throw new Error('This image is too large to send after optimization. Please choose a smaller image.');
+          dataUrl = optimized;
         }
-        dataUrl = optimized;
+        accepted.push({ id: createAttachmentId(), dataUrl, fileName: file.name });
+      } catch (error) {
+        errors.push(`${file.name}: ${error instanceof Error ? error.message : 'Unable to read this file. Please choose another one.'}`);
       }
-      setUploadedDesign({ dataUrl, name: file.name });
-      setDraft((current) => ({ ...current, imageDataUrl: dataUrl }));
+    }
+    if (accepted.length) {
+      const combined = [...uploadedDesigns, ...accepted];
+      setUploadedDesigns(combined);
       const artworkFields = visibleServiceOrderFields.filter((field) => field.kind === 'artwork');
       if (artworkFields.length) {
         setServiceFieldValues((current) => ({
           ...current,
           [draft.serviceId]: {
             ...(current[draft.serviceId] ?? activeServiceFieldValues),
-            ...Object.fromEntries(artworkFields.map((field) => [field.key, file.name])),
+            ...Object.fromEntries(artworkFields.map((field) => [field.key, combined.map((attachment) => attachment.fileName).join(', ').slice(0, 500)])),
           },
         }));
       }
@@ -842,24 +862,20 @@ export function InquiryForm({
         return next;
       });
       if (submitError) setSubmitError(null);
-    };
-    reader.onerror = () => setUploadError(uploadKind === 'image'
-      ? 'Unable to preview this image. Please choose another file.'
-      : 'Unable to read this file. Please choose another one.');
-    reader.readAsDataURL(file);
-    if (uploadInputRef.current) uploadInputRef.current.value = '';
-    if (documentUploadInputRef.current) documentUploadInputRef.current.value = '';
+    }
+    if (errors.length) setUploadErrors((current) => [...current, ...errors]);
+    setIsReadingUploads(false);
   }
 
-  function removeUploadedDesign() {
-    setUploadedDesign(null);
-    setUploadError('');
-    setDraft((current) => ({ ...current, imageDataUrl: activeInitialImageDataUrl }));
+  function removeUploadedDesign(attachmentId = uploadedDesigns[0]?.id) {
+    if (!attachmentId) return;
+    const remaining = uploadedDesigns.filter((attachment) => attachment.id !== attachmentId);
+    setUploadedDesigns(remaining);
     setServiceFieldValues((current) => ({
       ...current,
       [draft.serviceId]: {
         ...(current[draft.serviceId] ?? activeServiceFieldValues),
-        ...Object.fromEntries(serviceOrderFields.filter((field) => field.kind === 'artwork').map((field) => [field.key, ''])),
+        ...Object.fromEntries(serviceOrderFields.filter((field) => field.kind === 'artwork').map((field) => [field.key, remaining.map((attachment) => attachment.fileName).join(', ').slice(0, 500)])),
       },
     }));
   }
@@ -913,6 +929,11 @@ export function InquiryForm({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
     event.preventDefault();
+
+    if (isReadingUploads) {
+      setSubmitError(t('Please wait until the selected files finish loading before continuing.'));
+      return;
+    }
 
     if (hideContactFields && customerProfileStatus !== 'loaded') {
       setSubmitError(t(customerProfileStatus === 'error'
@@ -1009,8 +1030,8 @@ export function InquiryForm({
             `Estimated print total: ₱${documentPrintPricePerCopy} × ${documentPrintCopies} copies = ₱${documentPrintEstimatedTotal}`,
           ]
           : []),
-        ...(isDocumentPrintingOrder && uploadedDesign && /^(data:application\/|data:text\/plain;)/i.test(uploadedDesign.dataUrl)
-          ? [`${t('Attached print file:')} ${uploadedDesign.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)}`]
+        ...(isDocumentPrintingOrder && uploadedDesigns.some((attachment) => /^(data:application\/|data:text\/plain;)/i.test(attachment.dataUrl))
+          ? [`${t('Attached print files:')} ${uploadedDesigns.filter((attachment) => /^(data:application\/|data:text\/plain;)/i.test(attachment.dataUrl)).map((attachment) => attachment.fileName.replace(/[^A-Za-z0-9._-]/g, '_').replace(/-+$/g, '_').slice(0, 120)).join(', ').slice(0, 400)}`]
           : []),
         `Payment method: ${paymentMethod === 'cash' ? 'Cash' : paymentMethod}`,
         `Fulfillment: ${effectiveFulfillmentMethod === 'delivery' ? 'Delivery' : 'Pick-up'}`,
@@ -1025,8 +1046,9 @@ export function InquiryForm({
       quantity: isDocumentPrintingOrder && Number.isInteger(documentPrintCopies) && documentPrintCopies >= 1
         ? Math.min(999, documentPrintCopies)
         : Math.max(1, Math.min(999, Math.round(Number(draft.quantity) || 1))),
-      imageDataUrl: uploadedDesign?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
-      attachmentFileName: uploadedDesign?.name,
+      imageDataUrl: uploadedDesigns[0]?.dataUrl ?? draft.imageDataUrl ?? activeInitialImageDataUrl,
+      attachmentFileName: uploadedDesigns[0]?.fileName,
+      attachments: uploadedDesigns.length ? uploadedDesigns : undefined,
       orderFieldAnswers: [...orderFieldAnswers, ...fulfillmentAnswers],
       message: [draft.message.trim(), orderDetails, addressText ? `${t('Delivery/pickup address')}: ${addressText}` : '']
         .filter(Boolean)
@@ -1121,6 +1143,7 @@ export function InquiryForm({
         reservationFee: payload.reservationFee,
         imageDataUrl: payload.imageDataUrl,
         attachmentFileName: payload.attachmentFileName,
+        attachments: payload.attachments?.map(({ id, fileName }) => ({ id, fileName })),
       });
       if (submissionFingerprintRef.current !== fingerprint || !submissionKeyRef.current) {
         submissionKeyRef.current = createRequestSubmissionKey();
@@ -1197,11 +1220,51 @@ export function InquiryForm({
     setFulfillmentMethod(isAndiliAddress(customerAddresses[0]) ? 'delivery' : 'pickup');
     setTypedDeliveryAddress('');
     setDeliveryAddressError(null);
-    setUploadedDesign(null);
-    setUploadError('');
+    setUploadedDesigns([]);
+    setUploadErrors([]);
+    setIsReadingUploads(false);
     setErrors({});
     setSubmitError(null);
   }
+
+  function renderSelectedAttachments(skipFirst = false) {
+    return uploadedDesigns.slice(skipFirst ? 1 : 0).map((attachment) => (
+      <div key={attachment.id} className="flex min-w-0 flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
+        {attachment.dataUrl.startsWith('data:image/')
+          ? <img src={attachment.dataUrl} alt={`${t('Preview')}: ${attachment.fileName}`} loading="lazy" className="h-20 w-20 shrink-0 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+          : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[#e5e7eb] bg-[#f8fafc] text-[#087fa1]"><FileText size={28} aria-hidden="true" /></div>}
+        <div className="min-w-0 flex-1">
+          <p className="break-all text-sm font-medium text-[#333333]">{attachment.fileName}</p>
+          <p className="mt-1 text-xs text-[#6b7280]">{t(attachment.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.')}</p>
+        </div>
+        <button type="button" onClick={() => removeUploadedDesign(attachment.id)} aria-label={`${t('Remove')} ${attachment.fileName}`} className="min-h-11 shrink-0 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Remove')}</button>
+      </div>
+    ));
+  }
+
+  function renderUploadActions(fieldErrorId?: string) {
+    const isFieldInvalid = Boolean(artworkField && serviceFieldErrors[artworkField.key]);
+    return (
+      <>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={isReadingUploads} aria-invalid={isFieldInvalid} aria-describedby={isFieldInvalid ? fieldErrorId : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] disabled:cursor-wait disabled:opacity-60">
+            <Upload size={16} aria-hidden="true" />{t(canUploadDocuments ? uploadedDesigns.length ? 'Add images or files' : 'Choose images or files' : uploadedDesigns.length ? 'Add images' : 'Choose images')}
+          </button>
+          {canUploadDocuments && <button type="button" disabled={isReadingUploads} aria-invalid={isFieldInvalid} aria-describedby={isFieldInvalid ? fieldErrorId : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] disabled:cursor-wait disabled:opacity-60">{t(uploadedDesigns.length ? 'Add files' : 'Choose files')}</button>}
+        </div>
+        {isReadingUploads && <p role="status" className="text-xs text-[#6b7280]">{t('Reading selected files…')}</p>}
+        {uploadErrors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(error)}</p>)}
+      </>
+    );
+  }
+
+  const reviewAttachments = reviewPayload
+    ? reviewPayload.attachments?.length
+      ? reviewPayload.attachments
+      : reviewPayload.imageDataUrl
+        ? [{ id: 'request-preview', dataUrl: reviewPayload.imageDataUrl, fileName: reviewPayload.attachmentFileName ?? t('Product preview attached to request') }]
+        : []
+    : [];
 
   if (submittedInquiry) {
     const service = services.find((s) => s.id === submittedInquiry.serviceId);
@@ -1285,19 +1348,23 @@ export function InquiryForm({
       <input
         ref={uploadInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp"
+        multiple
+        accept={canUploadDocuments
+          ? "image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+          : "image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp"}
         className="sr-only"
         aria-label={t('Upload Photo / Design')}
-        onChange={(event) => handleDesignUpload(event.target.files?.[0])}
+        onChange={(event) => void handleDesignUpload(event.target.files ?? undefined, canUploadDocuments ? 'mixed' : 'image')}
       />
       <input
         ref={documentUploadInputRef}
         type="file"
+        multiple
         accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
         disabled={!canUploadDocuments}
         className="sr-only"
         aria-label={t('Upload a document file')}
-        onChange={(event) => handleDesignUpload(event.target.files?.[0], 'file')}
+        onChange={(event) => void handleDesignUpload(event.target.files ?? undefined, 'file')}
       />
 
       <div className="space-y-5">
@@ -1487,20 +1554,8 @@ export function InquiryForm({
                   {artworkField?.helperText && <p id={`mug-upload-help-${mode}`} className="mt-1 text-xs leading-5 text-[#6b7280]">{t(artworkField.helperText)}</p>}
                   <p className="mt-1 text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>
                 </div>
-                {uploadedDesign ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-white p-3 sm:flex-row sm:items-center">
-                    {uploadedDesign.dataUrl.startsWith('data:image/') ? <img src={uploadedDesign.dataUrl} alt={t('Uploaded design preview')} className="h-24 w-24 rounded-md border border-[#eeeeee] object-contain" /> : <div className="grid h-24 w-24 shrink-0 place-items-center rounded-md border border-[#eeeeee] bg-[#f8fafc] text-[#087fa1]"><FileText size={28} aria-hidden="true" /></div>}
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#333333]">{uploadedDesign.name}</p><p className="mt-1 text-xs text-[#6b7280]">{t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.')}</p></div>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Replace')}</button>
-                      {canUploadDocuments && <button type="button" onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Choose a file')}</button>}
-                      <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] transition-colors hover:bg-[#f7f7f7]">{t('Remove')}</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2"><button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]"><Upload size={16} aria-hidden="true" />{t('Choose an image')}</button>{canUploadDocuments && <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}</div>
-                )}
-                {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+                <div aria-live="polite" className="space-y-2">{renderSelectedAttachments()}</div>
+                {renderUploadActions(`service-order-${mode}-${artworkField?.key ?? 'artwork'}-error`)}
                 {artworkField && serviceFieldErrors[artworkField.key] && <p id={`service-order-${mode}-${artworkField.key}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
               </div>
 
@@ -1820,7 +1875,6 @@ export function InquiryForm({
                         className={inputClass(Boolean(fieldError))}
                       />
                     )}
-                    {field.kind === 'artwork' && uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
                     {field.helperText && <p className="text-xs leading-5 text-[#6b7280]">{t(field.helperText)}</p>}
                     {field.kind === 'artwork' && <p className="text-xs leading-5 text-[#6b7280]">{t(uploadSizeNote)}</p>}
                     {fieldError && <p id={`${fieldId}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(fieldError)}</p>}
@@ -1857,9 +1911,9 @@ export function InquiryForm({
                   <p className="mt-1 text-xs text-[#6b7280]">{uploadedDesign ? t(uploadedDesign.dataUrl.startsWith('data:image/') ? 'Image attached to your request.' : 'File attached to your request.') : t(emptyArtworkPrompt)}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose an image')}</button>
-                  <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Choose a file')}</button>
-                  {uploadedDesign && <button type="button" onClick={removeUploadedDesign} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
+                  <button type="button" disabled={isReadingUploads} aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff] disabled:opacity-60">{t(canUploadDocuments ? uploadedDesigns.length ? 'Add images or files' : 'Choose images or files' : uploadedDesigns.length ? 'Add images' : 'Choose images')}</button>
+                  <button type="button" disabled={isReadingUploads} aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="min-h-11 rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff] disabled:opacity-60">{t(uploadedDesigns.length ? 'Add files' : 'Choose files')}</button>
+                  {uploadedDesign && <button type="button" onClick={() => removeUploadedDesign()} aria-label={`${t('Remove')} ${uploadedDesign.name}`} className="min-h-11 rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>}
                 </div>
               </div>
             ) : uploadedDesign ? (
@@ -1870,8 +1924,8 @@ export function InquiryForm({
                   <p className="mt-1 text-xs text-[#6b7280]">{t('Image attached to your request.')}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Replace')}</button>
-                  <button type="button" onClick={removeUploadedDesign} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>
+                  <button type="button" disabled={isReadingUploads} onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7] disabled:opacity-60">{t('Add images')}</button>
+                  <button type="button" onClick={() => removeUploadedDesign()} aria-label={`${t('Remove')} ${uploadedDesign.name}`} className="rounded-lg border border-[#d1d5db] px-3 py-2 text-sm font-medium text-[#333333] hover:bg-[#f7f7f7]">{t('Remove')}</button>
                 </div>
               </div>
             ) : draft.imageDataUrl ? (
@@ -1881,17 +1935,19 @@ export function InquiryForm({
                   <p className="text-sm font-medium text-[#333333]">{t('Product preview attached to request')}</p>
                   <p className="mt-1 text-xs text-[#6b7280]">{t(emptyArtworkPrompt)}</p>
                 </div>
-                <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff]">{t('Upload artwork')}</button>
+                <div className="flex flex-wrap gap-2"><button type="button" disabled={isReadingUploads} aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff] disabled:opacity-60">{t('Add images')}</button>{canUploadDocuments && <button type="button" disabled={isReadingUploads} onClick={() => documentUploadInputRef.current?.click()} className="rounded-lg border border-[#0799bf] px-3 py-2 text-sm font-semibold text-[#087fa1] hover:bg-[#eefaff] disabled:opacity-60">{t('Add files')}</button>}</div>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf]">
-                  <Upload size={16} aria-hidden="true" />{t('Choose an image')}
+                <button type="button" disabled={isReadingUploads} aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => uploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] disabled:opacity-60">
+                  <Upload size={16} aria-hidden="true" />{t(canUploadDocuments ? 'Choose images or files' : 'Choose images')}
                 </button>
-                {canUploadDocuments && <button type="button" aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff]">{t('Choose a file')}</button>}
+                {canUploadDocuments && <button type="button" disabled={isReadingUploads} aria-invalid={Boolean(artworkField && serviceFieldErrors[artworkField.key])} aria-describedby={artworkField && serviceFieldErrors[artworkField.key] ? `service-order-${mode}-${artworkField.key}-error` : undefined} onClick={() => documentUploadInputRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-[#0799bf] bg-white px-3.5 py-2 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#eefaff] disabled:opacity-60">{t('Choose files')}</button>}
               </div>
             )}
-            {uploadError && <p role="alert" className="text-xs font-medium text-[#A3003D]">{t(uploadError)}</p>}
+            {uploadedDesigns.length > 1 && <div aria-live="polite" className="space-y-2">{renderSelectedAttachments(true)}</div>}
+            {isReadingUploads && <p role="status" className="text-xs text-[#6b7280]">{t('Reading selected files…')}</p>}
+            {uploadErrors.map((error, index) => <p key={`${error}-${index}`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(error)}</p>)}
             {artworkField && serviceFieldErrors[artworkField.key] && <p id={`service-order-${mode}-${artworkField.key}-error`} role="alert" className="text-xs font-medium text-[#A3003D]">{t(serviceFieldErrors[artworkField.key] ?? '')}</p>}
             {documentPrintDetailsField && (
               <div className="flex flex-col gap-2">
@@ -2368,19 +2424,19 @@ export function InquiryForm({
                 </div>
               )}
 
-              {reviewPayload.imageDataUrl && (
-                <div className="flex items-center gap-3 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
-                  {/^data:(?:application\/|text\/plain;)/i.test(reviewPayload.imageDataUrl) ? (
+              {reviewAttachments.map((attachment) => (
+                <div key={attachment.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">
+                  {/^data:(?:application\/|text\/plain;)/i.test(attachment.dataUrl) ? (
                     <div className="grid h-16 w-16 shrink-0 place-items-center rounded-lg border border-[#e5e7eb] bg-white text-[#087fa1]"><FileText size={24} aria-hidden="true" /></div>
                   ) : (
-                    <img src={reviewPayload.imageDataUrl} alt={t('Uploaded design preview')} className="h-16 w-16 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
+                    <img src={attachment.dataUrl} alt={`${t('Preview')}: ${attachment.fileName}`} className="h-16 w-16 shrink-0 rounded-lg border border-[#e5e7eb] bg-white object-contain" />
                   )}
-                  <div>
-                    <p className="text-sm font-semibold text-[#333333]">{uploadedDesign && !uploadedDesign.dataUrl.startsWith('data:image/') ? uploadedDesign.name : t(isDocumentPrintingOrder ? 'Upload File or Image' : 'Upload Photo / Design')}</p>
-                    <p className="mt-1 text-xs text-[#6b7280]">{t(/^(data:application\/|data:text\/plain;)/i.test(reviewPayload.imageDataUrl) ? 'File attached to your request.' : 'Image attached to your request.')}</p>
+                  <div className="min-w-0">
+                    <p className="break-all text-sm font-semibold text-[#333333]">{attachment.fileName}</p>
+                    <p className="mt-1 text-xs text-[#6b7280]">{t(/^(data:application\/|data:text\/plain;)/i.test(attachment.dataUrl) ? 'File attached to your request.' : 'Image attached to your request.')}</p>
                   </div>
                 </div>
-              )}
+              ))}
 
               {draft.message.trim() && (
                 <div className="rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3">

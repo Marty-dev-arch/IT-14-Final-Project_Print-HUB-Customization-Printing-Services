@@ -50,6 +50,7 @@ export interface DataRepository {
     senderName?: string,
     imageDataUrl?: string,
     responseId?: string,
+    attachmentFileName?: string,
   ): { inquiry: Inquiry; response: InquiryResponse };
   syncInquiryFromBackend(
     referenceCode: string,

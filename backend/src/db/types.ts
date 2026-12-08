@@ -398,6 +398,7 @@ export interface BackendStore {
     senderRole: 'admin' | 'customer';
     responseText: string;
     imageDataUrl?: string;
+    attachmentFileName?: string;
     nextStatus?: InquiryStatus;
   }): Promise<{ inquiry: InquiryRecord; response: InquiryResponseRecord } | null>;
   deleteAllMessageHistory(): Promise<{ deletedCount: number }>;

@@ -80,6 +80,25 @@ const SESSION_STORAGE_KEY = 'rjhub_admin_session_v1';
 const ADMIN_ACCOUNTS_STORAGE_KEY = 'rjhub_admin_accounts_v1';
 const FAVORITES_STORAGE_KEY = 'rjhub_favorites_v1';
 const CUSTOMER_SESSION_STORAGE_KEY = 'rjhub_customer_session_v1';
+type RemoteAttachmentCacheEntry = Pick<InquiryResponse, 'imageDataUrl' | 'attachmentFileName'>;
+const remoteAttachmentCache = new Map<string, Map<string, RemoteAttachmentCacheEntry>>();
+
+function hydrateRemoteAttachments(snapshot: StoreSnapshot): StoreSnapshot {
+  return {
+    ...snapshot,
+    inquiries: snapshot.inquiries.map((inquiry) => {
+      const attachments = remoteAttachmentCache.get(inquiry.referenceCode);
+      if (!attachments) return inquiry;
+      return {
+        ...inquiry,
+        responses: inquiry.responses.map((response) => {
+          const attachment = attachments.get(response.id);
+          return attachment ? { ...response, ...attachment } : response;
+        }),
+      };
+    }),
+  };
+}
 
 interface StoredAdminAccount {
   profile: AdminProfile;
@@ -102,16 +121,16 @@ function readStoredSnapshot(): StoreSnapshot {
     if (!raw) {
       const seeded = cloneSeedSnapshot();
       window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(seeded));
-      return seeded;
+      return hydrateRemoteAttachments(seeded);
     }
     const parsed = JSON.parse(raw) as Partial<StoreSnapshot>;
     if (!Array.isArray(parsed.customers) || !Array.isArray(parsed.inquiries)) {
       throw new Error('Malformed store payload');
     }
-    return {
+    return hydrateRemoteAttachments({
       customers: parsed.customers,
       inquiries: parsed.inquiries,
-    };
+      });
   } catch {
     const fallback = cloneSeedSnapshot();
     try {
@@ -119,12 +138,26 @@ function readStoredSnapshot(): StoreSnapshot {
     } catch {
       // Ignore storage quota errors in restricted contexts
     }
-    return fallback;
+    return hydrateRemoteAttachments(fallback);
   }
 }
 
 function writeStoredSnapshot(snapshot: StoreSnapshot): void {
-  window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(snapshot));
+  const compact = {
+    ...snapshot,
+    inquiries: snapshot.inquiries.map((inquiry) => {
+      if (!remoteAttachmentCache.has(inquiry.referenceCode)) return inquiry;
+      return {
+        ...inquiry,
+        responses: inquiry.responses.map((response) => {
+          if (!response.imageDataUrl?.startsWith('data:')) return response;
+          const { imageDataUrl: _imageDataUrl, ...withoutInlineData } = response;
+          return withoutInlineData;
+        }),
+      };
+    }),
+  };
+  window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(compact));
 }
 
 function createId(prefix: string): string {
@@ -231,22 +264,37 @@ export const localRepository: DataRepository = {
         ]);
 
     if (existingInq) {
-      const msgResp: InquiryResponse = {
-        id: createId('resp'),
-        inquiryId: existingInq.id,
-        adminId: customer?.id ?? 'customer',
-        adminDisplayName: trimmedName,
-        responseText: trimmedMessage,
-        respondedAt: now,
-        senderRole: 'customer',
-        ...(draft.imageDataUrl ? { imageDataUrl: draft.imageDataUrl } : {}),
-        ...(draft.attachmentFileName ? { attachmentFileName: draft.attachmentFileName } : {}),
-      };
+      const attachments = draft.attachments?.length
+        ? draft.attachments
+        : draft.imageDataUrl
+          ? [{ id: createId('resp'), dataUrl: draft.imageDataUrl, fileName: draft.attachmentFileName ?? '' }]
+          : [];
+      const messageResponses: InquiryResponse[] = attachments.length
+        ? attachments.map((attachment, index) => ({
+            id: attachment.id,
+            inquiryId: existingInq.id,
+            adminId: customer?.id ?? 'customer',
+            adminDisplayName: trimmedName,
+            responseText: isGeneralInquiry && index === 0 ? trimmedMessage : 'Sent attachment',
+            respondedAt: now,
+            senderRole: 'customer',
+            imageDataUrl: attachment.dataUrl,
+            ...(attachment.fileName ? { attachmentFileName: attachment.fileName } : {}),
+          }))
+        : [{
+            id: createId('resp'),
+            inquiryId: existingInq.id,
+            adminId: customer?.id ?? 'customer',
+            adminDisplayName: trimmedName,
+            responseText: trimmedMessage,
+            respondedAt: now,
+            senderRole: 'customer',
+          }];
       if (isGeneralInquiry) {
         existingInq.customerId = existingInq.customerId ?? customer?.id ?? null;
         existingInq.status = 'Pending';
         existingInq.updatedAt = now;
-        existingInq.responses.push(msgResp);
+        existingInq.responses.push(...messageResponses);
         writeStoredSnapshot(snapshot);
         return existingInq;
       }
@@ -264,7 +312,7 @@ export const localRepository: DataRepository = {
       if (draft.reservationFee !== undefined) existingInq.reservationFee = draft.reservationFee;
       existingInq.status = 'Pending';
       existingInq.updatedAt = now;
-      existingInq.responses.push(msgResp);
+      existingInq.responses.push(...messageResponses);
       writeStoredSnapshot(snapshot);
       return existingInq;
     }
@@ -288,21 +336,21 @@ export const localRepository: DataRepository = {
       isSample: false,
       submittedAt: now,
       updatedAt: now,
-      responses: draft.imageDataUrl
-        ? [
-            {
-              id: createId('resp'),
-              inquiryId: '',
-              adminId: customer?.id ?? 'customer',
-              adminDisplayName: trimmedName,
-              responseText: isGeneralInquiry ? trimmedMessage : 'Sent attachment',
-              respondedAt: now,
-              senderRole: 'customer',
-              imageDataUrl: draft.imageDataUrl,
-              ...(draft.attachmentFileName ? { attachmentFileName: draft.attachmentFileName } : {}),
-            },
-          ]
-        : [],
+      responses: (draft.attachments?.length
+        ? draft.attachments
+        : draft.imageDataUrl
+          ? [{ id: createId('resp'), dataUrl: draft.imageDataUrl, fileName: draft.attachmentFileName ?? '' }]
+          : []).map((attachment, index) => ({
+            id: attachment.id,
+            inquiryId: '',
+            adminId: customer?.id ?? 'customer',
+            adminDisplayName: trimmedName,
+            responseText: isGeneralInquiry && index === 0 ? trimmedMessage : 'Sent attachment',
+            respondedAt: now,
+            senderRole: 'customer' as const,
+            imageDataUrl: attachment.dataUrl,
+            ...(attachment.fileName ? { attachmentFileName: attachment.fileName } : {}),
+          })),
     };
     if (newInquiry.responses[0]) {
       newInquiry.responses[0].inquiryId = newInquiry.id;
@@ -435,6 +483,7 @@ export const localRepository: DataRepository = {
     senderName?: string,
     imageDataUrl?: string,
     responseId?: string,
+    attachmentFileName?: string,
   ): { inquiry: Inquiry; response: InquiryResponse } {
     const error = validateReplyText(messageText, Boolean(imageDataUrl));
     if (error) {
@@ -461,6 +510,7 @@ export const localRepository: DataRepository = {
       respondedAt: now,
       senderRole: 'customer',
       ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(attachmentFileName ? { attachmentFileName } : {}),
     };
 
     inquiry.responses.push(response);
@@ -489,6 +539,16 @@ export const localRepository: DataRepository = {
       }>;
     },
   ): boolean {
+    const cachedAttachments = remoteAttachmentCache.get(referenceCode) ?? new Map<string, RemoteAttachmentCacheEntry>();
+    for (const response of payload.responses) {
+      if (response.imageDataUrl?.startsWith('data:')) {
+        cachedAttachments.set(response.id, {
+          imageDataUrl: response.imageDataUrl,
+          ...(response.attachmentFileName ? { attachmentFileName: response.attachmentFileName } : {}),
+        });
+      }
+    }
+    remoteAttachmentCache.set(referenceCode, cachedAttachments);
     const snapshot = readStoredSnapshot();
     const idx = snapshot.inquiries.findIndex((item) => item.referenceCode === referenceCode);
     if (idx < 0) return false;
@@ -540,6 +600,7 @@ export const localRepository: DataRepository = {
   },
 
   removeInquiryByRef(referenceCode: string): boolean {
+    remoteAttachmentCache.delete(referenceCode);
     const snapshot = readStoredSnapshot();
     const nextInquiries = snapshot.inquiries.filter((i) => i.referenceCode !== referenceCode);
     if (nextInquiries.length === snapshot.inquiries.length) return false;
@@ -576,6 +637,16 @@ export const localRepository: DataRepository = {
       respondedAt: string;
     }>;
   }): Inquiry {
+    const cachedAttachments = remoteAttachmentCache.get(remote.referenceCode) ?? new Map<string, RemoteAttachmentCacheEntry>();
+    for (const response of remote.responses) {
+      if (response.imageDataUrl?.startsWith('data:')) {
+        cachedAttachments.set(response.id, {
+          imageDataUrl: response.imageDataUrl,
+          ...(response.attachmentFileName ? { attachmentFileName: response.attachmentFileName } : {}),
+        });
+      }
+    }
+    remoteAttachmentCache.set(remote.referenceCode, cachedAttachments);
     const snapshot = readStoredSnapshot();
     const mappedResponses: InquiryResponse[] = remote.responses.map((r) => ({
       id: r.id,

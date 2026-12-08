@@ -73,6 +73,7 @@ interface AppStoreContextValue {
     senderName?: string,
     imageDataUrl?: string,
     responseId?: string,
+    attachmentFileName?: string,
   ) => Promise<{ inquiry: Inquiry; response: InquiryResponse }>;
   syncActiveInquiryFromBackend: (referenceCode: string) => Promise<void>;
   listClients: (search?: string) => Customer[];
@@ -538,8 +539,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           quantity: draft.quantity ?? 1,
           wantsReservation: draft.wantsReservation ?? false,
           reservationFee: draft.reservationFee ?? null,
-          imageDataUrl: draft.imageDataUrl ?? undefined,
-          attachmentFileName: draft.attachmentFileName ?? undefined,
+          imageDataUrl: draft.attachments?.[0]?.dataUrl ?? draft.imageDataUrl ?? undefined,
+          attachmentFileName: draft.attachments?.[0]?.fileName ?? draft.attachmentFileName ?? undefined,
           avatarUrl: customerSession?.avatarDataUrl ?? undefined,
         }),
       });
@@ -551,7 +552,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         throw new Error('The uploaded file is too large to send. Please choose a smaller file and try again.');
       }
       if (!res.ok || !data.inquiry) throw new Error(data.error || 'Unable to save your request. Please try again.');
-      const synced = localRepository.upsertRemoteInquiry(data.inquiry);
+      let synced = localRepository.upsertRemoteInquiry(data.inquiry);
+      for (const attachment of draft.attachments?.slice(1) ?? []) {
+        const attachmentRes = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(synced.referenceCode)}/messages`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            messageText: 'Sent attachment',
+            senderName: draft.customerName,
+            imageDataUrl: attachment.dataUrl,
+            clientMessageId: attachment.id,
+            attachmentFileName: attachment.fileName,
+          }),
+        });
+        const attachmentData = await attachmentRes.json().catch(() => ({})) as {
+          error?: string;
+          inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
+        };
+        if (!attachmentRes.ok || !attachmentData.inquiry) {
+          const suffix = attachmentRes.status === 413 ? ' The file is too large to send.' : '';
+          throw new Error(`Your request was saved, but ${attachment.fileName} could not be uploaded.${suffix} Please retry your request to finish attaching the files.`);
+        }
+        synced = localRepository.upsertRemoteInquiry(attachmentData.inquiry);
+      }
       refreshSnapshot();
       if (synced.serviceId === 'General Inquiry') {
         setActiveChatInquiryId(synced.id);
@@ -605,11 +629,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       senderName?: string,
       imageDataUrl?: string,
       responseId?: string,
+      attachmentFileName?: string,
     ) => {
       const local = localRepository.listInquiries().find((item) => item.id === inquiryId);
       if (!local) throw new Error('Request not found. Refresh your requests and try again.');
       if (IS_JSDOM_ENV || typeof fetch !== 'function') {
-        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, responseId);
+        const result = localRepository.addCustomerMessage(inquiryId, messageText, senderName, imageDataUrl, responseId, attachmentFileName);
         refreshSnapshot();
         return result;
       }
@@ -622,6 +647,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           senderName,
           imageDataUrl,
           clientMessageId: responseId,
+          attachmentFileName,
         }),
       });
       const data = await res.json().catch(() => ({})) as {
@@ -685,6 +711,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               senderRole: 'admin' | 'customer';
               responseText: string;
               imageDataUrl?: string;
+              attachmentFileName?: string;
               respondedAt: string;
             }>;
           };

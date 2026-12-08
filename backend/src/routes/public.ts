@@ -1956,6 +1956,41 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
 
+    let imageDataUrl: string | undefined;
+    let attachmentFileName: string | undefined;
+    if (typeof body.imageDataUrl === 'string' && body.imageDataUrl.trim()) {
+      const service = (await store.getServices()).find((item) => item.id === inquiry.serviceId);
+      const savedAnswers = inquiry.orderFieldAnswers?.[inquiry.serviceId] ?? [];
+      const savedValues = new Map(savedAnswers.map((answer) => [answer.key, answer.value]));
+      const artworkField = service?.orderFields?.find((field) => field.kind === 'artwork'
+        && (!field.condition || savedValues.get(field.condition.fieldKey) === field.condition.value));
+      const allowDocuments = Boolean(artworkField?.artworkAccept === 'documents-and-images'
+        || (!service?.orderFormConfigured && inquiry.serviceId === 'document-printing'));
+      const maxImageSizeMb = artworkField?.maxFileSizeMb ?? 5;
+      const safeAttachment = sanitizeInquiryAttachment(
+        body.imageDataUrl,
+        allowDocuments,
+        maxImageSizeMb,
+        Math.min(maxImageSizeMb, 3),
+      );
+      if (!safeAttachment) {
+        res.status(400).json({
+          error: allowDocuments
+            ? 'This file is too large or unsupported. Use an allowed image up to the service limit or a PDF, DOC, DOCX, or TXT file up to 3 MB.'
+            : `This image is too large or unsupported. Choose a supported image up to ${maxImageSizeMb} MB.`,
+        });
+        return;
+      }
+      imageDataUrl = safeAttachment;
+      if (safeAttachment.startsWith('data:')) {
+        attachmentFileName = sanitizeAttachmentFileName(body.attachmentFileName, safeAttachment);
+        if (!attachmentFileName) {
+          res.status(400).json({ error: 'The attachment filename or file type is invalid.' });
+          return;
+        }
+      }
+    }
+
     const clientMessageId = cleanText(body.clientMessageId);
     if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
       res.status(400).json({ error: 'Invalid message identifier.' });
@@ -1969,7 +2004,8 @@ export function createPublicRouter(store: BackendStore): Router {
       adminDisplayName: account.fullName,
       senderRole: 'customer',
       responseText: cleanText(body.messageText ?? body.responseText),
-      imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+      imageDataUrl,
+      attachmentFileName,
     });
 
     if (!saved) {
@@ -1983,6 +2019,7 @@ export function createPublicRouter(store: BackendStore): Router {
       senderRole: saved.response.senderRole,
       responseText: saved.response.responseText,
       imageDataUrl: saved.response.imageDataUrl,
+      attachmentFileName: saved.response.attachmentFileName,
       respondedAt: saved.response.respondedAt,
     } });
   });
