@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, CheckCircle2, FileText, MapPin, Minus, Plus, Upload, X } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { CustomerAddressMapPicker } from './CustomerAddressMapPicker';
 import { ContainedDropdown } from './ContainedDropdown';
 import { useAppStore } from '../context/AppStoreContext';
@@ -201,7 +201,6 @@ export function InquiryForm({
   onCancelEdit,
 }: InquiryFormProps) {
   const { t } = useLanguage();
-  const location = useLocation();
   const { services, customerSession, customerProfileStatus, createInquiry, updateInquiry, saveCustomerAddress } = useAppStore();
   const normalizedProfilePhone = sanitizePhPhone(customerSession?.phoneNumber ?? '');
   const customerPhoneNumber = isValidPhPhone(normalizedProfilePhone) ? normalizedProfilePhone : '';

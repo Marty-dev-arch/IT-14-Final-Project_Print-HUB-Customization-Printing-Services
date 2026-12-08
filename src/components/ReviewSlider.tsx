@@ -188,7 +188,7 @@ export function ReviewSlider() {
           <article className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t(getServiceName(selectedReview.serviceId))}</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t(services.find((service) => service.id === selectedReview.serviceId)?.serviceName ?? selectedReview.serviceId)}</p>
                 <h3 className="mt-1 text-xl font-semibold text-black">{selectedReview.authorName}</h3>
                 {selectedReview.verifiedPurchase && <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#1683a2]"><BadgeCheck size={15} aria-hidden="true" />{t('Verified Customer')}</p>}
               </div>
