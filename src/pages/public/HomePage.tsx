@@ -278,10 +278,10 @@ export function HomePage() {
             </div>
           </header>
 
-          <div className="what-we-print-grid">
+          <div className="what-we-print-grid services-page__grid">
             {featuredServices.map((service, idx) => (
               <ScrollReveal key={service.id} delayMs={(idx % 4) * 45} className="what-we-print-grid__item">
-                <ServiceCatalogCard service={service} />
+                <ServiceCatalogCard service={service} imageSource="request-options" />
               </ScrollReveal>
             ))}
           </div>
