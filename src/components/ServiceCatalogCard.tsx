@@ -110,7 +110,7 @@ function getRequestOptionVisuals(service: ServiceItem): ServiceCardVisualSet {
 }
 
 function getPriceParts(price: string | null | undefined) {
-  const match = (price ?? '').trim().match(/^(?:₱\s*)?([\d,]+(?:\.\d{1,2})?)(?:\s*[-–—]\s*(?:₱\s*)?([\d,]+(?:\.\d{1,2})?))?\s*(?:\/|per)\s*(.+)$/i);
+  const match = (price ?? '').trim().match(/^(?:₱\s*)?([\d,]+(?:\.\d{1,2})?)(?:\s*[-–—]\s*(?:₱\s*)?([\d,]+(?:\.\d{1,2})?))?(?:\s*(?:\/|per)\s*(.+))?$/i);
   if (match) {
     const amount = match[2] ? `₱${match[1]}–₱${match[2]}` : `₱${match[1]}`;
     return { amount, unit: match[3]?.trim() ?? '', quoteOnly: false, isRange: Boolean(match[2]) };
