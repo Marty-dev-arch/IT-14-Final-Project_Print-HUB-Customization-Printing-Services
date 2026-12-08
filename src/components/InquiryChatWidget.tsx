@@ -822,8 +822,8 @@ export function InquiryChatWidget({
 
   const unreadChatCount = Math.max(0, chatMessageCount - seenMessageCount);
   useEffect(() => {
-    onUnreadCountChange?.(unreadChatCount);
-  }, [onUnreadCountChange, unreadChatCount]);
+    onUnreadCountChange?.(isAuthenticated ? unreadChatCount : 0);
+  }, [isAuthenticated, onUnreadCountChange, unreadChatCount]);
   const activeServicesLabel = activeInquiry
     ? activeInquiry.serviceId === 'General Inquiry'
       ? 'Product & shop question'

@@ -738,7 +738,7 @@ export function PublicLayout() {
         >
           <MessageSquare className="h-5 w-5" aria-hidden="true" />
           <span className="sr-only">{t('Open inquiry chat')}</span>
-          {chatUnreadCount > 0 && (
+          {isAuthenticated && chatUnreadCount > 0 && (
             <span aria-label={`${chatUnreadCount} chat messages`} className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-white bg-[#38BDF8] px-1 text-[9px] font-bold leading-none text-black tabular-nums">
               {chatUnreadCount > 9 ? '9+' : chatUnreadCount}
             </span>
