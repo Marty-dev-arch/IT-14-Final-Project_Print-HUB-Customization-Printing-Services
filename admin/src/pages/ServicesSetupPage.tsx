@@ -631,6 +631,15 @@ export function ServicesSetupPage() {
         <AdminModal ariaLabelledBy="service-editor-title" scrollMode="contained">
           <form
             onSubmit={(event) => void saveService(event)}
+            onInvalidCapture={(event) => {
+              const target = event.currentTarget.querySelector<HTMLElement>(':invalid');
+              if (!target) return;
+              setError('Please complete or correct the highlighted field before saving.');
+              window.requestAnimationFrame(() => {
+                target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                target.focus({ preventScroll: true });
+              });
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !['checkbox', 'radio', 'file', 'button', 'submit'].includes(event.target.type)) {
                 event.preventDefault();
@@ -649,7 +658,6 @@ export function ServicesSetupPage() {
             </div>
 
             <div ref={editorContentRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y px-5 py-5 sm:px-7">
-              {error && <div role="alert" className="rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{error}</div>}
               <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-details-title">
                 <div>
                   <h3 id="service-details-title" className="text-base font-bold text-[#151515]">Service details</h3>
@@ -896,6 +904,7 @@ export function ServicesSetupPage() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
+              {error && <div role="alert" className="order-1 w-full rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27] sm:order-none sm:mr-auto sm:w-auto sm:max-w-[min(32rem,55%)]">{error}</div>}
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
                 <button type="submit" disabled={saving || processingServiceImage || Boolean(processingTemplateId) || Boolean(processingOptionId)} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">
