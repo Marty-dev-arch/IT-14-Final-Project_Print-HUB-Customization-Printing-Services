@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AdminShell } from './components/AdminShell';
 import { AdminAuthProvider } from './context/AdminAuthContext';
+import { AppErrorBoundary } from '../../src/components/AppErrorBoundary';
 
 const ClientsPage = lazy(() => import('./pages/ClientsPage').then((module) => ({ default: module.ClientsPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
@@ -18,7 +19,11 @@ function RouteLoading() {
 }
 
 function loadRoute(element: ReactNode) {
-  return <Suspense fallback={<RouteLoading />}>{element}</Suspense>;
+  return (
+    <AppErrorBoundary>
+      <Suspense fallback={<RouteLoading />}>{element}</Suspense>
+    </AppErrorBoundary>
+  );
 }
 
 export function App() {

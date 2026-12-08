@@ -623,7 +623,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         imageDataUrl: avatarA,
         attachmentFileName: 'sintra-board.png',
         orderFieldAnswers: [
-          { key: 'boardSize', label: 'Board size', value: 'A4' },
+          { key: 'boardSize', label: 'Board size', value: 'A4 Sintra Board Stand' },
           { key: 'orientation', label: 'Orientation', value: 'Portrait' },
           { key: 'artworkDetails', label: 'Artwork or display details', value: 'Sintra board design attached.' },
           { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' },
@@ -971,7 +971,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
         imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
         attachmentFileName: 'sintra-board.png',
         orderFieldAnswers: [
-          { key: 'boardSize', label: 'Board size', value: 'A4' },
+          { key: 'boardSize', label: 'Board size', value: 'A4 Sintra Board Stand' },
           { key: 'orientation', label: 'Orientation', value: 'Portrait' },
           { key: 'artworkDetails', label: 'Artwork or display details', value: 'Sintra board artwork attached.' },
           { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-board.png' },
@@ -1133,7 +1133,7 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       submissionKey: '00000000-0000-4000-8000-000000000001',
       message: 'Please print an A4 Sintra board.', imageDataUrl: image, attachmentFileName: 'sintra-artwork.png',
       orderFieldAnswers: [
-        { key: 'boardSize', label: 'Board size', value: 'A4' },
+        { key: 'boardSize', label: 'Board size', value: 'A4 Sintra Board Stand' },
         { key: 'orientation', label: 'Orientation', value: 'Portrait' },
         { key: 'artworkDetails', label: 'Artwork or display details', value: 'A4 display board artwork.' },
         { key: 'artworkUpload', label: 'Upload Photo / Design', value: 'sintra-artwork.png' },
@@ -1331,6 +1331,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     await ctx.store.saveServiceOverride({
       ...service!,
       orderFormConfigured: true,
+      imageOptions: [
+        { id: 'sintra-test-a4', fieldKey: 'boardSize', label: 'A4', pricePhp: 100, imageSrc: '/services/sintra-board.jpg' },
+        { id: 'sintra-test-a3', fieldKey: 'boardSize', label: 'A3', pricePhp: 200, imageSrc: '/services/sintra-board.jpg' },
+      ],
       orderFields: optionalArtworkFields,
     });
 
@@ -1385,6 +1389,10 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     await ctx.store.saveServiceOverride({
       ...service!,
       orderFormConfigured: true,
+      imageOptions: [
+        { id: 'sintra-test-a4', fieldKey: 'boardSize', label: 'A4', pricePhp: 100, imageSrc: '/services/sintra-board.jpg' },
+        { id: 'sintra-test-a3', fieldKey: 'boardSize', label: 'A3', pricePhp: 200, imageSrc: '/services/sintra-board.jpg' },
+      ],
       orderFields: optionalArtworkFields.map((field) => field.key === 'artworkUpload' ? { ...field, required: true } : field),
     });
     const requiredMissing = await request(ctx.app).post('/api/inquiries').send(makePayload({
