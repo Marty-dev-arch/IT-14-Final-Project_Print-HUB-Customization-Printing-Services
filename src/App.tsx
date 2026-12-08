@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { PublicLayout } from './components/PublicLayout';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage })));
 const AboutPage = lazy(() => import('./pages/public/AboutPage').then((module) => ({ default: module.AboutPage })));
@@ -23,7 +24,11 @@ function RouteLoading() {
 }
 
 function loadRoute(element: ReactNode) {
-  return <Suspense fallback={<RouteLoading />}>{element}</Suspense>;
+  return (
+    <AppErrorBoundary>
+      <Suspense fallback={<RouteLoading />}>{element}</Suspense>
+    </AppErrorBoundary>
+  );
 }
 
 export function AppRoutes() {

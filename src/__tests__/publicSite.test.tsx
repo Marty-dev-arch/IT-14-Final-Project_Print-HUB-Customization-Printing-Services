@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { AppStoreProvider } from '../context/AppStoreContext';
 import { InquiryForm } from '../components/InquiryForm';
+import { AppErrorBoundary } from '../components/AppErrorBoundary';
 
 async function renderAt(initialPath: string) {
   const result = render(
@@ -164,6 +165,27 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
   it('routes inquiry and confirmation links to useful destinations', async () => {
     await renderAt('/inquiry');
     expect(screen.getByRole('heading', { name: /contact us/i })).toBeInTheDocument();
+  });
+
+  it('shows a recovery screen when a route component throws during rendering', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function BrokenPage(): never {
+      throw new Error('simulated route rendering failure');
+    }
+
+    try {
+      render(
+        <AppErrorBoundary>
+          <BrokenPage />
+        </AppErrorBoundary>,
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/we couldn’t load this page/i);
+      expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /go to home/i })).toHaveAttribute('href', '/');
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it('does not render the services catalog for a confirmation URL opened directly', async () => {
