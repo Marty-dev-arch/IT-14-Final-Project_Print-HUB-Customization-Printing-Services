@@ -98,6 +98,9 @@ export function ServicesSetupPage() {
   const [processingOptionId, setProcessingOptionId] = useState<string | null>(null);
   const [failedServiceImageSrcs, setFailedServiceImageSrcs] = useState<Set<string>>(() => new Set());
   const serviceLoadVersionRef = useRef(0);
+  const editorContentRef = useRef<HTMLDivElement>(null);
+  const imagePickerScrollTopRef = useRef(0);
+  const imagePickerReturnPendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -129,6 +132,24 @@ export function ServicesSetupPage() {
     return stopPolling;
   }, [loadServices]);
 
+  useEffect(() => {
+    function restoreAfterFilePicker() {
+      if (!imagePickerReturnPendingRef.current) return;
+      imagePickerReturnPendingRef.current = false;
+      const scrollTop = imagePickerScrollTopRef.current;
+      window.requestAnimationFrame(() => {
+        if (editorContentRef.current) editorContentRef.current.scrollTop = scrollTop;
+      });
+    }
+
+    window.addEventListener('focus', restoreAfterFilePicker);
+    return () => window.removeEventListener('focus', restoreAfterFilePicker);
+  }, []);
+
+  useEffect(() => {
+    if (!editing) imagePickerReturnPendingRef.current = false;
+  }, [editing]);
+
   const visibleServices = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return services;
@@ -140,6 +161,19 @@ export function ServicesSetupPage() {
   function getDropdownChoices(field: ServiceOrderField): string[] {
     const draft = choiceDrafts[field.key] ?? (field.options ?? []).join('\n');
     return parseDropdownChoiceLines(draft);
+  }
+
+  function rememberEditorPositionForImagePicker() {
+    imagePickerScrollTopRef.current = editorContentRef.current?.scrollTop ?? 0;
+    imagePickerReturnPendingRef.current = true;
+  }
+
+  function restoreEditorScrollPosition() {
+    imagePickerReturnPendingRef.current = false;
+    const scrollTop = imagePickerScrollTopRef.current;
+    window.requestAnimationFrame(() => {
+      if (editorContentRef.current) editorContentRef.current.scrollTop = scrollTop;
+    });
   }
 
   function openEditor(service: ServiceItem) {
@@ -559,7 +593,15 @@ export function ServicesSetupPage() {
 
       {editing && (
         <AdminModal ariaLabelledBy="service-editor-title" scrollMode="contained">
-          <form onSubmit={(event) => void saveService(event)} className="flex min-h-0 max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl sm:max-h-[92dvh]">
+          <form
+            onSubmit={(event) => void saveService(event)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !['checkbox', 'radio', 'file', 'button', 'submit'].includes(event.target.type)) {
+                event.preventDefault();
+              }
+            }}
+            className="flex h-[calc(100dvh-1rem)] min-h-0 max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl sm:h-[min(92dvh,calc(100dvh-2rem))] sm:max-h-[min(92dvh,calc(100dvh-2rem))]"
+          >
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
                 <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit {editing.serviceName}</h2>
@@ -570,7 +612,7 @@ export function ServicesSetupPage() {
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y px-5 py-5 sm:px-7">
+            <div ref={editorContentRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y px-5 py-5 sm:px-7">
               {error && <div role="alert" className="rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{error}</div>}
               <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-details-title">
                 <div>
@@ -617,7 +659,7 @@ export function ServicesSetupPage() {
                     )}
                   </div>
                   <div className="space-y-3">
-                    <label htmlFor="service-image-upload" className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#0799bf] ${processingServiceImage || saving ? 'pointer-events-none opacity-60' : ''}`}>
+                    <label htmlFor="service-image-upload" onClick={rememberEditorPositionForImagePicker} className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] transition-colors hover:bg-[#E4F8FC] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#0799bf] ${processingServiceImage || saving ? 'pointer-events-none opacity-60' : ''}`}>
                       <ImagePlus className="h-4 w-4" aria-hidden="true" />
                       {processingServiceImage ? 'Preparing image…' : editing.imageSrc ? 'Replace service image' : 'Upload service image'}
                       <input
@@ -626,10 +668,11 @@ export function ServicesSetupPage() {
                         accept="image/jpeg,image/png,image/webp"
                         className="sr-only"
                         disabled={processingServiceImage || saving}
+                        onClick={rememberEditorPositionForImagePicker}
                         onChange={(event) => {
                           const file = event.currentTarget.files?.[0];
                           event.currentTarget.value = '';
-                          void selectServiceImage(file);
+                          void selectServiceImage(file).finally(restoreEditorScrollPosition);
                         }}
                       />
                     </label>
@@ -685,9 +728,9 @@ export function ServicesSetupPage() {
                             </div>
                           </div>
                           <div className="mt-3 flex flex-wrap gap-2">
-                            <label htmlFor={`service-option-image-${option.id}`} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingOptionId === option.id ? 'pointer-events-none opacity-60' : ''}`}>
+                            <label htmlFor={`service-option-image-${option.id}`} onClick={rememberEditorPositionForImagePicker} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingOptionId === option.id ? 'pointer-events-none opacity-60' : ''}`}>
                               <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />{processingOptionId === option.id ? 'Preparing…' : option.imageSrc ? 'Replace image' : 'Upload image'}
-                              <input id={`service-option-image-${option.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingOptionId)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectImageOptionImage(option.id, file); }} />
+                              <input id={`service-option-image-${option.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingOptionId)} onClick={rememberEditorPositionForImagePicker} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectImageOptionImage(option.id, file).finally(restoreEditorScrollPosition); }} />
                             </label>
                             {option.defaultImageSrc && <button type="button" disabled={Boolean(processingOptionId) || option.imageSrc === option.defaultImageSrc} onClick={() => updateImageOption(option.id, { imageSrc: option.defaultImageSrc })} className="min-h-10 rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-medium text-[#667982] hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-50">Restore default image</button>}
                             <button type="button" disabled={Boolean(processingOptionId)} onClick={() => removeImageOption(option.id)} className="ml-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#F1D0C7] bg-white px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF] disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
@@ -729,10 +772,10 @@ export function ServicesSetupPage() {
                               </div>
                             </div>
                             <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <label htmlFor={`calendar-template-image-${template.id}`} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingTemplateId === template.id ? 'pointer-events-none opacity-60' : ''}`}>
+                              <label htmlFor={`calendar-template-image-${template.id}`} onClick={rememberEditorPositionForImagePicker} className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#BFEAF4] bg-white px-3 text-xs font-semibold text-[#087fa1] hover:bg-[#F0FBFD] ${processingTemplateId === template.id ? 'pointer-events-none opacity-60' : ''}`}>
                                 <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                                 {processingTemplateId === template.id ? 'Preparing…' : template.imageSrc ? 'Replace image' : 'Upload image'}
-                                <input id={`calendar-template-image-${template.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingTemplateId)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectCalendarTemplateImage(template.id, file); }} />
+                                <input id={`calendar-template-image-${template.id}`} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={Boolean(processingTemplateId)} onClick={rememberEditorPositionForImagePicker} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectCalendarTemplateImage(template.id, file).finally(restoreEditorScrollPosition); }} />
                               </label>
                               {template.defaultImageSrc && <button type="button" disabled={Boolean(processingTemplateId) || template.imageSrc === template.defaultImageSrc} onClick={() => updateCalendarTemplate(template.id, { imageSrc: template.defaultImageSrc })} className="min-h-10 rounded-lg border border-[#DCE8ED] bg-white px-3 text-xs font-medium text-[#667982] hover:bg-[#F5FAFC] disabled:cursor-not-allowed disabled:opacity-50">Restore default image</button>}
                               <button type="button" onClick={() => removeCalendarTemplate(template.id)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#F1D0C7] bg-white px-3 text-xs font-semibold text-[#A43A2B] hover:bg-[#FFF2EF]"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button>
