@@ -433,6 +433,8 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'review': 'review',
   'reviews': 'mga review',
   'Open customer review photo': 'Buksan ang larawan sa review',
+  'Image preview': 'Preview ng larawan',
+  'Close image preview': 'Isara ang preview ng larawan',
   'Photo shared by': 'Larawang ibinahagi ni',
   'No verified reviews yet. Customers can review this service after their order is completed.': 'Wala pang beripikadong review. Maaaring mag-review ang customer kapag nakumpleto na ang order.',
   'Date unavailable': 'Hindi available ang petsa',

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { apiUrl } from '../lib/api';
@@ -28,10 +29,13 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
   const [reviews, setReviews] = useState<ServiceReview[]>([]);
   const [activePage, setActivePage] = useState(0);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<{ url: string; index: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const photoTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const photoViewerCloseRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +93,30 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
     }]));
   }, [reviews]);
   const selectedReview = reviews.find((review) => review.id === selectedReviewId) ?? null;
+
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    const previousFocus = photoTriggerRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setSelectedPhoto(null);
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        photoViewerCloseRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    photoViewerCloseRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown, true);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [selectedPhoto]);
 
   useEffect(() => {
     setActivePage((current) => Math.min(current, Math.max(0, pageCount - 1)));
@@ -259,13 +287,42 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
               <div>
                 <h4 className="mb-3 text-sm font-semibold text-black">{t('Customer photos')}</h4>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {selectedReview.photoUrls.map((photoUrl, index) => <a key={`${selectedReview.id}-photo-${index}`} href={photoUrl} target="_blank" rel="noreferrer" aria-label={`${t('Open customer review photo')} ${index + 1}`} className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"><img src={photoUrl} alt={`${t('Review photo')} ${index + 1}`} className="aspect-square h-full w-full object-cover" loading="lazy" /></a>)}
+                  {selectedReview.photoUrls.map((photoUrl, index) => <button key={`${selectedReview.id}-photo-${index}`} ref={index === selectedPhoto?.index ? photoTriggerRef : undefined} type="button" onClick={(event) => { photoTriggerRef.current = event.currentTarget; setSelectedPhoto({ url: photoUrl, index }); }} aria-label={`${t('Open customer review photo')} ${index + 1}`} className="cursor-zoom-in overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"><img src={photoUrl} alt={`${t('Review photo')} ${index + 1}`} className="aspect-square h-full w-full object-cover" loading="lazy" /></button>)}
                 </div>
               </div>
             )}
           </article>
         )}
       </StudioModal>
+      {selectedPhoto && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('Image preview')}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedPhoto(null)}
+        >
+          <div className="flex max-h-full w-full max-w-6xl flex-col items-center gap-3" onClick={(event) => event.stopPropagation()}>
+            <div className="flex w-full justify-end">
+              <button
+                ref={photoViewerCloseRef}
+                type="button"
+                onClick={() => setSelectedPhoto(null)}
+                aria-label={t('Close image preview')}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#151515] shadow-lg hover:bg-[#F0FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38BDF8]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={selectedPhoto.url}
+              alt={`${t('Review photo')} ${selectedPhoto.index + 1}`}
+              className="max-h-[calc(100dvh-6rem)] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>,
+        document.body,
+      )}
     </section>
   );
 }
