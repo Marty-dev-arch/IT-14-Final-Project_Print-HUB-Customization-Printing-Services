@@ -93,9 +93,9 @@ export function ServicesPage() {
   const physicalServices = visibleServices.filter((service) => service.category === 'physical-services');
   const otherServices = visibleServices.filter((service) => service.category !== 'physical-services');
   const renderServiceGrid = (items: typeof visibleServices) => (
-    <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="services-page__grid grid min-w-0 grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
       {items.map((service, index) => (
-        <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full">
+        <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full min-w-0">
           <ServiceCatalogCard service={service} imageSource="request-options" />
         </ScrollReveal>
       ))}

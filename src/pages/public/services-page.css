@@ -1020,6 +1020,33 @@
 
 }
 
+.services-page__grid {
+  align-items: stretch;
+  grid-auto-rows: 360px;
+}
+
+.services-page__grid > .printula-scroll-reveal {
+  min-width: 0;
+  height: 100%;
+}
+
+.services-page__grid .service-catalog-card {
+  height: 100%;
+  min-height: 0;
+}
+
+@media (max-width: 520px) {
+  .services-page__grid {
+    grid-auto-rows: 390px;
+  }
+}
+
+@media (max-width: 360px) {
+  .services-page__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .service-catalog-card,
   .service-catalog-card__image,
