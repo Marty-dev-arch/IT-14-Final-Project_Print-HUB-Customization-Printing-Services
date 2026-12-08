@@ -1127,16 +1127,10 @@
 }
 
 .printula-review-star {
-  color: #e2e2e2;
-  fill: #e2e2e2;
-  transition: color 220ms var(--ease-printula), fill 220ms var(--ease-printula),
-    transform 220ms var(--ease-printula);
-}
-
-.printula-review-card[data-active='true'] .printula-review-star,
-.printula-review-card:hover .printula-review-star {
   color: #ffb731;
   fill: #ffb731;
+  transition: color 220ms var(--ease-printula), fill 220ms var(--ease-printula),
+    transform 220ms var(--ease-printula);
 }
 
 .printula-review-quote {

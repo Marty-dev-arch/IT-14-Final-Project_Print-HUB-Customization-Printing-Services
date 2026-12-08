@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { apiUrl } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ServiceReview } from '../types/domain';
 import { ScrollReveal } from './ScrollReveal';
 import { StudioModal } from './StudioModal';
 
 type PublicServiceReviewsPayload = { reviews?: ServiceReview[] };
+const REVIEWS_PER_PAGE = 6;
 
 function formatReviewDate(value: string, language: 'en' | 'tl'): string {
   const date = new Date(value);
@@ -23,7 +25,7 @@ export function ReviewSlider() {
   const { language, t } = useLanguage();
   const { services } = useAppStore();
   const [reviews, setReviews] = useState<ServiceReview[]>([]);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activePage, setActivePage] = useState(0);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,48 +34,84 @@ export function ReviewSlider() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    fetch(apiUrl('/api/service-reviews?scope=all'), { signal: controller.signal, cache: 'no-store' })
-      .then(async (response) => {
+    let refreshInFlight = false;
+    let hasLoadedReviews = false;
+    const refreshReviews = async (showLoading = false) => {
+      if (refreshInFlight || controller.signal.aborted) return;
+      refreshInFlight = true;
+      if (showLoading) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const response = await fetch(apiUrl('/api/service-reviews?scope=all'), {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
         const payload = await response.json().catch(() => ({})) as PublicServiceReviewsPayload & { error?: string };
         if (!response.ok) throw new Error(payload.error || 'Reviews are temporarily unavailable.');
+        if (controller.signal.aborted) return;
+        hasLoadedReviews = true;
         setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
-        setActiveIndex(0);
-        setSelectedReviewId(null);
-      })
-      .catch((fetchError: unknown) => {
+        setError('');
+      } catch (fetchError: unknown) {
         if (fetchError instanceof DOMException && fetchError.name === 'AbortError') return;
-        setError(fetchError instanceof Error ? fetchError.message : 'Reviews are temporarily unavailable.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
+        if (!hasLoadedReviews) {
+          setError(fetchError instanceof Error ? fetchError.message : 'Reviews are temporarily unavailable.');
+        }
+      } finally {
+        refreshInFlight = false;
+        if (showLoading && !controller.signal.aborted) setLoading(false);
+      }
+    };
+    void refreshReviews(true);
+    const stopPolling = startVisiblePolling(() => refreshReviews(), 30_000);
+    return () => {
+      controller.abort();
+      stopPolling();
+    };
   }, [reloadKey]);
 
   const total = reviews.length;
+  const pageCount = Math.ceil(total / REVIEWS_PER_PAGE);
+  const serviceRatingSummaries = useMemo(() => {
+    const totals = new Map<string, { ratingTotal: number; reviewCount: number }>();
+    for (const review of reviews) {
+      const current = totals.get(review.serviceId) ?? { ratingTotal: 0, reviewCount: 0 };
+      current.ratingTotal += review.rating;
+      current.reviewCount += 1;
+      totals.set(review.serviceId, current);
+    }
+    return new Map([...totals].map(([serviceId, summary]) => [serviceId, {
+      averageRating: summary.ratingTotal / summary.reviewCount,
+      reviewCount: summary.reviewCount,
+    }]));
+  }, [reviews]);
   const selectedReview = reviews.find((review) => review.id === selectedReviewId) ?? null;
 
+  useEffect(() => {
+    setActivePage((current) => Math.min(current, Math.max(0, pageCount - 1)));
+  }, [pageCount]);
+
   function handlePrev() {
-    if (!total) return;
+    if (pageCount <= 1) return;
     setSelectedReviewId(null);
     setHoveredId(null);
-    setActiveIndex((previous) => (previous - 1 + total) % total);
+    setActivePage((previous) => (previous - 1 + pageCount) % pageCount);
   }
 
   function handleNext() {
-    if (!total) return;
+    if (pageCount <= 1) return;
     setSelectedReviewId(null);
     setHoveredId(null);
-    setActiveIndex((previous) => (previous + 1) % total);
+    setActivePage((previous) => (previous + 1) % pageCount);
   }
 
-  const defaultLeadId = reviews[activeIndex]?.id ?? '';
+  const pageStartIndex = activePage * REVIEWS_PER_PAGE;
+  const defaultLeadId = reviews[pageStartIndex]?.id ?? '';
   const highlightedId = hoveredId ?? selectedReviewId ?? defaultLeadId;
-  const selectedIndex = selectedReviewId ? reviews.findIndex((item) => item.id === selectedReviewId) : -1;
-  const currentNumber = total > 0 ? Math.max(1, (selectedIndex >= 0 ? selectedIndex : activeIndex) + 1) : 0;
-  const progressWidth = total > 0 ? `${(currentNumber / total) * 100}%` : '0%';
+  const currentNumber = pageCount > 0 ? activePage + 1 : 0;
+  const progressWidth = pageCount > 0 ? `${(currentNumber / pageCount) * 100}%` : '0%';
 
   return (
     <section className="bg-[var(--paper)] py-14 sm:py-16 lg:py-[4.375rem]">
@@ -103,12 +141,11 @@ export function ReviewSlider() {
           ) : (
             <>
               <div className="mt-10 grid gap-6 md:grid-cols-3">
-                {reviews.slice(0, Math.min(3, total)).map((_, offset) => {
-                  const itemIndex = (activeIndex + offset) % total;
-                  const review = reviews[itemIndex];
-                  if (!review) return null;
+                {reviews.slice(pageStartIndex, pageStartIndex + REVIEWS_PER_PAGE).map((review, offset) => {
+                  const itemIndex = pageStartIndex + offset;
                   const isHighlighted = review.id === highlightedId;
                   const serviceName = services.find((service) => service.id === review.serviceId)?.serviceName ?? review.serviceId;
+                  const serviceSummary = serviceRatingSummaries.get(review.serviceId);
 
                   return (
                     <button
@@ -116,22 +153,23 @@ export function ReviewSlider() {
                       type="button"
                       data-active={isHighlighted ? 'true' : 'false'}
                       aria-haspopup="dialog"
-                      aria-label={`${review.authorName}, ${review.rating} ${t('out of 5 stars')}, ${t(serviceName)}. ${review.reviewText}`}
+                      aria-label={`${review.authorName}, ${review.rating} ${t('out of 5 stars')}, ${t(serviceName)}.${serviceSummary ? ` ${t('Service average rating')} ${serviceSummary.averageRating.toFixed(1)} ${t('out of 5 stars')}, ${serviceSummary.reviewCount} ${t(serviceSummary.reviewCount === 1 ? 'review' : 'reviews')}.` : ''} ${review.reviewText}`}
                       onFocus={() => setHoveredId(review.id)}
                       onBlur={() => setHoveredId(null)}
                       onMouseEnter={() => setHoveredId(review.id)}
                       onMouseLeave={() => setHoveredId(null)}
                       onClick={() => {
-                        setActiveIndex(itemIndex);
+                        setActivePage(Math.floor(itemIndex / REVIEWS_PER_PAGE));
                         setSelectedReviewId(review.id);
                       }}
                       className="printula-review-card group flex min-h-[270px] w-full flex-col justify-between p-5 text-left transition-shadow hover:shadow-[0_8px_24px_rgba(21,80,96,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] sm:p-7"
                     >
                       <span className="block w-full">
                         <span className="mb-3 block truncate text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">{t(serviceName)}</span>
-                        <span className="flex items-center gap-1" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
+                        <span className="flex items-center gap-1" role="img" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
                           {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                         </span>
+                        {serviceSummary && <span className="mt-2 block text-xs text-[var(--ink-subtle)]">{t('Service average rating')}: <strong className="font-semibold text-[var(--ink-muted)]">{serviceSummary.averageRating.toFixed(1)} / 5</strong><span aria-hidden="true"> · </span>{serviceSummary.reviewCount} {t(serviceSummary.reviewCount === 1 ? 'review' : 'reviews')}</span>}
                         <span className="mt-4 line-clamp-4 block text-sm leading-6 text-[var(--ink-muted)]">{review.reviewText}</span>
                         {review.photoUrls[0] && <span className="mt-4 block aspect-square w-36 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:w-40"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
                       </span>
@@ -163,20 +201,20 @@ export function ReviewSlider() {
                 })}
               </div>
 
-              {total > 1 && (
-                <div className="mt-8 flex items-center justify-center gap-4">
-                  <button type="button" onClick={handlePrev} aria-label={t('Previous review')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
+              {pageCount > 1 && (
+                <nav aria-label={t('Review pages')} className="mt-8 flex items-center justify-center gap-4">
+                  <button type="button" onClick={handlePrev} aria-label={t('Previous page')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <div className="flex items-center gap-2.5" aria-live="polite">
                     <span className="font-sans text-sm font-medium text-black tabular-nums">{String(currentNumber).padStart(2, '0')}</span>
                     <div className="h-[2px] w-16 overflow-hidden bg-[var(--line)]"><div className="h-full bg-[#CBA3FF] transition-all duration-300" style={{ width: progressWidth }} /></div>
-                    <span className="font-sans text-sm font-medium text-[var(--ink-subtle)] tabular-nums">{String(total).padStart(2, '0')}</span>
+                    <span className="font-sans text-sm font-medium text-[var(--ink-subtle)] tabular-nums">{String(pageCount).padStart(2, '0')}</span>
                   </div>
-                  <button type="button" onClick={handleNext} aria-label={t('Next review')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
+                  <button type="button" onClick={handleNext} aria-label={t('Next page')} className="inline-flex h-11 w-16 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink-muted)] transition-colors duration-200 hover:border-[#BAE6FD] hover:bg-[#38BDF8] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#159ac0]">
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
-                </div>
+                </nav>
               )}
             </>
           )}

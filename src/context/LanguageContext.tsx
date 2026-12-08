@@ -144,6 +144,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Satisfaction Rate': 'Antas ng Kasiyahan',
   'Requests Received': 'Mga Natanggap na Kahilingan',
   'Requests Completed': 'Mga Nakumpletong Kahilingan',
+  'Service average rating': 'Karaniwang rating ng serbisyo',
   'Available printing services': 'Mga serbisyong panglimbag',
   'WHAT WE PRINT': 'MGA SERBISYONG PANGLIMBAG',
   'A good idea, in any format.': 'Magandang ideya, sa anumang anyo.',
