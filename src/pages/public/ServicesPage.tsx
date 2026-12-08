@@ -166,7 +166,7 @@ export function ServicesPage() {
               )}
             </div>
 
-            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div className="what-we-print-finder">
               <label className="what-we-print-search max-w-md">
                 <Search size={18} aria-hidden="true" />
                 <span className="sr-only">{t('Search services')}</span>
