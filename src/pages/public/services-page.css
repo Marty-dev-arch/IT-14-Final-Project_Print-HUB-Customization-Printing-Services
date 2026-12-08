@@ -449,7 +449,7 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  padding: 13px 15px 0;
+  padding: 11px 13px 0;
 }
 
 .service-catalog-card__copy {
@@ -472,7 +472,7 @@
 .service-catalog-card__name {
   display: -webkit-box;
   overflow: hidden;
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   color: #17252b;
   font-size: 16px;
   font-weight: 740;
@@ -485,12 +485,12 @@
 .service-catalog-card__description {
   display: -webkit-box;
   overflow: hidden;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: #718087;
   font-size: 11px;
   line-height: 1.42;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
 .service-catalog-card__footer {
@@ -954,7 +954,7 @@
   }
 
   .service-catalog-card__body {
-    padding: 9px 9px 8px;
+    padding: 7px 9px 6px;
   }
 
   .service-catalog-card__name {
@@ -993,6 +993,12 @@
     white-space: normal;
   }
 
+}
+
+@media (max-width: 420px) {
+  .service-catalog-card__description {
+    -webkit-line-clamp: 4;
+  }
 }
 
 @media (max-width: 360px) {
