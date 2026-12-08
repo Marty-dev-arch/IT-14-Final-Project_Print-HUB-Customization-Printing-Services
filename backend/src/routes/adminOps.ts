@@ -330,6 +330,7 @@ function isInquiryUnreadByAdmin(inq: {
 function buildChartSeries(
   inquiries: Array<{
     submittedAt: string;
+    completedAt?: string | null;
     customerId: string | null;
     status: InquiryStatus;
     updatedAt: string;
