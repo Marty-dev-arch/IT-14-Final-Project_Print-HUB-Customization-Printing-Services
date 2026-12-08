@@ -1251,7 +1251,11 @@ export function createPublicRouter(store: BackendStore): Router {
   router.get('/auth/customer/me', async (req, res) => {
     const account = await getCustomerAccount(req, res, true);
     if (!account) {
-      res.status(401).json({ error: 'Customer sign-in required.' });
+      // This endpoint also hydrates an optional customer session on public
+      // pages. Anonymous browsing is a normal state, so return an empty
+      // session instead of a 401 that browsers log as a console error.
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ customer: null });
       return;
     }
     const emailVerified = Boolean(account.emailVerified ?? Boolean(account.googleSub));

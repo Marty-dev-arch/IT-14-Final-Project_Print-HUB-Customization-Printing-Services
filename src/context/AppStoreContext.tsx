@@ -263,7 +263,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           onboardingCompletedAt?: string | null;
         } };
         if (!data.customer?.email) {
-          if (customerSession) setCustomerProfileStatus('error');
+          if (customerSession) {
+            localCustomerPrefsService.signOutCustomer();
+            setCustomerSession(null);
+            setActiveChatInquiryIdState(null);
+          }
+          setCustomerProfileStatus('loaded');
           return;
         }
         if (!data.customer.emailVerified) {
