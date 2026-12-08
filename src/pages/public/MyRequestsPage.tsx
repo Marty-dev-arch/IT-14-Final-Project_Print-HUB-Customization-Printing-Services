@@ -336,43 +336,43 @@ function RequestCard({
         {wasUpdated && <span>{t('Updated')} <strong className="font-semibold text-[#3e535d]">{formatDate(inquiry.updatedAt, language)}</strong></span>}
         {inquiry.quantity !== undefined && <span>{t('Quantity')} <strong className="font-semibold text-[#3e535d]">{inquiry.quantity}</strong></span>}
       </div>
-      {reviewEligibility && <div className="mt-4 border-t border-[#edf1f3] pt-4">
-        {reviewEligibility.reviewSubmitted ? (
-          <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-[#f2fbf5] px-3 py-2 text-xs font-semibold text-[#34734d]">
-            <Star size={15} className="fill-[#f5b82e] text-[#e5a91e]" aria-hidden="true" /> {t('Review submitted')}{reviewEligibility.reviewSubmittedAt ? ` · ${formatDate(reviewEligibility.reviewSubmittedAt, language)}` : ''}
-          </p>
-        ) : (
-          <>
-            <button type="button" onClick={() => setShowReviewForm((open) => !open)} aria-expanded={showReviewForm} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc]">
-              <Star size={15} aria-hidden="true" /> {t(showReviewForm ? 'Close review' : 'Leave a review')}
-            </button>
-            {showReviewForm && <VerifiedServiceReviewForm
-              inquiryId={inquiry.id}
-              serviceName={t(serviceName ?? inquiry.serviceId)}
-              onCancel={() => setShowReviewForm(false)}
-              onSubmitted={(review) => {
-                onReviewSubmitted?.(review);
-                setShowReviewForm(false);
-              }}
-            />}
-          </>
-        )}
-      </div>}
-      {inquiry.status === 'Completed' && <div className="mt-4 flex justify-end border-t border-[#edf1f3] pt-4">
-        <Link
-          to="/request"
-          state={{
-            serviceId: inquiry.serviceId,
-            draft: {
-              text: '',
-              quantity: inquiry.quantity ?? 1,
-              serviceNames: [serviceName ?? inquiry.serviceId],
-            },
+      {(reviewEligibility || inquiry.status === 'Completed') && <div className="mt-4 border-t border-[#edf1f3] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {reviewEligibility ? (
+            reviewEligibility.reviewSubmitted ? (
+              <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-[#f2fbf5] px-3 py-2 text-xs font-semibold text-[#34734d]">
+                <Star size={15} className="fill-[#f5b82e] text-[#e5a91e]" aria-hidden="true" /> {t('Review submitted')}{reviewEligibility.reviewSubmittedAt ? ` · ${formatDate(reviewEligibility.reviewSubmittedAt, language)}` : ''}
+              </p>
+            ) : (
+              <button type="button" onClick={() => setShowReviewForm((open) => !open)} aria-expanded={showReviewForm} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc]">
+                <Star size={15} aria-hidden="true" /> {t(showReviewForm ? 'Close review' : 'Leave a review')}
+              </button>
+            )
+          ) : <span />}
+          {inquiry.status === 'Completed' && <Link
+            to="/request"
+            state={{
+              serviceId: inquiry.serviceId,
+              draft: {
+                text: '',
+                quantity: inquiry.quantity ?? 1,
+                serviceNames: [serviceName ?? inquiry.serviceId],
+              },
+            }}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"
+          >
+            <RotateCcw size={15} aria-hidden="true" /> {t('Request Again')}
+          </Link>}
+        </div>
+        {reviewEligibility && !reviewEligibility.reviewSubmitted && showReviewForm && <VerifiedServiceReviewForm
+          inquiryId={inquiry.id}
+          serviceName={t(serviceName ?? inquiry.serviceId)}
+          onCancel={() => setShowReviewForm(false)}
+          onSubmitted={(review) => {
+            onReviewSubmitted?.(review);
+            setShowReviewForm(false);
           }}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[#c9e4ec] bg-[#f0fbfd] px-4 text-xs font-semibold text-[#137e9c] transition-colors hover:bg-[#e4f8fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]"
-        >
-          <RotateCcw size={15} aria-hidden="true" /> {t('Request Again')}
-        </Link>
+        />}
       </div>}
     </article>
   );
