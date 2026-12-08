@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ClipboardList, KeyRound, Languages, MapPin, MessageSquare, Settings, Trash2, User } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
@@ -55,6 +56,7 @@ export function PublicLayout() {
   const [headerHidden, setHeaderHidden] = useState(false);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationButtonRef = useRef<HTMLButtonElement>(null);
   const [notificationsSeenAt, setNotificationsSeenAt] = useState(0);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [isMobileLayout, setIsMobileLayout] = useState(() =>
@@ -130,6 +132,18 @@ export function PublicLayout() {
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setNotificationsOpen(false);
+      notificationButtonRef.current?.focus();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [notificationsOpen]);
+
   useEffect(() => {
     if (!notificationsOpen) return;
 
@@ -235,6 +249,68 @@ export function PublicLayout() {
 
   const unreadNotifications = notifications.filter((notification) => notification.timestamp > notificationsSeenAt).length;
 
+  const notificationPanelContent = (
+    <>
+      <div className="flex shrink-0 items-center justify-between border-b border-[#edf1f3] px-4 py-3.5">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-[#17242b]">{t('Notifications')}</h2>
+          <p className="mt-0.5 text-xs text-[#71838b]">{t('Updates on your service requests')}</p>
+        </div>
+        <DuotoneCheckCheckIcon className="h-5 w-5 shrink-0 text-[#1683a2]" aria-hidden="true" />
+      </div>
+      {notifications.length ? (
+        <ul className="notification-dropdown__list max-h-80 divide-y divide-[#edf1f3] overflow-y-auto">
+          {notifications.slice(0, 8).map((notification) => (
+            <li key={notification.id}>
+              <Link
+                to="/requests"
+                onClick={() => setNotificationsOpen(false)}
+                className="block break-words px-4 py-3.5 transition-colors hover:bg-[#f6fafb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#159ac0]"
+              >
+                <span className="flex min-w-0 items-start gap-3">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.timestamp > notificationsSeenAt ? 'bg-[#ec4899]' : 'bg-[#cbd5d9]'}`} />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="block break-words text-sm font-semibold text-[#263942]">{notification.serviceName}</span>
+                    <span className="mt-0.5 block break-words text-xs font-medium text-[#1683a2]">{t('Request')} {notification.referenceCode} · {t(notification.status)}</span>
+                    <span className="mt-1 line-clamp-2 block break-words text-xs leading-5 text-[#71838b]">{notification.message || t('The shop updated your request.')}</span>
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="shrink-0 px-5 py-8 text-center">
+          <DuotoneBellIcon className="mx-auto h-6 w-6 text-[#9aabb2]" aria-hidden="true" />
+          <p className="mt-2 text-sm font-semibold text-[#344952]">{t('You’re all caught up')}</p>
+          <p className="mt-1 text-xs text-[#71838b]">{t('Shop updates on your requests will appear here.')}</p>
+        </div>
+      )}
+      <Link
+        to="/requests"
+        onClick={() => setNotificationsOpen(false)}
+        className="block shrink-0 border-t border-[#edf1f3] px-4 py-3 text-center text-sm font-semibold text-[#117d9b] transition-colors hover:bg-[#f6fafb]"
+      >
+        {t('View all requests')}
+      </Link>
+    </>
+  );
+
+  const notificationPanel = notificationsOpen && customerSession && (
+    isMobileLayout && typeof document !== 'undefined'
+      ? createPortal(
+          <div id="customer-notification-dropdown" role="region" aria-label={t('Notifications')} className="notification-dropdown notification-dropdown--mobile rounded-2xl border border-[var(--line)] bg-white shadow-[0_18px_48px_rgba(24,55,69,0.16)]">
+            {notificationPanelContent}
+          </div>,
+          document.body,
+        )
+      : (
+          <div id="customer-notification-dropdown" role="region" aria-label={t('Notifications')} className="notification-dropdown absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_18px_48px_rgba(24,55,69,0.16)]">
+            {notificationPanelContent}
+          </div>
+        )
+  );
+
   const openNotifications = () => {
     setFavoritesOpen(false);
     setProfileMenuOpen(false);
@@ -317,8 +393,10 @@ export function PublicLayout() {
             <div className="relative max-[360px]:hidden">
               <button
                 type="button"
+                ref={notificationButtonRef}
                 onClick={openNotifications}
                 aria-expanded={notificationsOpen}
+                aria-controls="customer-notification-dropdown"
                 aria-label={unreadNotifications ? `${t('Notifications')}, ${unreadNotifications} ${t('unread')}` : t('Notifications')}
                 title={t('Notifications')}
                 className={`relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-strong)] transition-colors hover:bg-[#dde9e4] cursor-pointer ${notificationsOpen ? 'bg-[#dde9e4]' : ''}`}
@@ -331,52 +409,7 @@ export function PublicLayout() {
                 )}
               </button>
 
-              {notificationsOpen && customerSession && (
-                <div className="notification-dropdown absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_18px_48px_rgba(24,55,69,0.16)]">
-                  <div className="flex items-center justify-between border-b border-[#edf1f3] px-4 py-3.5">
-                    <div>
-                      <h2 className="text-sm font-bold text-[#17242b]">{t('Notifications')}</h2>
-                      <p className="mt-0.5 text-xs text-[#71838b]">{t('Updates on your service requests')}</p>
-                    </div>
-                    <DuotoneCheckCheckIcon className="h-5 w-5 text-[#1683a2]" aria-hidden="true" />
-                  </div>
-                  {notifications.length ? (
-                    <ul className="max-h-80 divide-y divide-[#edf1f3] overflow-y-auto">
-                      {notifications.slice(0, 8).map((notification) => (
-                        <li key={notification.id}>
-                          <Link
-                            to="/requests"
-                            onClick={() => setNotificationsOpen(false)}
-                            className="block px-4 py-3.5 transition-colors hover:bg-[#f6fafb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#159ac0]"
-                          >
-                            <span className="flex items-start gap-3">
-                              <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.timestamp > notificationsSeenAt ? 'bg-[#ec4899]' : 'bg-[#cbd5d9]'}`} />
-                              <span className="min-w-0 flex-1">
-                                <span className="block text-sm font-semibold text-[#263942]">{notification.serviceName}</span>
-                                <span className="mt-0.5 block text-xs font-medium text-[#1683a2]">{t('Request')} {notification.referenceCode} · {t(notification.status)}</span>
-                                <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#71838b]">{notification.message || t('The shop updated your request.')}</span>
-                              </span>
-                            </span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="px-5 py-8 text-center">
-                      <DuotoneBellIcon className="mx-auto h-6 w-6 text-[#9aabb2]" aria-hidden="true" />
-                      <p className="mt-2 text-sm font-semibold text-[#344952]">{t('You’re all caught up')}</p>
-                      <p className="mt-1 text-xs text-[#71838b]">{t('Shop updates on your requests will appear here.')}</p>
-                    </div>
-                  )}
-                  <Link
-                    to="/requests"
-                    onClick={() => setNotificationsOpen(false)}
-                    className="block border-t border-[#edf1f3] px-4 py-3 text-center text-sm font-semibold text-[#117d9b] transition-colors hover:bg-[#f6fafb]"
-                  >
-                    {t('View all requests')}
-                  </Link>
-                </div>
-              )}
+              {notificationPanel}
             </div>
 
             {/* Click Profile Avatar Trigger & Menu Card */}
