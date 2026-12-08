@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Check, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { ALL_SERVICES } from '../../../src/data/services';
@@ -645,7 +645,7 @@ export function ServicesSetupPage() {
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Customer-facing price"><input maxLength={120} placeholder="e.g. ₱120 per mug or Price on request" value={editing.pricePhp} onChange={(event) => updateEditing('pricePhp', event.target.value)} className={inputClass} /></Field>
-                  <Field label="Base price (PHP)"><input type="number" min="0" max="1000000" step="0.01" value={editing.basePricePhp ?? ''} onChange={(event) => updateEditing('basePricePhp', event.target.value === '' ? null : Number(event.target.value))} className={inputClass} /></Field>
+                  <Field label="Base price (PHP)"><CurrencyInput min="0" max="1000000" step="0.01" value={editing.basePricePhp ?? ''} onChange={(event) => updateEditing('basePricePhp', event.target.value === '' ? null : Number(event.target.value))} /></Field>
                 </div>
               </section>
 
@@ -681,7 +681,7 @@ export function ServicesSetupPage() {
                             </div>
                             <div className="min-w-0 space-y-3">
                               <Field label="Option label"><input required maxLength={80} value={option.label} onChange={(event) => updateImageOption(option.id, { label: event.target.value })} className={inputClass} /></Field>
-                              <Field label="Price (PHP)"><input required type="number" min="0" max="1000000" step="0.01" value={option.pricePhp} onChange={(event) => updateImageOption(option.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} className={inputClass} /></Field>
+                              <Field label="Price (PHP)"><CurrencyInput required min="0" max="1000000" step="0.01" value={option.pricePhp} onChange={(event) => updateImageOption(option.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></Field>
                             </div>
                           </div>
                           <div className="mt-3 flex flex-wrap gap-2">
@@ -722,7 +722,7 @@ export function ServicesSetupPage() {
                               </div>
                               <div className="min-w-0 flex-1 space-y-2">
                                 <Field label="Template name"><input required maxLength={80} value={template.name} onChange={(event) => updateCalendarTemplate(template.id, { name: event.target.value })} className={inputClass} /></Field>
-                                <Field label="Price (PHP)"><input required type="number" min="0" max="1000000" step="0.01" value={template.pricePhp ?? ''} onChange={(event) => updateCalendarTemplate(template.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} className={inputClass} /></Field>
+                                <Field label="Price (PHP)"><CurrencyInput required min="0" max="1000000" step="0.01" value={template.pricePhp ?? ''} onChange={(event) => updateCalendarTemplate(template.id, { pricePhp: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></Field>
                                 <label className="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#536F79]">
                                   <input type="checkbox" checked={template.isActive} onChange={(event) => updateCalendarTemplate(template.id, { isActive: event.target.checked })} className="h-4 w-4 accent-[#28785D]" /> Available to customers
                                 </label>
@@ -848,6 +848,19 @@ export function ServicesSetupPage() {
 }
 
 const inputClass = 'mt-1.5 h-11 w-full rounded-xl border border-[#DCE8ED] bg-white px-3.5 text-sm text-[#151515] focus:border-[#0799bf]';
+
+function CurrencyInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div className="mt-1.5 flex h-11 w-full min-w-0 items-center overflow-hidden rounded-xl border border-[#DCE8ED] bg-white focus-within:border-[#0799bf]">
+      <span aria-hidden="true" className="shrink-0 pl-3.5 text-sm font-medium text-[#536F79]">₱</span>
+      <input
+        {...props}
+        type="number"
+        className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 pr-3.5 text-sm text-[#151515] outline-none focus:border-transparent focus:outline-none focus:ring-0"
+      />
+    </div>
+  );
+}
 
 function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
   return <label className={className}><span className="block text-xs font-semibold text-[#536F79]">{label}</span>{children}</label>;
