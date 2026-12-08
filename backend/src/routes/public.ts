@@ -281,14 +281,17 @@ export function createPublicRouter(store: BackendStore): Router {
   }
 
   router.get('/health', async (_req, res) => {
-    const [adminOnline, totalInquiries] = await Promise.all([
+    const [adminOnline, totalInquiries, completedRequestCount] = await Promise.all([
       isAnyAdminOnline(store),
       store.getTotalInquirySubmissions(),
+      store.getCompletedInquiryCount(),
     ]);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       adminOnline,
       totalInquiries,
+      completedRequestCount,
       storage:
         process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
           ? 'supabase'

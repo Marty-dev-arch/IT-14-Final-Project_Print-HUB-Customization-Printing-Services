@@ -379,6 +379,7 @@ export interface BackendStore {
   getInquiryByRef(ref: string): Promise<InquiryRecord | null>;
   findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null>;
   getTotalInquirySubmissions(): Promise<number>;
+  getCompletedInquiryCount(): Promise<number>;
   updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null>;
   markInquirySeen(id: string): Promise<InquiryRecord | null>;
   acceptInquiry(id: string): Promise<{ inquiry: InquiryRecord; client: CustomerRecord | null } | null>;

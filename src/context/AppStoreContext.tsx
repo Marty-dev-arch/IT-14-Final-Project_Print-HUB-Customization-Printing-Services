@@ -34,6 +34,7 @@ interface AppStoreContextValue {
   inquiries: Inquiry[];
   customerRequestSyncStatus: 'loading' | 'connected' | 'offline';
   publicInquiryCount: number;
+  completedRequestCount: number;
   statusCounts: InquiryStatusCounts;
   session: AdminSession | null;
   customerSession: CustomerSession | null;
@@ -156,6 +157,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       return sum + 1 + responses.filter((response) => response?.senderRole === 'customer').length;
     }, 0);
   });
+  const [completedRequestCount, setCompletedRequestCount] = useState(0);
 
   const syncCustomerAddresses = useCallback(async (email: string) => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
@@ -193,19 +195,40 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
-    fetch(apiUrl('/api/health'), { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { totalInquiries?: number } | null) => {
-        if (d && typeof d.totalInquiries === 'number') {
-          setPublicInquiryCount(d.totalInquiries);
-          try {
-            window.localStorage.setItem(PUBLIC_INQUIRY_COUNT_KEY, String(d.totalInquiries));
-          } catch {
-            // ignore
-          }
+    let active = true;
+    const refreshPublicCounts = async () => {
+      const response = await fetch(apiUrl('/api/health'), {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const d = await response.json() as { totalInquiries?: number; completedRequestCount?: number };
+      if (!active) return;
+      if (typeof d.totalInquiries === 'number') {
+        setPublicInquiryCount(d.totalInquiries);
+        try {
+          window.localStorage.setItem(PUBLIC_INQUIRY_COUNT_KEY, String(d.totalInquiries));
+        } catch {
+          // ignore
         }
-      })
-      .catch(() => undefined);
+      }
+      if (typeof d.completedRequestCount === 'number' && Number.isFinite(d.completedRequestCount)) {
+        setCompletedRequestCount(Math.max(0, Math.floor(d.completedRequestCount)));
+      }
+    };
+    const refreshSafely = async () => {
+      try {
+        await refreshPublicCounts();
+      } catch {
+        // Keep the latest saved counts visible if the health endpoint is briefly unavailable.
+      }
+    };
+    void refreshSafely();
+    const stopPolling = startVisiblePolling(refreshSafely, 5_000);
+    return () => {
+      active = false;
+      stopPolling();
+    };
   }, []);
 
   useEffect(() => {
@@ -959,6 +982,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       inquiries: snapshot.inquiries,
       customerRequestSyncStatus,
       publicInquiryCount,
+      completedRequestCount,
       statusCounts,
       session,
       customerSession,
@@ -1013,6 +1037,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       snapshot.inquiries,
       customerRequestSyncStatus,
       publicInquiryCount,
+      completedRequestCount,
       statusCounts,
       session,
       customerSession,

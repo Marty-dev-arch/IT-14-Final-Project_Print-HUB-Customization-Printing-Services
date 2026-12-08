@@ -1330,6 +1330,10 @@ export class LocalFileStore implements BackendStore {
     return this.data.totalInquirySubmissions ?? this.data.inquiries.length;
   }
 
+  async getCompletedInquiryCount(): Promise<number> {
+    return this.data.inquiries.filter((inquiry) => inquiry.status === 'Completed').length;
+  }
+
   async updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null> {
     const idx = this.data.inquiries.findIndex((i) => i.id === id);
     if (idx < 0) return null;
@@ -3344,6 +3348,15 @@ export class SupabaseStore implements BackendStore {
     if (inquiryError) throw new Error(inquiryError.message || 'Unable to count customer requests.');
     if (responseError) throw new Error(responseError.message || 'Unable to count customer messages.');
     return (inqCount ?? 0) + (respCount ?? 0);
+  }
+
+  async getCompletedInquiryCount(): Promise<number> {
+    const { count, error } = await this.db
+      .from('inquiries')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'Completed');
+    if (error) throw new Error(error.message || 'Unable to count completed requests.');
+    return count ?? 0;
   }
 
   async updateInquiryStatus(id: string, status: InquiryStatus): Promise<InquiryRecord | null> {

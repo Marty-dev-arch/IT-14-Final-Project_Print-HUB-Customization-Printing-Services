@@ -52,7 +52,7 @@ function isShopOpenNow() {
 
 export function HomePage() {
   const { t } = useLanguage();
-  const { services, publicInquiryCount, customerSession, session } = useAppStore();
+  const { services, completedRequestCount, customerSession, session } = useAppStore();
   const navigate = useNavigate();
   const [shopOpen, setShopOpen] = useState(isShopOpenNow);
   const [satisfactionRate, setSatisfactionRate] = useState<number | null>(null);
@@ -176,8 +176,8 @@ export function HomePage() {
               <div className="flex items-stretch gap-6">
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
                 <div className="py-1.5">
-                  <p className="heading-style-h3 tabular-nums">{publicInquiryCount}</p>
-                  <p className="text-size-regular mt-2.5">{t('Requests Received')}</p>
+                  <p className="heading-style-h3 tabular-nums">{completedRequestCount}</p>
+                  <p className="text-size-regular mt-2.5">{t('Requests Completed')}</p>
                 </div>
               </div>
             </div>
