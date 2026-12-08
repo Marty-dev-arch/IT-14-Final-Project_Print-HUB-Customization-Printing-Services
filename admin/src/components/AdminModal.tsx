@@ -56,13 +56,24 @@ export function AdminModal({
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
       aria-label={ariaLabel}
-      className={`fixed inset-0 flex items-center justify-center ${scrollMode === 'contained' ? 'overflow-hidden overscroll-none p-2 sm:p-4' : 'overflow-y-auto overscroll-contain p-4'} backdrop-blur-sm ${className}`}
-      style={{ zIndex, backgroundColor: backdropColor }}
+      className={`fixed inset-0 flex items-center justify-center ${scrollMode === 'contained' ? 'overflow-hidden overscroll-none p-2 sm:p-4' : 'overflow-y-auto overscroll-contain p-4'} ${className}`}
+      style={{ zIndex }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onBackdropClick?.();
       }}
     >
-      {children}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 backdrop-blur-sm"
+        style={{ backgroundColor: backdropColor }}
+        onMouseDown={(event) => {
+          event.stopPropagation();
+          onBackdropClick?.();
+        }}
+      />
+      <div className="pointer-events-none relative z-10 flex min-h-0 w-full min-w-0 items-center justify-center [&>*]:pointer-events-auto">
+        {children}
+      </div>
     </div>,
     document.body,
   );
