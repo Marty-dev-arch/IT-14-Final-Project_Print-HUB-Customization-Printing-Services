@@ -558,7 +558,7 @@ export function ServicesSetupPage() {
       )}
 
       {editing && (
-        <AdminModal ariaLabelledBy="service-editor-title" onBackdropClick={() => setEditing(null)} scrollMode="contained">
+        <AdminModal ariaLabelledBy="service-editor-title" scrollMode="contained">
           <form onSubmit={(event) => void saveService(event)} className="flex min-h-0 max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl sm:max-h-[92dvh]">
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
