@@ -908,6 +908,7 @@ export function InquiryForm({
       await saveCustomerAddress(address);
       setSelectedAddressIndex(addresses.length);
       setDeliveryAddressError(isAndiliAddress(address) ? null : t('Delivery is available only for addresses in Andili, Mawab. Pick-up is available for other locations.'));
+      setSubmitError(null);
       setAddingAddress(false);
       setAddressChooserOpen(false);
     } catch (error) {

@@ -225,4 +225,54 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.queryByLabelText(/^full name$/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/email address/i)).not.toBeInTheDocument();
   });
+
+  it('opens and cancels the address editor from account settings without leaving the address page', async () => {
+    window.localStorage.setItem('rjhub_customer_session_v1', JSON.stringify({
+      id: 'address-customer',
+      fullName: 'Address Customer',
+      email: 'address-customer@example.com',
+      provider: 'email',
+      signedInAt: new Date().toISOString(),
+      phoneNumber: '09171234567',
+    }));
+
+    await renderAt('/settings?tab=addresses');
+    expect(screen.getByRole('heading', { name: /^addresses$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^add address$/i }));
+    expect(screen.getByRole('application', { name: /openstreetmap address picker/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /back to addresses/i }));
+    expect(screen.queryByRole('application', { name: /openstreetmap address picker/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^addresses$/i })).toBeInTheDocument();
+  });
+
+  it('keeps request details in place while adding an address and prevents map search from submitting the request', async () => {
+    window.localStorage.setItem('rjhub_customer_session_v1', JSON.stringify({
+      id: 'request-address-customer',
+      fullName: 'Request Address Customer',
+      email: 'request-address-customer@example.com',
+      provider: 'email',
+      signedInAt: new Date().toISOString(),
+      phoneNumber: '09171234567',
+    }));
+
+    await renderAt('/services/mug-customization');
+    const instructionInput = screen.getByLabelText(/instruction \(optional\)/i);
+    const requestForm = instructionInput.closest('form')!;
+    fireEvent.change(instructionInput, {
+      target: { value: 'Please call before delivery.' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /^delivery$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /add address/i }));
+
+    expect(screen.getByRole('application', { name: /openstreetmap address picker/i })).toBeInTheDocument();
+    const placeSearch = document.getElementById('address-place-search') as HTMLInputElement;
+    fireEvent.submit(placeSearch.closest('form')!);
+
+    expect(within(requestForm).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /back to addresses/i }));
+    expect(screen.queryByRole('application', { name: /openstreetmap address picker/i })).not.toBeInTheDocument();
+    expect(instructionInput).toHaveValue('Please call before delivery.');
+    expect(screen.getByRole('radio', { name: /^delivery$/i })).toBeChecked();
+  });
 });

@@ -235,6 +235,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     const cleanQuery = query.trim();
     if (!cleanQuery) return;
     searchController.current?.abort();
@@ -367,6 +368,7 @@ export function CustomerAddressMapPicker({ initialPhoneNumber, onSave, onCancel 
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     if (!locationConfirmed || !hasPlacedPin) {
       setFormError('Place or move the pin and confirm its location before continuing.');
       return;
