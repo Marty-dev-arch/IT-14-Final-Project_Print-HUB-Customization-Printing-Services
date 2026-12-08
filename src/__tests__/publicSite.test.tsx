@@ -5,14 +5,16 @@ import { AppRoutes } from '../App';
 import { AppStoreProvider } from '../context/AppStoreContext';
 import { InquiryForm } from '../components/InquiryForm';
 
-function renderAt(initialPath: string) {
-  return render(
+async function renderAt(initialPath: string) {
+  const result = render(
     <MemoryRouter initialEntries={[initialPath]}>
       <AppStoreProvider>
         <AppRoutes />
       </AppStoreProvider>
     </MemoryRouter>,
   );
+  await waitFor(() => expect(screen.queryByText('Loading page…')).not.toBeInTheDocument());
+  return result;
 }
 
 function signInCustomerOnPage(name = 'Clarisse Customer') {
@@ -36,16 +38,16 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     window.sessionStorage.clear();
   });
 
-  it('redirects /admin/* away from public site and keeps admin links absent from nav and footer', () => {
-    renderAt('/admin/dashboard');
+  it('redirects /admin/* away from public site and keeps admin links absent from nav and footer', async () => {
+    await renderAt('/admin/dashboard');
     expect(screen.getByRole('heading', { name: /your ideas, printed your way/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /admin/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /terms of use/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /privacy policy/i })).toBeInTheDocument();
   });
 
-  it('allows customer sign-in on /login without Google label clutter and opens Terms modal', () => {
-    renderAt('/login');
+  it('allows customer sign-in on /login without Google label clutter and opens Terms modal', async () => {
+    await renderAt('/login');
 
     expect(screen.getByRole('link', { name: /^back$/i })).toBeInTheDocument();
     expect(screen.queryByText(/^admin$/i)).not.toBeInTheDocument();
@@ -61,11 +63,11 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
   });
 
   it('opens Favorites modal with thumbnail, name, category, remove, and attaches photo when starting chat', async () => {
-    renderAt('/login');
+    await renderAt('/login');
     signInCustomerOnPage('Clarisse Buyer');
     fireEvent.click(screen.getAllByRole('link', { name: /^services$/i })[0]!);
 
-    fireEvent.click(screen.getByRole('button', { name: /add acrylic magnet & ordinary magnet to favorites/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add acrylic magnet & ordinary magnet to favorites/i }));
     fireEvent.click(screen.getByRole('button', { name: /open profile/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /favorite services/i }));
 
@@ -86,7 +88,7 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
   });
 
   it('runs Pacdora Help Center chat, bot typing, sending indicator, and resets on sign-out', async () => {
-    renderAt('/login');
+    await renderAt('/login');
     signInCustomerOnPage('Bianca Navarro');
 
     fireEvent.click(screen.getByRole('button', { name: /open inquiry chat/i }));
@@ -145,37 +147,38 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getByText(/email address must include '@'/i)).toBeInTheDocument();
   });
 
-  it('lets guests browse service details and routes request submission to sign-up', () => {
-    renderAt('/services');
+  it('lets guests browse service details and validates required fields before continuing', async () => {
+    await renderAt('/services');
 
-    fireEvent.click(screen.getByRole('button', { name: /add lamination to favorites/i }));
-    expect(screen.getByRole('dialog', { name: /sign in to rj print hub with google/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /close sign-in prompt/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add lamination to favorites/i }));
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: /^back$/i }));
 
-    fireEvent.click(screen.getByRole('link', { name: /view service details: document print/i }));
-    expect(screen.getByRole('heading', { name: /^document print$/i })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('link', { name: /view service details: document print/i }));
+    expect(await screen.findByRole('heading', { name: /^document print$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^sign up$/i }));
-    expect(screen.getByLabelText(/^first name$/i)).toBeInTheDocument();
+    expect(await screen.findByText(/please correct the highlighted fields before continuing/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^first name$/i)).not.toBeInTheDocument();
   });
 
-  it('routes inquiry and confirmation links to useful destinations', () => {
-    renderAt('/inquiry');
+  it('routes inquiry and confirmation links to useful destinations', async () => {
+    await renderAt('/inquiry');
     expect(screen.getByRole('heading', { name: /contact us/i })).toBeInTheDocument();
   });
 
-  it('does not render the services catalog for a confirmation URL opened directly', () => {
-    renderAt('/inquiry/confirmation');
+  it('does not render the services catalog for a confirmation URL opened directly', async () => {
+    await renderAt('/inquiry/confirmation');
     expect(screen.getByRole('heading', { name: /request confirmation/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /view my requests/i })).toHaveAttribute('href', '/requests');
   });
 
   it('renders service request details and mug packaging options when signed in', async () => {
-    renderAt('/login');
+    await renderAt('/login');
     signInCustomerOnPage('Studio Tester');
     fireEvent.click(screen.getAllByRole('link', { name: /^services$/i })[0]!);
 
-    fireEvent.click(screen.getByRole('link', { name: /view service details: quaff mug - customize/i }));
-    expect(screen.getByRole('heading', { name: /quaff mug - customize/i })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('link', { name: /view service details: quaff mug - customize/i }));
+    expect(await screen.findByRole('heading', { name: /quaff mug - customize/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /view no box mug image/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /view with box mug image/i }));
     expect(screen.getAllByText('₱150 per mug').length).toBeGreaterThan(0);
@@ -183,7 +186,7 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
     expect(screen.getByRole('button', { name: /^request now$/i })).toBeInTheDocument();
   });
 
-  it('asks signed-in customers for a phone number when their saved profile contains no valid phone', () => {
+  it('asks signed-in customers for a phone number when their saved profile contains no valid phone', async () => {
     window.localStorage.setItem('rjhub_customer_session_v1', JSON.stringify({
       id: 'google-customer-without-phone',
       fullName: 'Google Customer',
@@ -192,7 +195,7 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
       provider: 'google',
       signedInAt: new Date().toISOString(),
     }));
-    renderAt('/services/mug-customization');
+    await renderAt('/services/mug-customization');
 
     expect(screen.getByLabelText(/phone number/i)).toHaveValue('');
     expect(screen.queryByLabelText(/^full name$/i)).not.toBeInTheDocument();

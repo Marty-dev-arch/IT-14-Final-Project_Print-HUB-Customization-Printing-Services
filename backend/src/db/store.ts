@@ -645,6 +645,17 @@ export class LocalFileStore implements BackendStore {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
+  async hasOnlineAdminSession(input: { now: string; activeAfter: string }): Promise<boolean> {
+    const now = new Date(input.now).getTime();
+    const activeAfter = new Date(input.activeAfter).getTime();
+    return this.data.sessions.some((session) =>
+      !session.revokedAt
+      && (session.authStage === 'pin_ok' || session.authStage === 'mfa_verified')
+      && new Date(session.expiresAt).getTime() > now
+      && new Date(session.lastActiveAt).getTime() >= activeAfter,
+    );
+  }
+
   async revokeSession(id: string): Promise<void> {
     await this.updateSession(id, { revokedAt: new Date().toISOString() });
   }
@@ -2203,11 +2214,15 @@ export class SupabaseStore implements BackendStore {
   }
 
   async getServices(): Promise<ServiceRecord[]> {
-    const { data, error } = await this.db
-      .from('services')
-      .select('id, service_name, description, is_active')
-      .eq('is_active', true);
-    const overrides = Object.fromEntries((await this.getServiceOverrides()).map((item) => [item.id, item]));
+    const [servicesResult, overrideRecords] = await Promise.all([
+      this.db
+        .from('services')
+        .select('id, service_name, description, is_active')
+        .eq('is_active', true),
+      this.getServiceOverrides(),
+    ]);
+    const { data, error } = servicesResult;
+    const overrides = Object.fromEntries(overrideRecords.map((item) => [item.id, item]));
     if (error) throw new Error(error.message || 'Unable to load the service catalog.');
     if (!data || data.length === 0) {
       return ACTIVE_SERVICES
@@ -2482,6 +2497,19 @@ export class SupabaseStore implements BackendStore {
     if (adminId) q = q.eq('admin_id', adminId);
     const { data } = await q;
     return (data ?? []).map(mapSessionRow);
+  }
+
+  async hasOnlineAdminSession(input: { now: string; activeAfter: string }): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('admin_sessions')
+      .select('id')
+      .in('auth_stage', ['pin_ok', 'mfa_verified'])
+      .is('revoked_at', null)
+      .gt('expires_at', input.now)
+      .gte('last_active_at', input.activeAfter)
+      .limit(1);
+    if (error) throw new Error(error.message || 'Unable to check administrator availability.');
+    return Boolean(data?.length);
   }
 
   async revokeSession(id: string): Promise<void> {

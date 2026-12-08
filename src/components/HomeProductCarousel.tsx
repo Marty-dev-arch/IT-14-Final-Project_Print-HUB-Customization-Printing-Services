@@ -8,51 +8,6 @@ import './home-product-carousel.css';
 const SLIDES = ['Quaff Mug - Customize', 'A4 Sintra board', 'Custom photo keychain', 'Clear acrylic keychain', 'Personalized acrylic magnet', 'Flexible magnetic sheet', 'Custom bamboo hairbrush', 'More Services'] as const;
 const SLIDE_KEYS = ['mug', 'board', 'keychain', 'clear-keychain', 'magnet', 'flexible-sheet', 'bamboo-hairbrush', 'more-services'] as const;
 
-const previewLoaders: Array<() => Promise<unknown>> = [
-  () => import('./InteractiveMug').then((module) => module.preloadInteractiveMugAssets()),
-  () => import('./InteractiveSintraBoard'),
-  () => import('./InteractivePhotoKeychain'),
-  () => import('./InteractiveClearAcrylicKeychain'),
-  () => import('./InteractiveAcrylicMagnet'),
-  () => import('./InteractiveFlexibleMagneticSheet'),
-  () => import('./InteractiveBambooHairbrush'),
-];
-const preloadedPreviewSlides = new Set<number>();
-const previewPreloadPromises = new Map<number, Promise<void>>();
-
-function preloadPreviewSlide(index: number): Promise<void> {
-  if (preloadedPreviewSlides.has(index)) return Promise.resolve();
-  const pending = previewPreloadPromises.get(index);
-  if (pending) return pending;
-
-  const loader = previewLoaders[index];
-  if (!loader) return Promise.resolve();
-  const preload = loader();
-  const promise = preload.then(() => {
-    preloadedPreviewSlides.add(index);
-  }).catch((error: unknown) => {
-    previewPreloadPromises.delete(index);
-    throw error;
-  });
-  previewPreloadPromises.set(index, promise);
-  return promise;
-}
-
-function scheduleIdleWork(work: () => void): () => void {
-  const idleWindow = window as Window & {
-    requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-    cancelIdleCallback?: (handle: number) => void;
-  };
-
-  if (idleWindow.requestIdleCallback) {
-    const handle = idleWindow.requestIdleCallback(work, { timeout: 2000 });
-    return () => idleWindow.cancelIdleCallback?.(handle);
-  }
-
-  const handle = window.setTimeout(work, 350);
-  return () => window.clearTimeout(handle);
-}
-
 function getSlidePosition(index: number, activeSlide: number) {
   const offset = index - activeSlide;
   return {
@@ -87,7 +42,6 @@ export function HomeProductCarousel() {
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
   const [isCarouselVisible, setIsCarouselVisible] = useState(false);
-  const [warmedPreviewSlides, setWarmedPreviewSlides] = useState(() => new Set(preloadedPreviewSlides));
   const carouselRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
@@ -109,52 +63,6 @@ export function HomeProductCarousel() {
       visibilityObserver.disconnect();
     };
   }, []);
-
-  useEffect(() => {
-    if (!isCarouselVisible) return;
-
-    let cancelled = false;
-    let cancelScheduledWork: (() => void) | undefined;
-    setWarmedPreviewSlides((slides) => {
-      const newlyWarmedSlides = [...preloadedPreviewSlides].filter((index) => !slides.has(index));
-      if (newlyWarmedSlides.length === 0) return slides;
-      return new Set([...slides, ...newlyWarmedSlides]);
-    });
-    const queue = previewLoaders
-      .map((_, index) => index)
-      .filter((index) => index !== activeSlide && !preloadedPreviewSlides.has(index))
-      .sort((a, b) => Math.abs(a - activeSlide) - Math.abs(b - activeSlide));
-
-    const preloadNext = () => {
-      if (cancelled || queue.length === 0) return;
-      cancelScheduledWork = scheduleIdleWork(() => {
-        if (cancelled) return;
-        const index = queue.shift();
-        if (index === undefined) return;
-        void preloadPreviewSlide(index)
-          .catch(() => undefined)
-          .then(() => {
-            if (preloadedPreviewSlides.has(index)) {
-              setWarmedPreviewSlides((slides) => {
-                if (slides.has(index)) return slides;
-                const nextSlides = new Set(slides);
-                nextSlides.add(index);
-                return nextSlides;
-              });
-            }
-          })
-          .finally(() => {
-            if (!cancelled) preloadNext();
-          });
-      });
-    };
-
-    preloadNext();
-    return () => {
-      cancelled = true;
-      cancelScheduledWork?.();
-    };
-  }, [activeSlide, isCarouselVisible]);
 
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
     const requestState = { serviceId, draft };
@@ -211,8 +119,6 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  // Background imports are scheduled by distance from the active slide after the carousel is visible.
-  const shouldPreloadPreview = (index: number) => warmedPreviewSlides.has(index);
   const shouldRenderPreview = (index: number) => isCarouselVisible && index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
@@ -237,7 +143,7 @@ export function HomeProductCarousel() {
             <MugProductCard
               active={activeSlide === 0}
               renderPreview={shouldRenderPreview(0)}
-              preloadPreview={shouldPreloadPreview(0)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleMugRequest}
               requestButtonLabel={requestButtonLabel}
@@ -257,7 +163,7 @@ export function HomeProductCarousel() {
             <SintraProductCard
               active={activeSlide === 1}
               renderPreview={shouldRenderPreview(1)}
-              preloadPreview={shouldPreloadPreview(1)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleSintraRequest}
               requestButtonLabel={requestButtonLabel}
@@ -277,7 +183,7 @@ export function HomeProductCarousel() {
             <PhotoKeychainProductCard
               active={activeSlide === 2}
               renderPreview={shouldRenderPreview(2)}
-              preloadPreview={shouldPreloadPreview(2)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -297,7 +203,7 @@ export function HomeProductCarousel() {
             <ClearAcrylicKeychainProductCard
               active={activeSlide === 3}
               renderPreview={shouldRenderPreview(3)}
-              preloadPreview={shouldPreloadPreview(3)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleClearAcrylicKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -317,7 +223,7 @@ export function HomeProductCarousel() {
             <AcrylicMagnetProductCard
               active={activeSlide === 4}
               renderPreview={shouldRenderPreview(4)}
-              preloadPreview={shouldPreloadPreview(4)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleAcrylicMagnetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -337,7 +243,7 @@ export function HomeProductCarousel() {
             <FlexibleMagneticSheetProductCard
               active={activeSlide === 5}
               renderPreview={shouldRenderPreview(5)}
-              preloadPreview={shouldPreloadPreview(5)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleFlexibleMagneticSheetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -357,7 +263,7 @@ export function HomeProductCarousel() {
             <BambooHairbrushProductCard
               active={activeSlide === 6}
               renderPreview={shouldRenderPreview(6)}
-              preloadPreview={shouldPreloadPreview(6)}
+              preloadPreview={false}
               onDraggingChange={setIsDraggingProduct}
               onAdjustingChange={setIsAdjustingProduct}
               onRequest={handleBambooHairbrushRequest}

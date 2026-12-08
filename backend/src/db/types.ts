@@ -312,6 +312,7 @@ export interface BackendStore {
   findSessionByTokenHash(tokenHash: string): Promise<AdminSessionRecord | null>;
   updateSession(id: string, patch: Partial<AdminSessionRecord>): Promise<AdminSessionRecord | null>;
   listAdminSessions(adminId?: string): Promise<AdminSessionRecord[]>;
+  hasOnlineAdminSession(input: { now: string; activeAfter: string }): Promise<boolean>;
   revokeSession(id: string): Promise<void>;
   revokeAllOtherSessions(adminId: string, exceptSessionId: string): Promise<number>;
   upsertGoogleCustomer(input: {

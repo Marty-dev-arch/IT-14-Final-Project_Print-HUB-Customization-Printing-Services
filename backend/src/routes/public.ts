@@ -158,15 +158,11 @@ function sanitizeAttachmentFileName(raw: unknown, dataUrl?: string): string | un
 }
 
 async function isAnyAdminOnline(store: BackendStore): Promise<boolean> {
-  const sessions = await store.listAdminSessions();
-  const now = Date.now();
-  return sessions.some(
-    (s) =>
-      !s.revokedAt &&
-      (s.authStage === 'pin_ok' || s.authStage === 'mfa_verified') &&
-      new Date(s.expiresAt).getTime() > now &&
-      now - new Date(s.lastActiveAt).getTime() <= IDLE_TIMEOUT_MS,
-  );
+  const now = new Date();
+  return store.hasOnlineAdminSession({
+    now: now.toISOString(),
+    activeAfter: new Date(now.getTime() - IDLE_TIMEOUT_MS).toISOString(),
+  });
 }
 
 export function createPublicRouter(store: BackendStore): Router {
