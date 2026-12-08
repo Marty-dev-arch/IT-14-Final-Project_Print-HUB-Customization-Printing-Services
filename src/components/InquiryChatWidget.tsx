@@ -921,6 +921,9 @@ export function InquiryChatWidget({
           : 24,
       }
     : { top: chatLauncherTopRatio * maxLauncherTop, bottom: 'auto' as const };
+  const showCompactLandscapeLauncher = window.innerWidth >= 820
+    && window.innerWidth <= 1023
+    && window.innerHeight <= 520;
 
   if (hideCollapsedButton) {
     return null;
@@ -929,7 +932,7 @@ export function InquiryChatWidget({
   if (!isChatOpen) {
     return createPortal((
       <>
-      {!mobileLayout && <div
+      {(!mobileLayout || showCompactLandscapeLauncher) && <div
         role="group"
         aria-label={t('Chat launcher. Drag up or down to move.')}
         style={launcherStyle}

@@ -279,7 +279,7 @@ export function PublicLayout() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col bg-[var(--paper)] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[var(--ink)] lg:pb-0 ${location.pathname === '/' ? 'home-ambient-shell' : ''}`}>
+    <div className={`min-h-screen flex min-w-0 flex-col bg-[var(--paper)] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[var(--ink)] lg:pb-0 ${location.pathname === '/' ? 'home-ambient-shell' : ''}`}>
       <GlobalClickEffect />
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
@@ -713,8 +713,8 @@ export function PublicLayout() {
         </button>}
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-24">
-        <div key={`${location.pathname}-${location.key}`} className="page-enter">
+      <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 scroll-mt-24">
+        <div key={`${location.pathname}-${location.key}`} className="page-enter min-w-0">
           <Outlet />
         </div>
       </main>

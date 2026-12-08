@@ -129,13 +129,13 @@ export function HomePage() {
   };
 
   return (
-    <div>
+    <div className="min-w-0 w-full">
       {/* Hero */}
       <section className="home-hero-section pt-7 pb-12 sm:pt-10 sm:pb-14 lg:pt-12 lg:pb-16">
-        <div className="home-hero-layout mx-auto grid max-w-[75rem] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10">
-          <div className="max-w-[44rem] lg:col-span-6">
+        <div className="home-hero-layout mx-auto grid w-full min-w-0 max-w-[75rem] grid-cols-1 items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10">
+          <div className="w-full min-w-0 max-w-[44rem] lg:col-span-6">
             <div
-              className="mb-5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-[#d7e8ed] bg-white/85 px-4 py-2 text-xs text-[#536d77] shadow-[0_6px_18px_rgba(24,55,69,0.06)] sm:text-sm"
+              className="mb-5 inline-flex w-fit min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-[#d7e8ed] bg-white/85 px-4 py-2 text-xs text-[#536d77] shadow-[0_6px_18px_rgba(24,55,69,0.06)] sm:text-sm"
               aria-label={`Shop is ${shopOpen ? 'open' : 'closed'}. Hours: Monday to Sunday, 7 AM to 8 PM.`}
             >
               <DuotoneClockIcon className="h-4 w-4 text-[#078eaf]" aria-hidden="true" />
@@ -143,47 +143,47 @@ export function HomePage() {
               <span className={`font-semibold ${shopOpen ? 'text-[#15803d]' : 'text-[#b91c1c]'}`}>
                 {shopOpen ? 'Open now' : 'Closed'}
               </span>
-              <span className="font-medium text-[#17242b]">Mon–Sun, 7:00 AM–8:00 PM</span>
+              <span className="min-w-0 break-words font-medium text-[#17242b]">Mon–Sun, 7:00 AM–8:00 PM</span>
             </div>
-            <h1 className="heading-style-h1 home-hero-title printula-rise">
+            <h1 className="heading-style-h1 home-hero-title printula-rise max-w-full break-words">
               {t('Your ideas, ')}<span className="home-hero-title__cyan">{t('printed')}</span>{' '}
               <span className="home-hero-title__magenta">{t('your way.')}</span>
             </h1>
 
-            <p className="text-size-regular home-hero-copy printula-rise printula-delay-1 mt-6 max-w-md">
+            <p className="text-size-regular home-hero-copy printula-rise printula-delay-1 mt-6 w-full min-w-0 max-w-md break-words">
               {t('Lamination, souvenirs, documents, magnets, laser engraving, and mugs—submit an order request online and track updates in your account.')}
             </p>
 
-            <div className="printula-rise printula-delay-2 mt-8 flex flex-wrap items-center gap-4">
-              <Link id="hero-services-cta" to={isSignedIn ? '/services' : '/login'} className="btn-printula">
+            <div className="printula-rise printula-delay-2 mt-8 flex min-w-0 flex-wrap items-center gap-4">
+              <Link id="hero-services-cta" to={isSignedIn ? '/services' : '/login'} className="btn-printula max-w-full">
                 {t(isSignedIn ? 'Explore Services' : 'Get Started')}
               </Link>
-              <Link to={isSignedIn ? '/requests' : '/login'} className="btn-printula-soft">
+              <Link to={isSignedIn ? '/requests' : '/login'} className="btn-printula-soft max-w-full">
                 {t(isSignedIn ? 'View Request' : 'Log In')}
               </Link>
             </div>
 
             {/* Printula Hero Metrics spaced below CTA like .hero-left-content-wrapper (gap 7.5rem) */}
-            <div className="printula-rise printula-delay-3 mt-10 flex flex-wrap items-stretch gap-8 sm:mt-20 sm:gap-16 lg:mt-28">
-              <div className="flex items-stretch gap-6">
+            <div className="printula-rise printula-delay-3 mt-10 grid w-full min-w-0 grid-cols-2 items-stretch gap-x-3 gap-y-5 sm:mt-20 sm:flex sm:w-auto sm:gap-16 lg:mt-28">
+              <div className="flex min-w-0 items-stretch gap-3 sm:gap-6">
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
-                <div className="py-1.5">
+                <div className="min-w-0 py-1.5">
                   <p className="heading-style-h3 tabular-nums">{satisfactionRate === null ? '—' : `${satisfactionRate}%`}</p>
-                  <p className="text-size-regular mt-2.5">{t('Satisfaction Rate')}</p>
+                  <p className="mt-2.5 break-words text-sm leading-5 sm:text-base sm:leading-6">{t('Satisfaction Rate')}</p>
                 </div>
               </div>
 
-              <div className="flex items-stretch gap-6">
+              <div className="flex min-w-0 items-stretch gap-3 sm:gap-6">
                 <span className="w-[2px] shrink-0 bg-[#38BDF8]" aria-hidden="true" />
-                <div className="py-1.5">
+                <div className="min-w-0 py-1.5">
                   <p className="heading-style-h3 tabular-nums">{completedRequestCount}</p>
-                  <p className="text-size-regular mt-2.5">{t('Requests Completed')}</p>
+                  <p className="mt-2.5 break-words text-sm leading-5 sm:text-base sm:leading-6">{t('Requests Completed')}</p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-6">
+          <div className="w-full min-w-0 lg:col-span-6">
             <HomeProductCarousel />
           </div>
         </div>

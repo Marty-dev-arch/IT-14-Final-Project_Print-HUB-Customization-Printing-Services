@@ -124,8 +124,8 @@ export function ReviewSlider() {
           </div>
 
           {loading ? (
-            <div className="mt-10 grid gap-6 md:grid-cols-3" role="status">
-              {[0, 1, 2].map((item) => <div key={item} className="min-h-[230px] animate-pulse rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)]" />)}
+            <div className="mt-10 grid min-w-0 grid-cols-2 gap-3 sm:gap-6 md:grid-cols-3" role="status">
+              {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="min-h-[230px] animate-pulse rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)]" />)}
               <span className="sr-only">{t('Loading service reviews…')}</span>
             </div>
           ) : error ? (
@@ -140,7 +140,7 @@ export function ReviewSlider() {
             </div>
           ) : (
             <>
-              <div className="mt-10 grid gap-6 md:grid-cols-3">
+              <div className="mt-10 grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 sm:gap-6 md:grid-cols-3">
                 {reviews.slice(pageStartIndex, pageStartIndex + REVIEWS_PER_PAGE).map((review, offset) => {
                   const itemIndex = pageStartIndex + offset;
                   const isHighlighted = review.id === highlightedId;
@@ -162,39 +162,39 @@ export function ReviewSlider() {
                         setActivePage(Math.floor(itemIndex / REVIEWS_PER_PAGE));
                         setSelectedReviewId(review.id);
                       }}
-                      className="printula-review-card group flex min-h-[270px] w-full flex-col justify-between p-5 text-left transition-shadow hover:shadow-[0_8px_24px_rgba(21,80,96,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] sm:p-7"
+                      className="printula-review-card group flex min-h-[230px] w-full min-w-0 flex-col justify-between p-3 text-left transition-shadow hover:shadow-[0_8px_24px_rgba(21,80,96,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0] sm:min-h-[270px] sm:p-7"
                     >
-                      <span className="block w-full">
-                        <span className="mb-3 block truncate text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">{t(serviceName)}</span>
+                      <span className="block w-full min-w-0">
+                        <span className="mb-3 block truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)] sm:text-xs sm:tracking-[0.1em]">{t(serviceName)}</span>
                         <span className="flex items-center gap-1" role="img" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
                           {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                         </span>
-                        {serviceSummary && <span className="mt-2 block text-xs text-[var(--ink-subtle)]">{t('Service average rating')}: <strong className="font-semibold text-[var(--ink-muted)]">{serviceSummary.averageRating.toFixed(1)} / 5</strong><span aria-hidden="true"> · </span>{serviceSummary.reviewCount} {t(serviceSummary.reviewCount === 1 ? 'review' : 'reviews')}</span>}
-                        <span className="mt-4 line-clamp-4 block text-sm leading-6 text-[var(--ink-muted)]">{review.reviewText}</span>
-                        {review.photoUrls[0] && <span className="mt-4 block aspect-square w-36 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:w-40"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
+                        {serviceSummary && <span className="mt-2 block break-words text-[11px] leading-4 text-[var(--ink-subtle)] sm:text-xs sm:leading-normal">{t('Service average rating')}: <strong className="font-semibold text-[var(--ink-muted)]">{serviceSummary.averageRating.toFixed(1)} / 5</strong><span aria-hidden="true"> · </span>{serviceSummary.reviewCount} {t(serviceSummary.reviewCount === 1 ? 'review' : 'reviews')}</span>}
+                        <span className="mt-3 line-clamp-4 block break-words text-[13px] leading-5 text-[var(--ink-muted)] sm:mt-4 sm:text-sm sm:leading-6">{review.reviewText}</span>
+                        {review.photoUrls[0] && <span className="mt-3 block aspect-square w-full max-w-28 overflow-hidden rounded-xl bg-[var(--surface-soft)] sm:mt-4 sm:w-40 sm:max-w-none"><img src={review.photoUrls[0]} alt="" loading="lazy" className="h-full w-full object-cover" /></span>}
                       </span>
 
-                      <span className="mt-8 flex w-full items-end justify-between gap-3">
-                        <span className="flex items-center gap-3">
+                      <span className="mt-5 flex w-full min-w-0 items-end justify-between gap-1.5 sm:mt-8 sm:gap-3">
+                        <span className="flex min-w-0 items-center gap-2 sm:gap-3">
                           {review.authorAvatarUrl ? (
                             <img
                               src={review.authorAvatarUrl}
                               alt={review.authorName}
-                              className="h-11 w-11 shrink-0 rounded-full border border-[var(--line)] object-cover"
+                              className="h-8 w-8 shrink-0 rounded-full border border-[var(--line)] object-cover sm:h-11 sm:w-11"
                             />
                           ) : (
-                            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-xs font-semibold text-black">
+                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-soft)] text-[10px] font-semibold text-black sm:h-11 sm:w-11 sm:text-xs">
                               {review.authorName.trim().slice(0, 2).toUpperCase()}
                             </span>
                           )}
-                          <span className="block">
-                            <span className="heading-style-h6 block">{review.authorName}</span>
-                            <span className="block text-xs text-[var(--ink-subtle)]">
+                          <span className="block min-w-0 break-words">
+                            <span className="block break-words text-xs font-semibold leading-4 sm:text-lg sm:font-medium sm:leading-[1.625rem]">{review.authorName}</span>
+                            <span className="block text-[10px] leading-4 text-[var(--ink-subtle)] sm:text-xs">
                               Verified customer
                             </span>
                           </span>
                         </span>
-                        <Quote className="printula-review-quote h-7 w-7 shrink-0" aria-hidden="true" />
+                        <Quote className="printula-review-quote h-5 w-5 shrink-0 sm:h-7 sm:w-7" aria-hidden="true" />
                       </span>
                     </button>
                   );
