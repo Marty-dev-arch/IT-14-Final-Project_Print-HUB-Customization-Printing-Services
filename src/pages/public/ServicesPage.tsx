@@ -96,7 +96,7 @@ export function ServicesPage() {
     <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
       {items.map((service, index) => (
         <ScrollReveal key={service.id} delayMs={(index % 3) * 50} className="h-full">
-          <ServiceCatalogCard service={service} />
+          <ServiceCatalogCard service={service} imageSource="request-options" />
         </ScrollReveal>
       ))}
     </div>

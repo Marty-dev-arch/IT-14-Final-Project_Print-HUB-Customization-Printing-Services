@@ -3,7 +3,7 @@ import { ArrowRight, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { getServiceImageOptions } from '../data/serviceImageOptions';
+import { getServiceImageOptions, IMAGE_OPTION_FIELD_BY_SERVICE } from '../data/serviceImageOptions';
 import { KEYCHAIN_SIZE_OPTIONS } from '../data/keychainSizeOptions';
 import { getLaserEngravingItems } from '../data/laserEngravingItems';
 import { MUG_PACKAGING_OPTIONS } from '../data/mugPackagingOptions';
@@ -17,6 +17,11 @@ interface ServiceCardVisual {
   src?: string;
   magnetStyle?: string;
   magnetIndex?: number;
+}
+
+interface ServiceCardVisualSet {
+  slides: ServiceCardVisual[];
+  fallbackVisual: ServiceCardVisual | null;
 }
 
 const GALLERY_IMAGE_HOLD_MS = 1800;
@@ -36,7 +41,7 @@ function uniqueVisuals(visuals: Array<ServiceCardVisual | null>): ServiceCardVis
   });
 }
 
-function getServiceCardVisuals(service: ServiceItem): ServiceCardVisual[] {
+function getLegacyServiceCardVisuals(service: ServiceItem): ServiceCardVisual[] {
   let optionVisuals: Array<ServiceCardVisual | null> = [];
 
   if (service.id === 'mug-customization') {
@@ -75,6 +80,34 @@ function getServiceCardVisuals(service: ServiceItem): ServiceCardVisual[] {
     : availableOptionVisuals;
 }
 
+function getRequestOptionVisuals(service: ServiceItem): ServiceCardVisualSet {
+  const fieldKey = IMAGE_OPTION_FIELD_BY_SERVICE[service.id];
+  let optionVisuals: Array<ServiceCardVisual | null> = [];
+
+  if (fieldKey === 'magnetStyle') {
+    optionVisuals = getServiceImageOptions(service, fieldKey).map((option, index) => option.imageSrc !== option.defaultImageSrc
+      ? photoVisual(`option:${option.id}`, option.imageSrc, `${option.label} option`)
+      : {
+          key: `option:${option.id}:${option.label}`,
+          alt: `${option.label} option`,
+          magnetStyle: option.label,
+          magnetIndex: index,
+        });
+  } else if (fieldKey) {
+    optionVisuals = getServiceImageOptions(service, fieldKey)
+      .map((option) => photoVisual(`option:${option.id}`, option.imageSrc, `${option.label} option`));
+  } else if (service.id === 'a4-calendar') {
+    optionVisuals = (service.calendarTemplates ?? [])
+      .filter((template) => template.isActive)
+      .map((template) => photoVisual(`calendar:${template.id}`, template.imageSrc, template.name));
+  }
+
+  return {
+    slides: uniqueVisuals(optionVisuals),
+    fallbackVisual: photoVisual(`service:${service.id}:${service.imageSrc ?? ''}`, service.imageSrc, `${service.serviceName} service photo`),
+  };
+}
+
 function getPriceParts(price: string | null | undefined) {
   const match = (price ?? '').trim().match(/^(?:₱\s*)?([\d,]+(?:\.\d{1,2})?)(?:\s*[-–—]\s*(?:₱\s*)?([\d,]+(?:\.\d{1,2})?))?\s*(?:\/|per)\s*(.+)$/i);
   if (match) {
@@ -84,24 +117,36 @@ function getPriceParts(price: string | null | undefined) {
   return { amount: 'On request', unit: '', quoteOnly: true, isRange: false };
 }
 
-export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
+export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { service: ServiceItem; imageSource?: 'legacy' | 'request-options' }) {
   const { t } = useLanguage();
   const { favoriteServiceIds, toggleFavoriteService, openInquiryChat } = useAppStore();
   const isFavorite = favoriteServiceIds.includes(service.id);
   const isPhysicalService = service.category === 'physical-services';
   const price = getPriceParts(service.pricePhp);
-  const cardVisuals = useMemo(() => getServiceCardVisuals(service), [service]);
-  const visualSignature = cardVisuals.map((visual) => `${visual.key}:${visual.src ?? visual.magnetIndex ?? ''}`).join('|');
+  const cardVisualSet = useMemo<ServiceCardVisualSet>(() => imageSource === 'request-options'
+    ? getRequestOptionVisuals(service)
+    : { slides: getLegacyServiceCardVisuals(service), fallbackVisual: null }, [imageSource, service]);
+  const visualSignature = [
+    ...cardVisualSet.slides.map((visual) => `${visual.key}:${visual.src ?? visual.magnetIndex ?? ''}`),
+    `fallback:${cardVisualSet.fallbackVisual?.key ?? ''}:${cardVisualSet.fallbackVisual?.src ?? ''}`,
+  ].join('|');
   const [failedVisualKeys, setFailedVisualKeys] = useState<Set<string>>(() => new Set());
   const [isHovered, setIsHovered] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [hoverCyclingAvailable, setHoverCyclingAvailable] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const description = t(service.description);
-  const images = useMemo(
-    () => cardVisuals.filter((visual) => !visual.src || !failedVisualKeys.has(visual.key)),
-    [cardVisuals, failedVisualKeys],
+  const availableOptionImages = useMemo(
+    () => cardVisualSet.slides.filter((visual) => !visual.src || !failedVisualKeys.has(visual.key)),
+    [cardVisualSet.slides, failedVisualKeys],
   );
+  const fallbackImage = cardVisualSet.fallbackVisual && !failedVisualKeys.has(cardVisualSet.fallbackVisual.key)
+    ? cardVisualSet.fallbackVisual
+    : null;
+  const images = availableOptionImages.length > 0
+    ? availableOptionImages
+    : fallbackImage ? [fallbackImage] : [];
+  const showImageCounter = images.length > 0 && (imageSource === 'legacy' || availableOptionImages.length > 0);
   const currentImageIndex = images.length ? Math.min(activeImageIndex, images.length - 1) : 0;
 
   useEffect(() => {
@@ -235,7 +280,7 @@ export function ServiceCatalogCard({ service }: { service: ServiceItem }) {
         >
           <Heart size={17} aria-hidden="true" />
         </button>
-        {images.length > 0 && (
+        {showImageCounter && (
           <button
             type="button"
             className="service-catalog-card__counter"
