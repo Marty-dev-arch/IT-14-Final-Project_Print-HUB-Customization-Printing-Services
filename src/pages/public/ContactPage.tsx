@@ -159,7 +159,7 @@ export function ContactPage() {
         </div>
       </section>
 
-      <ReviewSlider />
+      <ReviewSlider variant="homepage" />
     </div>
   );
 }
