@@ -352,7 +352,7 @@ export function HomePage() {
         </section>
       </ScrollReveal>
 
-      <ReviewSlider />
+      <ReviewSlider variant="homepage" />
       <ScrollReveal delayMs={60}>
         <CtaBanner />
       </ScrollReveal>
