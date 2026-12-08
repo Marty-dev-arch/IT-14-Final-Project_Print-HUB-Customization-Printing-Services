@@ -42,6 +42,7 @@ export function HomeProductCarousel() {
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
   const [isCarouselVisible, setIsCarouselVisible] = useState(false);
+  const [isPreviewRequested, setIsPreviewRequested] = useState(false);
   const carouselRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
@@ -107,10 +108,12 @@ export function HomeProductCarousel() {
     if (event.key === 'ArrowLeft') {
       if (activeSlide === 0) return;
       event.preventDefault();
+      setIsPreviewRequested(true);
       setActiveSlide((slide) => Math.max(0, slide - 1));
     } else if (event.key === 'ArrowRight') {
       if (activeSlide === SLIDES.length - 1) return;
       event.preventDefault();
+      setIsPreviewRequested(true);
       setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1));
     }
   };
@@ -119,7 +122,8 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  const shouldRenderPreview = (index: number) => isCarouselVisible && index === activeSlide;
+  const requestPreview = () => setIsPreviewRequested(true);
+  const shouldRenderPreview = (index: number) => isCarouselVisible && isPreviewRequested && index === activeSlide;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
   return (
@@ -129,6 +133,8 @@ export function HomeProductCarousel() {
       aria-label="Featured product carousel"
       aria-roledescription="carousel"
       onKeyDown={handleKeyDown}
+      onPointerEnter={requestPreview}
+      onFocusCapture={requestPreview}
     >
         <article
           className="home-product-carousel__slide home-product-carousel__slide--mug"

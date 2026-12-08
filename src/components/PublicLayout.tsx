@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, ClipboardList, KeyRound, Languages, MapPin, Settings, Trash2, User } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, KeyRound, Languages, MapPin, MessageSquare, Settings, Trash2, User } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { BrandLogo } from './BrandLogo';
@@ -56,11 +56,29 @@ export function PublicLayout() {
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsSeenAt, setNotificationsSeenAt] = useState(0);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [isMobileLayout, setIsMobileLayout] = useState(() =>
+    typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 1023px)').matches,
+  );
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(max-width: 1023px)');
+    const updateLayout = () => setIsMobileLayout(media.matches);
+    updateLayout();
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', updateLayout);
+      return () => media.removeEventListener('change', updateLayout);
+    }
+    media.addListener(updateLayout);
+    return () => media.removeListener(updateLayout);
+  }, []);
   const isProductRequestPage = location.pathname === '/request'
     || /^\/services\/[^/]+$/.test(location.pathname);
   const isProfileUtilityTab = location.pathname === '/settings'
@@ -678,6 +696,21 @@ export function PublicLayout() {
             </NavLink>
           );
         })}
+        {isMobileLayout && <button
+          type="button"
+          onClick={() => openInquiryChat()}
+          aria-label={t('Open inquiry chat')}
+          title={t('Open inquiry chat')}
+          className="mobile-bottom-nav-link"
+        >
+          <MessageSquare className="h-5 w-5" aria-hidden="true" />
+          <span className="sr-only">{t('Open inquiry chat')}</span>
+          {chatUnreadCount > 0 && (
+            <span aria-label={`${chatUnreadCount} chat messages`} className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-white bg-[#38BDF8] px-1 text-[9px] font-bold leading-none text-black tabular-nums">
+              {chatUnreadCount > 9 ? '9+' : chatUnreadCount}
+            </span>
+          )}
+        </button>}
       </nav>
 
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-24">
@@ -686,7 +719,7 @@ export function PublicLayout() {
         </div>
       </main>
 
-      <InquiryChatWidget mobileNavHidden={headerHidden} />
+      <InquiryChatWidget mobileLayout={isMobileLayout} mobileNavHidden={headerHidden} onUnreadCountChange={setChatUnreadCount} />
       <CustomerOnboarding />
       <SignInPromptCard />
       <CookieConsentBanner />

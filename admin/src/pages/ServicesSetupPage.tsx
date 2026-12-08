@@ -574,9 +574,9 @@ export function ServicesSetupPage() {
       ) : visibleServices.length === 0 ? (
         <div className="rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF]/85 p-8 text-center text-sm text-[#667982]">No services match that search.</div>
       ) : (
-        <section aria-label="Service catalog" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <section aria-label="Service catalog" className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visibleServices.map((service) => (
-            <article key={service.id} className="relative rounded-[22px] border border-[#DCE8ED] bg-[#FFFFFF]/90 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
+            <article key={service.id} className="relative min-w-0 rounded-[22px] border border-[#DCE8ED] bg-[#FFFFFF]/90 p-5 shadow-[0_4px_18px_rgba(75,56,35,0.04)]">
               <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded-[16px] border border-black/5 bg-white">
                 {service.imageSrc && !failedServiceImageSrcs.has(service.imageSrc) ? (
                   <img

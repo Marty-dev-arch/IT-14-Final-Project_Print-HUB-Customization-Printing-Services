@@ -1251,9 +1251,9 @@ export class LocalFileStore implements BackendStore {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
 
-  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; includeResponses?: boolean }): Promise<InquiryRecord[]> {
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; serviceId?: string; includeResponses?: boolean }): Promise<InquiryRecord[]> {
     const inquiries = await this.listInquiries(filters);
-    return inquiries.map((inquiry) => {
+    return inquiries.filter((inquiry) => !filters?.serviceId || inquiry.serviceId === filters.serviceId).map((inquiry) => {
       const responsesIncluded = filters?.includeResponses !== false;
       const lastResponse = responsesIncluded ? inquiry.responses[inquiry.responses.length - 1] : undefined;
       const hasAdminResponse = responsesIncluded && inquiry.responses.some((response) => response.senderRole === 'admin');
@@ -3238,14 +3238,16 @@ export class SupabaseStore implements BackendStore {
       );
   }
 
-  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; includeResponses?: boolean }): Promise<InquiryRecord[]> {
+  async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; serviceId?: string; includeResponses?: boolean }): Promise<InquiryRecord[]> {
     const summaryColumns = 'id,reference_code,customer_id,customer_name_snapshot,customer_contact_snapshot,is_customer_archived,service_id,order_item,message,quantity,total_price,reservation_fee,admin_seen_at,accepted_at,archived_to_history,is_archived,is_blocked,status,submitted_at,completed_at,updated_at';
     let query = this.db.from('inquiries').select(summaryColumns).order('updated_at', { ascending: false });
     if (filters?.status && filters.status !== 'All') query = query.eq('status', filters.status);
+    if (filters?.serviceId) query = query.eq('service_id', filters.serviceId);
     let { data: inquiries, error } = await query;
     if (error && (error.code === '42703' || error.code === 'PGRST204')) {
       query = this.db.from('inquiries').select('*').order('updated_at', { ascending: false });
       if (filters?.status && filters.status !== 'All') query = query.eq('status', filters.status);
+      if (filters?.serviceId) query = query.eq('service_id', filters.serviceId);
       ({ data: inquiries, error } = await query);
     }
     if (error) throw new Error(error.message || 'Unable to load customer request summaries.');

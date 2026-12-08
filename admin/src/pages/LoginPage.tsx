@@ -116,7 +116,7 @@ export function LoginPage() {
             </p>
 
             <div
-              className="mt-3.5 flex items-center justify-center gap-2.5"
+              className="mx-auto mt-3.5 grid w-full max-w-[350px] grid-cols-6 gap-2 sm:gap-2.5"
               role="group"
               aria-label="6-digit security PIN"
             >
@@ -138,7 +138,7 @@ export function LoginPage() {
                     onChange={(e) => handleDigitChange(slot, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(slot, e)}
                     onPaste={handlePaste}
-                    className={`font-mono-code h-12 w-11 sm:h-13 sm:w-12 rounded-xl border text-center text-lg font-bold transition-colors ${
+                    className={`font-mono-code h-12 w-full min-w-0 sm:h-13 sm:w-12 rounded-xl border text-center text-lg font-bold transition-colors ${
                       error
                         ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
                         : filled

@@ -323,7 +323,15 @@ function AttachmentImageFrame({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden?: boolean }) {
+export function InquiryChatWidget({
+  mobileLayout = false,
+  mobileNavHidden = false,
+  onUnreadCountChange,
+}: {
+  mobileLayout?: boolean;
+  mobileNavHidden?: boolean;
+  onUnreadCountChange?: (count: number) => void;
+}) {
   const { t } = useLanguage();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -813,6 +821,9 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
   }, [isChatOpen, chatMessageCount, seenMessageCount]);
 
   const unreadChatCount = Math.max(0, chatMessageCount - seenMessageCount);
+  useEffect(() => {
+    onUnreadCountChange?.(unreadChatCount);
+  }, [onUnreadCountChange, unreadChatCount]);
   const activeServicesLabel = activeInquiry
     ? activeInquiry.serviceId === 'General Inquiry'
       ? 'Product & shop question'
@@ -917,11 +928,12 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
 
   if (!isChatOpen) {
     return createPortal((
-      <div
+      <>
+      {!mobileLayout && <div
         role="group"
         aria-label={t('Chat launcher. Drag up or down to move.')}
         style={launcherStyle}
-        className={`fixed right-6 z-50 flex touch-none select-none items-center ${isChatLauncherDragging ? 'cursor-grabbing' : 'cursor-grab chat-launcher-bounce chat-launcher-position-transition'}`}
+        className={`public-mobile-chat-launcher fixed right-6 z-50 flex touch-none select-none items-center ${isChatLauncherDragging ? 'cursor-grabbing' : 'cursor-grab chat-launcher-bounce chat-launcher-position-transition'}`}
         onPointerDown={handleLauncherPointerDown}
         onPointerMove={handleLauncherPointerMove}
         onPointerUp={finishLauncherDrag}
@@ -943,7 +955,8 @@ export function InquiryChatWidget({ mobileNavHidden = false }: { mobileNavHidden
             </span>
           )}
         </button>
-      </div>
+      </div>}
+      </>
     ), document.body);
   }
 

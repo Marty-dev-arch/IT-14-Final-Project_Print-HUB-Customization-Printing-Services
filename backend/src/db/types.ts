@@ -375,7 +375,7 @@ export interface BackendStore {
   }): Promise<InquiryRecord>;
   listInquiries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;
   /** Lightweight rows for lists and dashboards; attachment bodies are excluded. */
-  listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; includeResponses?: boolean }): Promise<InquiryRecord[]>;
+  listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; serviceId?: string; includeResponses?: boolean }): Promise<InquiryRecord[]>;
   getInquiryById(id: string, options?: { includeAttachments?: boolean }): Promise<InquiryRecord | null>;
   getInquiryByRef(ref: string): Promise<InquiryRecord | null>;
   findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null>;

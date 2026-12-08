@@ -109,7 +109,7 @@ export function DashboardPage() {
   ] as const;
 
   return (
-    <div className="w-full space-y-6 pb-2 pt-3">
+    <div className="w-full min-w-0 space-y-6 pb-2 pt-3">
       {error && data && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F2D7B8] bg-[#FFF8ED] px-4 py-3 text-sm text-[#8A5B1D]">
           <span>Dashboard refresh failed: {error}. Showing the last successfully loaded data.</span>
@@ -117,14 +117,14 @@ export function DashboardPage() {
         </div>
       )}
 
-      <section aria-label="Inquiry summary" className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+      <section aria-label="Inquiry summary" className="grid min-w-0 grid-cols-2 gap-3.5 xl:grid-cols-4">
         {kpiItems.map((card) => {
           const Icon = card.icon;
           return (
             <Link
               key={card.label}
               to={card.to}
-              className={`group min-h-[126px] rounded-[23px] border p-4 shadow-[0_4px_14px_rgba(21,33,39,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#BFEAF4] hover:shadow-[0_8px_18px_rgba(21,33,39,0.08)] sm:p-5 ${card.card}`}
+              className={`group min-h-[126px] min-w-0 rounded-[23px] border p-4 shadow-[0_4px_14px_rgba(21,33,39,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#BFEAF4] hover:shadow-[0_8px_18px_rgba(21,33,39,0.08)] sm:p-5 ${card.card}`}
             >
               <div className="flex items-center gap-2.5">
                 <Icon className={`h-[19px] w-[19px] stroke-[1.8] ${card.iconColor}`} aria-hidden="true" />
@@ -140,8 +140,8 @@ export function DashboardPage() {
         })}
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-12">
-        <div className="rounded-[24px] border border-[#DCE8ED] bg-white p-5 shadow-[0_4px_18px_rgba(21,33,39,0.04)] sm:p-6 xl:col-span-8">
+      <section className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="min-w-0 rounded-[24px] border border-[#DCE8ED] bg-white p-5 shadow-[0_4px_18px_rgba(21,33,39,0.04)] sm:p-6 xl:col-span-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -165,7 +165,7 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="mt-5 overflow-x-auto overscroll-x-contain" role="region" aria-label="Completed order chart; scroll horizontally on small screens">
+          <div className="mt-5 min-w-0 max-w-full overflow-x-auto overscroll-x-contain" role="region" aria-label="Completed order chart; scroll horizontally on small screens">
             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-auto min-w-[520px] w-full overflow-visible sm:min-w-0" role="img" aria-label={`${period} completed orders line chart`}>
               <defs>
                 <linearGradient id="inquiry-area-fill" x1="0" x2="0" y1="0" y2="1">
@@ -191,7 +191,7 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-[24px] border border-[#DCE8ED] bg-white p-5 shadow-[0_4px_18px_rgba(21,33,39,0.04)] sm:p-6 xl:col-span-4">
+        <div className="min-w-0 rounded-[24px] border border-[#DCE8ED] bg-white p-5 shadow-[0_4px_18px_rgba(21,33,39,0.04)] sm:p-6 xl:col-span-4">
           <div>
             <h2 className="text-[20px] font-bold tracking-tight text-[#151515]">Inquiry Status</h2>
             <p className="mt-1 text-sm text-[#667982]">Current request breakdown</p>

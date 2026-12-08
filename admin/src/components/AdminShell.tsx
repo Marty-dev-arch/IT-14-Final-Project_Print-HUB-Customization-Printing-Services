@@ -351,7 +351,7 @@ export function AdminShell() {
         </Link>
       </div>}
 
-      <nav aria-label="Administrator navigation" className={`mt-5 min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto ${iconOnly ? 'px-1' : 'px-2'}`}>
+      <nav aria-label="Administrator navigation" className={`mt-5 min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto overscroll-contain ${iconOnly ? 'px-1' : 'px-2'}`}>
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const badgeCount = item.to === '/order-request'
@@ -399,7 +399,7 @@ export function AdminShell() {
         })}
       </nav>
 
-      <div className="mx-1 mb-2 overflow-hidden rounded-[18px] border border-[#DCE8ED] bg-white shadow-[0_4px_14px_rgba(21,33,39,0.04)]">
+      <div className="mx-1 mb-2 shrink-0 overflow-hidden rounded-[18px] border border-[#DCE8ED] bg-white shadow-[0_4px_14px_rgba(21,33,39,0.04)]">
         <button
           type="button"
           ref={profileButtonRef}
@@ -421,7 +421,7 @@ export function AdminShell() {
       </div>
 
       {/* Sidebar actions */}
-      <div className={`mt-1 pt-1 space-y-1 ${iconOnly ? 'px-1' : 'px-2'}`}>
+      <div className={`mt-1 shrink-0 pt-1 space-y-1 ${iconOnly ? 'px-1' : 'px-2'}`}>
         <button
           type="button"
           title={iconOnly ? 'User guide' : undefined}
@@ -520,7 +520,7 @@ export function AdminShell() {
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain py-3">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-3">
             {renderSidebarInner(false, false)}
           </div>
         </aside>

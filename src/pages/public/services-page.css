@@ -940,7 +940,7 @@
   }
 
   .service-catalog-card__photo {
-    height: clamp(100px, 28vw, 118px);
+    height: clamp(150px, 44vw, 220px);
   }
 
   .service-catalog-card__counter {
@@ -997,6 +997,7 @@
 
 @media (max-width: 360px) {
   .what-we-print-grid {
+    grid-template-columns: minmax(0, 1fr);
     gap: 9px;
   }
 

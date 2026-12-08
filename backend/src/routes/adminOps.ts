@@ -990,10 +990,13 @@ export function createAdminOpsRouter(store: BackendStore): Router {
 
   // Dashboard Summary + Real-Data Charts
   router.get('/dashboard', async (_req, res) => {
-    const inquiries = await store.listInquirySummaries();
+    const [inquiries, generalInquiries, clients, services] = await Promise.all([
+      store.listInquirySummaries({ includeResponses: false }),
+      store.listInquirySummaries({ serviceId: 'General Inquiry' }),
+      store.listClients(),
+      store.getServices(),
+    ]);
     const orderInquiries = inquiries.filter((inquiry) => inquiry.serviceId !== 'General Inquiry');
-    const clients = await store.listClients();
-    const services = await store.getServices();
 
     let pending = 0;
     let answered = 0;
@@ -1034,14 +1037,18 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       count: d.completed,
     }));
 
+    const orderCountByService = new Map<string, number>();
+    for (const inquiry of orderInquiries) {
+      orderCountByService.set(inquiry.serviceId, (orderCountByService.get(inquiry.serviceId) ?? 0) + 1);
+    }
     const serviceCounts = services.map((s) => ({
       serviceId: s.id,
       serviceName: s.serviceName,
-      count: orderInquiries.filter((i) => i.serviceId === s.id).length,
+      count: orderCountByService.get(s.id) ?? 0,
     }));
 
     const total = orderInquiries.length + clients.filter((client) => !linkedClientIds.has(client.id)).length;
-    const unreadInquiries = inquiries.filter(
+    const unreadInquiries = generalInquiries.filter(
       (inquiry) => inquiry.serviceId === 'General Inquiry' && isInquiryUnreadByAdmin(inquiry),
     );
 

@@ -16,3 +16,21 @@
   }
 
 }
+
+@media (min-width: 700px) and (max-width: 1023px) and (orientation: landscape) {
+  .service-request-article {
+    grid-template-columns: minmax(16rem, 34vw) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .service-request-preview-panel {
+    position: sticky;
+    top: 1rem;
+    min-width: 0;
+    align-self: start;
+  }
+
+  .service-request-preview-frame {
+    max-height: calc(100svh - 12rem);
+  }
+}
