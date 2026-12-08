@@ -693,6 +693,16 @@ export function CustomerLoginPage() {
                             pattern="09[0-9]{9}"
                             required
                             value={phoneInput}
+                            onKeyDown={(event) => {
+                              if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
+                              if (!/^[0-9]$/.test(event.key)) {
+                                event.preventDefault();
+                                return;
+                              }
+                              const input = event.currentTarget;
+                              const hasSelection = input.selectionStart !== input.selectionEnd;
+                              if (input.value.length >= 11 && !hasSelection) event.preventDefault();
+                            }}
                             onChange={(event) => { setPhoneInput(event.target.value.replace(/\D/g, '').slice(0, 11)); setAuthError(null); }}
                             placeholder=" "
                             className="h-12 w-full rounded-[12px] border border-[#DCDCDC] bg-[#FEFEFE] px-4 text-sm text-black placeholder:text-[#9CA3AF] focus:border-[#0D0C22]"
