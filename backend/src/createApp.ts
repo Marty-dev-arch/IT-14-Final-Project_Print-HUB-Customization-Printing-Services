@@ -8,15 +8,32 @@ import { createAdminOpsRouter } from './routes/adminOps.js';
 import { createPublicRouter } from './routes/public.js';
 import { securityHeadersMiddleware } from './security/headers.js';
 
+function normalizeOrigin(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function createApp(customStore?: BackendStore, app: Express = express()): Express {
   const store = customStore ?? createStore();
 
   const configuredOrigins = [
     process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:5173',
     process.env.ADMIN_ORIGIN?.trim() || 'http://localhost:5174',
+    process.env.CORS_ALLOWED_ORIGINS?.trim() || '',
   ].flatMap((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean));
   const allowedOrigins = new Set([
-    ...configuredOrigins,
+    ...configuredOrigins.map(normalizeOrigin).filter((origin): origin is string => Boolean(origin)),
+    // Local frontend development may call a production API while the backend
+    // has production PUBLIC_ORIGIN/ADMIN_ORIGIN values configured.
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
     'https://rj-print-hub.vercel.app',
     'https://rj-print-hub-customer.vercel.app',
     'https://rj-print-hub-admin-xi.vercel.app',
@@ -33,7 +50,8 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
   app.use(
     cors({
       origin(origin, cb) {
-        if (!origin || allowedOrigins.has(origin)) {
+        const normalizedOrigin = origin ? normalizeOrigin(origin) : null;
+        if (!origin || (normalizedOrigin && allowedOrigins.has(normalizedOrigin))) {
           cb(null, true);
         } else {
           cb(new Error('Origin not permitted by CORS.'));

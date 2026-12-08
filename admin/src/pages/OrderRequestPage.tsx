@@ -195,7 +195,7 @@ export function OrderRequestPage() {
 
   useEffect(() => {
     void loadRequests();
-    return startVisiblePolling(() => loadRequests(true), 5000);
+    return startVisiblePolling(() => loadRequests(true), 10_000);
   }, [loadRequests]);
 
   const loadRequestDetail = useCallback(async (id: string, silent = false, lightweight = silent) => {

@@ -456,7 +456,7 @@ export function InquiryChatWidget({
       }
     };
     void pollHealth();
-    const stopPolling = startVisiblePolling(pollHealth, 8000);
+    const stopPolling = startVisiblePolling(pollHealth, 30_000);
     return () => {
       active = false;
       stopPolling();
@@ -478,7 +478,7 @@ export function InquiryChatWidget({
     }
     const refCode = activeInquiry.referenceCode;
     void syncActiveInquiryFromBackend(refCode);
-    return startVisiblePolling(() => syncActiveInquiryFromBackend(refCode), 1500);
+    return startVisiblePolling(() => syncActiveInquiryFromBackend(refCode), 3000);
   }, [isChatOpen, activeInquiry?.referenceCode, syncActiveInquiryFromBackend]);
 
   useEffect(() => {

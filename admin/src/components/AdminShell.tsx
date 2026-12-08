@@ -233,7 +233,7 @@ export function AdminShell() {
     window.addEventListener(ADMIN_NOTIFICATION_COUNTS_CHANGED, loadNotifications);
 
     void loadNotifications();
-    const stopPolling = startVisiblePolling(loadNotifications, 5000);
+    const stopPolling = startVisiblePolling(loadNotifications, 15_000);
     return () => {
       active = false;
       window.removeEventListener(ADMIN_NOTIFICATION_COUNTS_CHANGED, loadNotifications);

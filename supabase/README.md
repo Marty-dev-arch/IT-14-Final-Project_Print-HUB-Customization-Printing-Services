@@ -2,6 +2,8 @@
 
 > **Status:** Apply the migrations in `migrations/` to the Supabase project used by the backend before deploying schema-dependent changes.
 
+Migration `0026_customer_inquiry_lookup_indexes.sql` backfills a normalized inquiry email and adds indexes used by customer history and duplicate-request lookups. The backend keeps a legacy query fallback until that migration is applied.
+
 ## Database Tables (`migrations/0001_initial_schema.sql` plus subsequent migrations)
 1. `admin_profiles` — Maps authenticated Supabase Auth users (`auth.users.id`) to administrator roles.
 2. `customers` — Stores customer records created from completed orders, links completed order history, and tracks whether a log summary is archived (`0018_archive_order_logs_without_deleting_history.sql`).

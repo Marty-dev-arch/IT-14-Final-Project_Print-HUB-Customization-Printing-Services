@@ -157,6 +157,43 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(pinLogin.body.stage).toBe('authenticated');
   });
 
+  it('normalizes configured origins and allows additional explicitly listed origins', async () => {
+    const previousPublicOrigin = process.env.PUBLIC_ORIGIN;
+    const previousAdminOrigin = process.env.ADMIN_ORIGIN;
+    const previousCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+    process.env.PUBLIC_ORIGIN = 'https://shop.example.com/';
+    process.env.ADMIN_ORIGIN = 'https://admin.example.com/';
+    process.env.CORS_ALLOWED_ORIGINS = 'https://preview.example.com/, https://another-preview.example.com';
+    try {
+      const app = createApp(new LocalFileStore(null));
+      for (const origin of [
+        'https://shop.example.com',
+        'https://admin.example.com',
+        'https://preview.example.com',
+        'https://another-preview.example.com',
+        'http://localhost:5173',
+        'http://localhost:5174',
+        'http://127.0.0.1:5173',
+        'http://127.0.0.1:5174',
+      ]) {
+        const response = await request(app).get('/api/services').set('Origin', origin);
+        expect(response.status).toBe(200);
+        expect(response.headers['access-control-allow-origin']).toBe(origin);
+      }
+
+      const rejected = await request(app).get('/api/services').set('Origin', 'https://unlisted.example.com');
+      expect(rejected.status).toBe(403);
+      expect(rejected.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      if (previousPublicOrigin === undefined) delete process.env.PUBLIC_ORIGIN;
+      else process.env.PUBLIC_ORIGIN = previousPublicOrigin;
+      if (previousAdminOrigin === undefined) delete process.env.ADMIN_ORIGIN;
+      else process.env.ADMIN_ORIGIN = previousAdminOrigin;
+      if (previousCorsOrigins === undefined) delete process.env.CORS_ALLOWED_ORIGINS;
+      else process.env.CORS_ALLOWED_ORIGINS = previousCorsOrigins;
+    }
+  });
+
   it('2. Uses uniform errors for unknown emails vs wrong passwords (prevents user enumeration)', async () => {
     const unknown = await request(ctx.app)
       .post('/api/admin/auth/login')
@@ -1236,8 +1273,14 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
       .get('/api/inquiries/mine')
       .set('Cookie', [alice.cookie]);
     expect(customerRequests.body.inquiries).toHaveLength(1);
-    expect(customerRequests.body.inquiries[0].responses[0].imageDataUrl).toBe(image);
+    expect(customerRequests.body.inquiries[0].responses[0].imageDataUrl).toBeUndefined();
     expect(customerRequests.body.inquiries[0].responses[0].attachmentFileName).toBe('alice-design.png');
+
+    const customerRequestDetail = await request(ctx.app)
+      .get(`/api/inquiries/by-ref/${aliceRef}`)
+      .set('Cookie', [alice.cookie]);
+    expect(customerRequestDetail.status).toBe(200);
+    expect(customerRequestDetail.body.inquiry.responses[0].imageDataUrl).toBe(image);
 
     const adminDetail = await request(ctx.app)
       .get(`/api/admin/inquiries/${aliceId}`)

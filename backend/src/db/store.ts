@@ -97,6 +97,13 @@ function isMissingAttachmentFileNameColumn(error: { code?: string; message?: str
   );
 }
 
+function isMissingCustomerEmailColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const message = error?.message?.toLowerCase() ?? '';
+  return (error.code === '42703' || error.code === 'PGRST204')
+    && message.includes('customer_email');
+}
+
 function normalizeServiceRecord(service: ServiceRecord): ServiceRecord {
   const canonicalName = SERVICE_META[service.id]?.name;
   return {
@@ -1251,6 +1258,17 @@ export class LocalFileStore implements BackendStore {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
 
+  async listCustomerInquiries(input: { email: string; customerId?: string | null; includeAttachments?: boolean }): Promise<InquiryRecord[]> {
+    const email = input.email.trim().toLowerCase();
+    const includeAttachments = input.includeAttachments !== false;
+    const matches = this.data.inquiries
+      .filter((inquiry) => (Boolean(input.customerId) && inquiry.customerId === input.customerId)
+        || Boolean(email && (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).toLowerCase() === email))
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    const results = await Promise.all(matches.map((inquiry) => this.getInquiryById(inquiry.id, { includeAttachments })));
+    return results.filter((inquiry): inquiry is InquiryRecord => inquiry !== null);
+  }
+
   async listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; serviceId?: string; includeResponses?: boolean }): Promise<InquiryRecord[]> {
     const inquiries = await this.listInquiries(filters);
     return inquiries.filter((inquiry) => !filters?.serviceId || inquiry.serviceId === filters.serviceId).map((inquiry) => {
@@ -2176,7 +2194,9 @@ function mapInquiryRow(row: Record<string, unknown>, responses: InquiryResponseR
     customerId: (row.customer_id as string | null) ?? null,
     customerNameSnapshot: String(row.customer_name_snapshot),
     customerContactSnapshot: String(row.customer_contact_snapshot),
-    customerEmail: extractEmailFromText(String(row.customer_contact_snapshot)) || undefined,
+    customerEmail: (typeof row.customer_email === 'string' && row.customer_email.trim()
+      ? row.customer_email.trim().toLowerCase()
+      : extractEmailFromText(String(row.customer_contact_snapshot))) || undefined,
     isCustomerArchived: Boolean(row.is_customer_archived),
     serviceId: String(row.service_id),
     orderItem: row.order_item ? String(row.order_item) : resolveServiceDisplayName(String(row.service_id)),
@@ -3039,15 +3059,24 @@ export class SupabaseStore implements BackendStore {
       }
       if (responseError) throw new Error(responseError.message || 'Unable to save the request attachment.');
       if (isGeneralInquiry) {
-        const { error: inquiryUpdateError } = await this.db
+        const inquiryUpdate = {
+          customer_id: existingInq.customerId ?? customerId,
+          customer_email: emailNorm || existingInq.customerEmail || null,
+          archived_to_history: false,
+          status: 'Pending',
+          updated_at: now,
+        };
+        let { error: inquiryUpdateError } = await this.db
           .from('inquiries')
-          .update({
-            customer_id: existingInq.customerId ?? customerId,
-            archived_to_history: false,
-            status: 'Pending',
-            updated_at: now,
-          })
+          .update(inquiryUpdate)
           .eq('id', existingInq.id);
+        if (isMissingCustomerEmailColumn(inquiryUpdateError)) {
+          const { customer_email: _legacyEmailColumn, ...compatibleUpdate } = inquiryUpdate;
+          ({ error: inquiryUpdateError } = await this.db
+            .from('inquiries')
+            .update(compatibleUpdate)
+            .eq('id', existingInq.id));
+        }
         if (inquiryUpdateError) throw new Error(inquiryUpdateError.message || 'Unable to update the customer request.');
         const updated = (await this.getInquiryById(existingInq.id)) ?? existingInq;
         if (input.avatarUrl) updated.customerAvatarUrl = input.avatarUrl;
@@ -3060,6 +3089,7 @@ export class SupabaseStore implements BackendStore {
       );
       const inquiryUpdate = {
         customer_id: existingInq.customerId ?? customerId,
+        customer_email: emailNorm || existingInq.customerEmail || null,
         service_id: input.serviceId,
         order_field_answers: {
           ...(existingInq.orderFieldAnswers ?? {}),
@@ -3077,9 +3107,11 @@ export class SupabaseStore implements BackendStore {
         .from('inquiries')
         .update(inquiryUpdate)
         .eq('id', existingInq.id);
-      if (isMissingOrderFieldAnswersColumn(inquiryUpdateError)) {
-        const { order_field_answers: _legacyColumn, ...compatibleUpdate } = inquiryUpdate;
-        console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+      if (isMissingOrderFieldAnswersColumn(inquiryUpdateError) || isMissingCustomerEmailColumn(inquiryUpdateError)) {
+        const { order_field_answers: _legacyAnswersColumn, customer_email: _legacyEmailColumn, ...compatibleUpdate } = inquiryUpdate;
+        if (isMissingOrderFieldAnswersColumn(inquiryUpdateError)) {
+          console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+        }
         ({ error: inquiryUpdateError } = await this.db
           .from('inquiries')
           .update(compatibleUpdate)
@@ -3100,6 +3132,7 @@ export class SupabaseStore implements BackendStore {
       reference_code: ref,
       submission_key: input.submissionKey ?? null,
       customer_id: customerId,
+      customer_email: emailNorm || null,
       customer_name_snapshot: input.customerName.trim(),
       customer_contact_snapshot: contactSnapshot,
       service_id: input.serviceId,
@@ -3115,9 +3148,11 @@ export class SupabaseStore implements BackendStore {
       .insert(inquiryInsert)
       .select('*')
       .single();
-    if (isMissingOrderFieldAnswersColumn(error)) {
-      const { order_field_answers: _legacyColumn, ...compatibleInsert } = inquiryInsert;
-      console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+    if (isMissingOrderFieldAnswersColumn(error) || isMissingCustomerEmailColumn(error)) {
+      const { order_field_answers: _legacyAnswersColumn, customer_email: _legacyEmailColumn, ...compatibleInsert } = inquiryInsert;
+      if (isMissingOrderFieldAnswersColumn(error)) {
+        console.warn('[backend] Saving request without structured order answers; apply migration 0008_service_order_form_answers.sql.');
+      }
       ({ data, error } = await this.db
         .from('inquiries')
         .insert(compatibleInsert)
@@ -3295,6 +3330,85 @@ export class SupabaseStore implements BackendStore {
       );
   }
 
+  async listCustomerInquiries(input: { email: string; customerId?: string | null; includeAttachments?: boolean }): Promise<InquiryRecord[]> {
+    const email = input.email.trim().toLowerCase();
+    const includeAttachments = input.includeAttachments !== false;
+    const escapedEmail = email.replace(/[\\%_]/g, (character) => `\\${character}`);
+    const reads = await Promise.all([
+      input.customerId
+        ? this.db.from('inquiries').select('*').eq('customer_id', input.customerId).order('updated_at', { ascending: false })
+        : Promise.resolve({ data: null, error: null }),
+      email
+        ? (async () => {
+          const exactEmailRead = await this.db
+            .from('inquiries')
+            .select('*')
+            .eq('customer_email', email)
+            .order('updated_at', { ascending: false });
+          if (!isMissingCustomerEmailColumn(exactEmailRead.error)) return exactEmailRead;
+          // Retain history on deployments before migration 0026 has been applied.
+          return this.db
+            .from('inquiries')
+            .select('*')
+            .ilike('customer_contact_snapshot', `%${escapedEmail}%`)
+            .order('updated_at', { ascending: false });
+        })()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    const readError = reads.find((result) => result.error)?.error;
+    if (readError) throw new Error(readError.message || 'Unable to load customer requests.');
+    const inquiryRows = [...new Map(reads.flatMap((result) => result.data ?? []).map((row) => [String(row.id), row])).values()]
+      .sort((first, second) => String(second.updated_at).localeCompare(String(first.updated_at)));
+    if (!inquiryRows.length) return [];
+
+    const inquiryIds = inquiryRows.map((row) => String(row.id));
+    const responseColumns = includeAttachments
+      ? 'id,inquiry_id,admin_id,sender_role,response_text,image_data_url,attachment_file_name,responded_at'
+      : 'id,inquiry_id,admin_id,sender_role,response_text,attachment_file_name,responded_at';
+    const responseResult = await this.db
+      .from('responses')
+      .select(responseColumns)
+      .in('inquiry_id', inquiryIds)
+      .order('responded_at', { ascending: true });
+    let responseRows: Array<Record<string, unknown>>;
+    if (isMissingAttachmentFileNameColumn(responseResult.error)) {
+      const fallbackColumns = includeAttachments
+        ? 'id,inquiry_id,admin_id,sender_role,response_text,image_data_url,responded_at'
+        : 'id,inquiry_id,admin_id,sender_role,response_text,responded_at';
+      const fallbackResult = await this.db
+        .from('responses')
+        .select(fallbackColumns)
+        .in('inquiry_id', inquiryIds)
+        .order('responded_at', { ascending: true });
+      if (fallbackResult.error) throw new Error(fallbackResult.error.message || 'Unable to load customer request updates.');
+      responseRows = (fallbackResult.data ?? []) as unknown as Array<Record<string, unknown>>;
+    } else if (responseResult.error) {
+      throw new Error(responseResult.error.message || 'Unable to load customer request updates.');
+    } else {
+      responseRows = (responseResult.data ?? []) as unknown as Array<Record<string, unknown>>;
+    }
+
+    const responsesByInquiry = new Map<string, InquiryResponseRecord[]>();
+    for (const row of responseRows) {
+      const inquiryId = String(row.inquiry_id);
+      const responses = responsesByInquiry.get(inquiryId) ?? [];
+      responses.push({
+        id: String(row.id),
+        inquiryId,
+        adminId: (row.admin_id as string | null) ?? null,
+        adminDisplayName: row.sender_role === 'customer' ? 'Customer' : 'RJ Print HUB Admin',
+        senderRole: (row.sender_role as 'admin' | 'customer') ?? 'admin',
+        responseText: String(row.response_text),
+        ...(includeAttachments && typeof row.image_data_url === 'string' ? { imageDataUrl: row.image_data_url } : {}),
+        ...(typeof row.attachment_file_name === 'string' ? { attachmentFileName: row.attachment_file_name } : {}),
+        respondedAt: String(row.responded_at),
+      });
+      responsesByInquiry.set(inquiryId, responses);
+    }
+
+    return inquiryRows.map((row) => mapInquiryRow(row, responsesByInquiry.get(String(row.id)) ?? []));
+  }
+
   async getInquiryById(id: string, options: { includeAttachments?: boolean } = {}): Promise<InquiryRecord | null> {
     const { data: row, error } = await this.db.from('inquiries').select('*').eq('id', id).maybeSingle();
     if (error) throw new Error(error.message || 'Unable to load the request.');
@@ -3357,32 +3471,64 @@ export class SupabaseStore implements BackendStore {
   }
 
   async getInquiryByRef(ref: string): Promise<InquiryRecord | null> {
-    const all = await this.listInquiries();
-    return all.find((i) => i.referenceCode === ref) ?? null;
+    const { data, error } = await this.db.from('inquiries').select('id').eq('reference_code', ref).maybeSingle();
+    if (error) throw new Error(error.message || 'Unable to load the request.');
+    if (!data) return null;
+    return this.getInquiryById(String(data.id));
   }
 
   async findCustomerInquiry(input: { email?: string; name?: string; contact?: string; serviceId?: string }): Promise<InquiryRecord | null> {
     const isGeneralInquiry = input.serviceId === 'General Inquiry';
-    const all = await this.listInquiries();
-    return (
-      all.find((i) =>
-        (!input.serviceId || i.serviceId === input.serviceId) &&
-        i.status !== 'Completed' &&
-        i.status !== 'Cancelled' &&
-        !i.archivedToHistory &&
-        !i.isArchived &&
-        !i.isBlocked &&
-        (isGeneralInquiry || !i.acceptedAt) &&
+    const email = stripLegacyDotEmail(input.email?.trim().toLowerCase() ?? extractEmailFromText(input.contact ?? ''));
+    const phone = extractPhoneDigits(input.contact ?? '');
+    const serviceQuery = () => {
+      let scopedQuery = this.db.from('inquiries').select('*');
+      if (input.serviceId) scopedQuery = scopedQuery.eq('service_id', input.serviceId);
+      return scopedQuery.order('updated_at', { ascending: false });
+    };
+
+    const readEmailMatches = async () => {
+      if (!email) return { data: null, error: null };
+      const exactQuery = serviceQuery().eq('customer_email', email);
+      const exact = await exactQuery;
+      if (!isMissingCustomerEmailColumn(exact.error)) return exact;
+      const escapedEmail = email.replace(/[\\%_]/g, (character) => `\\${character}`);
+      return serviceQuery().ilike('customer_contact_snapshot', `%${escapedEmail}%`);
+    };
+
+    const readPhoneMatches = async () => {
+      if (!phone) return { data: null, error: null };
+      return serviceQuery().ilike('customer_contact_snapshot', `%${phone}%`);
+    };
+
+    const readNameMatches = async () => {
+      if (email || phone || !input.name?.trim()) return { data: null, error: null };
+      return serviceQuery().ilike('customer_name_snapshot', input.name.trim());
+    };
+
+    const candidates = await Promise.all([readEmailMatches(), readPhoneMatches(), readNameMatches()]);
+    const readError = candidates.find((result) => result.error)?.error;
+    if (readError) throw new Error(readError.message || 'Unable to look up the customer request.');
+    const rows = [...new Map(candidates.flatMap((result) => result.data ?? []).map((row) => [String(row.id), row])).values()];
+    const matching = rows
+      .map((row) => mapInquiryRow(row, []))
+      .find((inquiry) =>
+        inquiry.status !== 'Completed' &&
+        inquiry.status !== 'Cancelled' &&
+        !inquiry.archivedToHistory &&
+        !inquiry.isArchived &&
+        !inquiry.isBlocked &&
+        (isGeneralInquiry || !inquiry.acceptedAt) &&
         sameCustomerIdentity(
           {
-            name: i.customerNameSnapshot,
-            email: i.customerEmail,
-            contact: i.customerContactSnapshot,
+            name: inquiry.customerNameSnapshot,
+            email: inquiry.customerEmail,
+            contact: inquiry.customerContactSnapshot,
           },
           input,
         ),
-      ) ?? null
-    );
+      );
+    return matching ? this.getInquiryById(matching.id) : null;
   }
 
   async getTotalInquirySubmissions(): Promise<number> {

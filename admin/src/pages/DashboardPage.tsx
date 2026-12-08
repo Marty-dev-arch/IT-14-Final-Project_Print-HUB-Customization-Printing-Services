@@ -43,7 +43,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     void loadDashboard(Boolean(getCachedApiResponse<DashboardPayload>('/api/admin/dashboard')));
-    return startVisiblePolling(() => loadDashboard(true), 5000);
+    return startVisiblePolling(() => loadDashboard(true), 15_000);
   }, [loadDashboard]);
 
   if (loading && !data) {

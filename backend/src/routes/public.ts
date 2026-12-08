@@ -1898,7 +1898,11 @@ export function createPublicRouter(store: BackendStore): Router {
 
   async function listCustomerInquiries(account: CustomerAccountRecord) {
     const email = account.email.trim().toLowerCase();
-    return (await store.listInquiries())
+    return (await store.listCustomerInquiries({
+      email,
+      customerId: account.customerId,
+      includeAttachments: false,
+    }))
       .filter((inquiry) => {
         const inquiryEmail = (inquiry.customerEmail || extractEmailFromText(inquiry.customerContactSnapshot)).toLowerCase();
         const canUseEmailMatch = Boolean(account.googleSub) ||

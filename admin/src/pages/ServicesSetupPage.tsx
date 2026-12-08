@@ -135,7 +135,7 @@ export function ServicesSetupPage() {
 
   useEffect(() => {
     void loadServices();
-    const stopPolling = startVisiblePolling(() => loadServices(true), 5_000);
+    const stopPolling = startVisiblePolling(() => loadServices(true), 15_000);
     return stopPolling;
   }, [loadServices]);
 

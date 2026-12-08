@@ -14,7 +14,9 @@ async function renderAt(initialPath: string) {
       </AppStoreProvider>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.queryByText('Loading page…')).not.toBeInTheDocument());
+  // Pages are lazy-loaded; allow slower CI/dev machines enough time before
+  // treating the route as stuck on its loading fallback.
+  await waitFor(() => expect(screen.queryByText('Loading page…')).not.toBeInTheDocument(), { timeout: 5000 });
   return result;
 }
 

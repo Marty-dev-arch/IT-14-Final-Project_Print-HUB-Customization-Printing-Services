@@ -374,6 +374,8 @@ export interface BackendStore {
     orderFieldAnswers?: ServiceOrderFieldAnswerRecord[];
   }): Promise<InquiryRecord>;
   listInquiries(filters?: { search?: string; status?: 'All' | InquiryStatus }): Promise<InquiryRecord[]>;
+  /** Customer-scoped request history; list payloads can omit attachment bodies. */
+  listCustomerInquiries(input: { email: string; customerId?: string | null; includeAttachments?: boolean }): Promise<InquiryRecord[]>;
   /** Lightweight rows for lists and dashboards; attachment bodies are excluded. */
   listInquirySummaries(filters?: { search?: string; status?: 'All' | InquiryStatus; serviceId?: string; includeResponses?: boolean }): Promise<InquiryRecord[]>;
   getInquiryById(id: string, options?: { includeAttachments?: boolean }): Promise<InquiryRecord | null>;

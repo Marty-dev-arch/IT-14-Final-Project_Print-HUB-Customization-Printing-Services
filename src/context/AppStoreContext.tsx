@@ -225,7 +225,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     };
     void refreshSafely();
-    const stopPolling = startVisiblePolling(refreshSafely, 5_000);
+    // Public totals are also adjusted immediately after a successful customer
+    // request; slow the global database count refresh for updates from others.
+    const stopPolling = startVisiblePolling(refreshSafely, 30_000);
     return () => {
       active = false;
       stopPolling();
@@ -312,10 +314,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (!res.ok) throw new Error('Unable to refresh requests.');
         const data = (await res.json()) as { inquiries?: Parameters<typeof localRepository.upsertRemoteInquiry>[0][] };
         if (!active || !Array.isArray(data.inquiries)) return;
-        const existing = localRepository.listInquiries();
+        const existingById = new Map<string, Inquiry>();
+        for (const inquiry of localRepository.listInquiries()) {
+          existingById.set(inquiry.id, inquiry);
+          existingById.set(inquiry.referenceCode, inquiry);
+        }
         let hasChanged = false;
         const synced = data.inquiries.map((inquiry) => {
-          const current = existing.find((item) => item.id === inquiry.id || item.referenceCode === inquiry.referenceCode);
+          const current = existingById.get(inquiry.id) ?? existingById.get(inquiry.referenceCode);
           if (!current || current.updatedAt !== inquiry.updatedAt || current.status !== inquiry.status) hasChanged = true;
           return localRepository.upsertRemoteInquiry(inquiry);
         });
@@ -339,7 +345,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     };
     void syncRequests();
-    const stopPolling = startVisiblePolling(syncRequests, 5000);
+    const stopPolling = startVisiblePolling(syncRequests, 15_000);
     return () => { active = false; stopPolling(); };
   }, [customerSession, activeChatInquiryId]);
 
@@ -487,7 +493,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     };
     void refreshServices();
-    const stopPolling = startVisiblePolling(refreshServices, 5_000);
+    const stopPolling = startVisiblePolling(refreshServices, 15_000);
     return () => {
       active = false;
       stopPolling();

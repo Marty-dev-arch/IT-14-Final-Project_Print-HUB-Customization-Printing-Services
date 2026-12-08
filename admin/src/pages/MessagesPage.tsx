@@ -230,7 +230,7 @@ export function MessagesPage() {
 
   useEffect(() => {
     void loadList();
-    return startVisiblePolling(() => loadList(true), 5000);
+    return startVisiblePolling(() => loadList(true), 10_000);
   }, [loadList]);
 
   useEffect(() => {
