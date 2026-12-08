@@ -25,6 +25,7 @@ interface ServiceCardVisualSet {
 }
 
 const GALLERY_IMAGE_HOLD_MS = 1800;
+const GALLERY_INTERACTION_PAUSE_MS = 2500;
 
 function photoVisual(key: string, src: string | undefined, alt: string): ServiceCardVisual | null {
   return typeof src === 'string' && src.trim() ? { key, src, alt } : null;
@@ -135,9 +136,14 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [hoverCyclingAvailable, setHoverCyclingAvailable] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [isCardVisible, setIsCardVisible] = useState(false);
+  const [isInteractionPaused, setIsInteractionPaused] = useState(false);
+  const [isCardFocused, setIsCardFocused] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const photoRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressTouchClickRef = useRef(false);
+  const interactionResumeTimerRef = useRef<number | null>(null);
   const description = t(service.description);
   const availableOptionImages = useMemo(
     () => cardVisualSet.slides.filter((visual) => !visual.src || !failedVisualKeys.has(visual.key)),
@@ -151,6 +157,11 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
     : fallbackImage ? [fallbackImage] : [];
   const showImageCounter = images.length > 0 && (imageSource === 'legacy' || availableOptionImages.length > 0);
   const currentImageIndex = images.length ? Math.min(activeImageIndex, images.length - 1) : 0;
+  const shouldAutoCycle = isCardVisible && !isInteractionPaused && !isCardFocused && !prefersReducedMotion && (
+    hoverCyclingAvailable
+      ? isHovered
+      : imageSource === 'request-options'
+  );
 
   useEffect(() => {
     const hoverQuery = window.matchMedia?.('(hover: hover) and (pointer: fine)');
@@ -169,25 +180,57 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
   }, []);
 
   useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsCardVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsCardVisible(Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.25));
+    }, { threshold: [0, 0.25] });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => () => {
+    if (interactionResumeTimerRef.current !== null) {
+      window.clearTimeout(interactionResumeTimerRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
     setFailedVisualKeys(new Set());
     setActiveImageIndex(0);
   }, [service.id, visualSignature]);
 
   useEffect(() => {
-    if (!isHovered || images.length < 2 || !hoverCyclingAvailable || prefersReducedMotion) return;
+    if (!shouldAutoCycle || images.length < 2) return;
     const interval = window.setInterval(() => {
-      setActiveImageIndex((activeImageIndex + 1) % images.length);
+      setActiveImageIndex((current) => (current + 1) % images.length);
     }, GALLERY_IMAGE_HOLD_MS);
     return () => window.clearInterval(interval);
-  }, [activeImageIndex, hoverCyclingAvailable, images.length, isHovered, prefersReducedMotion]);
+  }, [images.length, shouldAutoCycle]);
 
   useEffect(() => {
-    if (!isHovered || images.length < 2 || !hoverCyclingAvailable || prefersReducedMotion) return;
+    if (!shouldAutoCycle || images.length < 2) return;
     const nextVisual = images[(currentImageIndex + 1) % images.length];
     if (!nextVisual?.src) return;
     const preload = new Image();
     preload.src = nextVisual.src;
-  }, [currentImageIndex, hoverCyclingAvailable, images, isHovered, prefersReducedMotion]);
+  }, [currentImageIndex, images, shouldAutoCycle]);
+
+  function pauseForInteraction() {
+    setIsInteractionPaused(true);
+    if (interactionResumeTimerRef.current !== null) {
+      window.clearTimeout(interactionResumeTimerRef.current);
+    }
+    interactionResumeTimerRef.current = window.setTimeout(() => {
+      interactionResumeTimerRef.current = null;
+      setIsInteractionPaused(false);
+    }, GALLERY_INTERACTION_PAUSE_MS);
+  }
 
   function advanceImage(direction: -1 | 1) {
     if (images.length < 2) return;
@@ -195,6 +238,7 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
   }
 
   function handleTouchStart(event: ReactTouchEvent<HTMLElement>) {
+    pauseForInteraction();
     if (images.length < 2 || event.touches.length !== 1) {
       touchStartRef.current = null;
       return;
@@ -225,6 +269,7 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
     touchStartRef.current = null;
     const touch = event.changedTouches[0];
     if (!start || !touch) return;
+    pauseForInteraction();
 
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
@@ -273,10 +318,23 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
 
   return (
     <article
+      ref={cardRef}
       className="service-catalog-card"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={() => { touchStartRef.current = null; }}
+      onPointerDownCapture={pauseForInteraction}
+      onPointerUpCapture={pauseForInteraction}
+      onFocusCapture={() => {
+        setIsCardFocused(true);
+        pauseForInteraction();
+      }}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setIsCardFocused(false);
+          pauseForInteraction();
+        }
+      }}
       onClickCapture={handleCardClickCapture}
       onMouseEnter={() => {
         setActiveImageIndex(0);
