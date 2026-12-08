@@ -17,8 +17,15 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[Print HUB] Page rendering failed.', error, info.componentStack);
+    console.error('[Print HUB] Page rendering failed.', {
+      errorName: error.name || 'UnknownError',
+      componentStack: info.componentStack,
+    });
   }
+
+  private retryPage = () => {
+    this.setState({ hasError: false });
+  };
 
   render() {
     if (!this.state.hasError) return this.props.children;
@@ -40,10 +47,17 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={this.retryPage}
               className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#0787a8] px-5 font-semibold text-white transition hover:bg-[#067795] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0787a8]"
             >
-              Try again
+              Try this page again
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--line,#d7e5ea)] px-5 font-semibold text-[#42616d] transition hover:bg-[#f5fafb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0787a8]"
+            >
+              Refresh website
             </button>
             <a
               href="/"

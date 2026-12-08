@@ -825,6 +825,7 @@ export function InquiryForm({
           const reader = new FileReader();
           reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read this file.'));
           reader.onerror = () => reject(new Error('Unable to read this file.'));
+          reader.onabort = () => reject(new Error('File reading was interrupted. Choose the file again when you’re ready.'));
           reader.readAsDataURL(file);
         });
         const detectedType = fileKind === 'image'

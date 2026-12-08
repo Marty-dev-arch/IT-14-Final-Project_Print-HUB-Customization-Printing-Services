@@ -5,7 +5,7 @@ import { useAdminAuth } from '../context/AdminAuthContext';
 const PIN_SLOTS = [0, 1, 2, 3, 4, 5] as const;
 
 export function LoginPage() {
-  const { stage, loading, loginWithPin, logout } = useAdminAuth();
+  const { stage, loading, sessionCheckError, loginWithPin, logout } = useAdminAuth();
   const navigate = useNavigate();
 
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -108,6 +108,12 @@ export function LoginPage() {
             Let&apos;s pick up where you left off
           </p>
         </div>
+
+        {sessionCheckError && (
+          <p role="status" className="mt-5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-center text-xs leading-5 text-[#B42318]">
+            {sessionCheckError} You can still try signing in.
+          </p>
+        )}
 
         <form onSubmit={handleFormSubmit} className="mt-9 space-y-7">
           <div>

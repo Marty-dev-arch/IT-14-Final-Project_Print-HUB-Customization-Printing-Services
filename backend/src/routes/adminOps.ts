@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { BackendStore, BlogPostOverrideRecord, ClientOrderStatus, InquiryStatus, ServiceOrderFieldRecord, ServiceRecord } from '../db/types.js';
+import { logServerDiagnostic, logServerWarningDiagnostic, requestIdFor } from '../utils/diagnostics.js';
 import {
   getClientIp,
   requireAdminSession,
@@ -521,14 +522,15 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           targetType: 'blog_post', targetId: saved.postId, metadata: {},
         });
       } catch (error) {
-        console.warn('[backend] Blog post created but activity log could not be saved.', error);
+        logServerWarningDiagnostic('Blog post created but activity logging failed', req, res, error);
       }
       res.status(201).json({ override: saved });
     } catch (error) {
       if (uploadedImageUrl) {
         try { await store.deletePublicImage(uploadedImageUrl); } catch { /* Keep the original create error. */ }
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to create this blog post. Please try again.' });
+      logServerDiagnostic('Blog post creation failed', req, res, error);
+      res.status(500).json({ error: 'Unable to create this blog post. Please try again.', requestId: requestIdFor(res) });
     }
   });
 
@@ -655,7 +657,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       const saved = await store.saveBlogPostOverride(next);
       if (previous?.imageUrl && previous.imageUrl !== saved.imageUrl) {
         try { await store.deletePublicImage(previous.imageUrl); } catch (error) {
-          console.warn('[backend] Blog post updated, but its previous image could not be cleaned up.', error);
+          logServerWarningDiagnostic('Blog post updated but old image cleanup failed', req, res, error);
         }
       }
       try {
@@ -666,14 +668,15 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           targetType: 'blog_post', targetId: saved.postId, metadata: {},
         });
       } catch (error) {
-        console.warn('[backend] Blog post saved but activity log could not be saved.', error);
+        logServerWarningDiagnostic('Blog post saved but activity logging failed', req, res, error);
       }
       res.json({ override: saved });
     } catch (error) {
       if (uploadedImageUrl) {
         try { await store.deletePublicImage(uploadedImageUrl); } catch { /* Retain the original save error. */ }
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to save blog post changes. Please try again.' });
+      logServerDiagnostic('Blog post update failed', req, res, error);
+      res.status(500).json({ error: 'Unable to save blog post changes. Please try again.', requestId: requestIdFor(res) });
     }
   });
 
@@ -699,7 +702,8 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       try {
         imageUrl = await store.savePublicImage('blog', imageDataUrl);
       } catch (error) {
-        res.status(502).json({ error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.' });
+        logServerDiagnostic('Blog photo upload failed', req, res, error);
+        res.status(502).json({ error: 'The image could not be uploaded. Check your connection and try again.', requestId: requestIdFor(res) });
         return;
       }
       try {
@@ -711,12 +715,13 @@ export function createAdminOpsRouter(store: BackendStore): Router {
             targetType: 'blog_photo', targetId: photo.id, metadata: { caption },
           });
         } catch (error) {
-          console.warn('[backend] Blog photo published but activity log could not be saved.', error);
+          logServerWarningDiagnostic('Blog photo published but activity logging failed', req, res, error);
         }
         res.status(201).json({ photo });
       } catch (error) {
         try { await store.deletePublicImage(imageUrl); } catch { /* Keep the original save error actionable. */ }
-        res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to publish this photo. Please try again.' });
+        logServerDiagnostic('Blog photo publish failed', req, res, error);
+        res.status(500).json({ error: 'Unable to publish this photo. Please try again.', requestId: requestIdFor(res) });
       }
     },
   );
@@ -746,7 +751,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           targetType: 'blog_photo', targetId: photo.id, metadata: {},
         });
       } catch (error) {
-        console.warn('[backend] Blog photo updated but activity log could not be saved.', error);
+        logServerWarningDiagnostic('Blog photo updated but activity logging failed', req, res, error);
       }
       res.json({ photo });
     },
@@ -769,7 +774,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       try {
         await store.deletePublicImage(photo.imageUrl);
       } catch (error) {
-        console.warn('[backend] Blog photo removed, but its image file could not be cleaned up.', error);
+        logServerWarningDiagnostic('Blog photo removed but image cleanup failed', req, res, error);
       }
       try {
         await store.appendActivityLog({
@@ -778,7 +783,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           targetType: 'blog_photo', targetId: photo.id, metadata: {},
         });
       } catch (error) {
-        console.warn('[backend] Blog photo removed but activity log could not be saved.', error);
+        logServerWarningDiagnostic('Blog photo removed but activity logging failed', req, res, error);
       }
       res.json({ ok: true });
     },
@@ -876,12 +881,10 @@ export function createAdminOpsRouter(store: BackendStore): Router {
         }
       } catch (error) {
         await Promise.allSettled(newlyUploadedImages.map((imageUrl) => store.deletePublicImage(imageUrl)));
-        console.error('[backend] Service image upload failed.', {
-          serviceId: service.id,
-          message: error instanceof Error ? error.message : 'Unknown image upload error',
-        });
+        logServerDiagnostic('Service image upload failed', req, res, error);
         res.status(502).json({
-          error: error instanceof Error ? error.message : 'The image could not be uploaded. Check your connection and try again.',
+          error: 'The image could not be uploaded. Check your connection and try again.',
+          requestId: requestIdFor(res),
         });
         return;
       }
@@ -900,7 +903,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
             try {
               await store.deletePublicImage(oldImage);
             } catch (error) {
-              console.warn('[backend] Calendar template was removed but its image could not be cleaned up.', error);
+              logServerWarningDiagnostic('Calendar template saved but old image cleanup failed', req, res, error);
             }
           }
         }
@@ -912,7 +915,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
             try {
               await store.deletePublicImage(oldImage);
             } catch (error) {
-              console.warn('[backend] Service option was removed but its image could not be cleaned up.', error);
+              logServerWarningDiagnostic('Service option saved but old image cleanup failed', req, res, error);
             }
           }
         }
@@ -923,7 +926,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           try {
             await store.deletePublicImage(oldImage);
           } catch (error) {
-            console.warn('[backend] Engraving item image was replaced but the old file could not be cleaned up.', error);
+            logServerWarningDiagnostic('Engraving image replaced but old image cleanup failed', req, res, error);
           }
         }
       }
@@ -933,7 +936,7 @@ export function createAdminOpsRouter(store: BackendStore): Router {
           try {
             await store.deletePublicImage(oldImage);
           } catch (error) {
-            console.warn('[backend] Sintra board size image was replaced but the old file could not be cleaned up.', error);
+            logServerWarningDiagnostic('Sintra image replaced but old image cleanup failed', req, res, error);
           }
         }
       }
@@ -1146,6 +1149,16 @@ export function createAdminOpsRouter(store: BackendStore): Router {
       return;
     }
     const client = inquiry.customerId ? await store.getClientById(inquiry.customerId) : null;
+    const accountEmail = (inquiry.customerEmail || extractCustomerEmail(inquiry.customerContactSnapshot)).trim().toLowerCase();
+    const account = accountEmail ? await store.findCustomerAccountByEmail(accountEmail) : null;
+    if (account) {
+      const addresses = await store.listCustomerAddresses(account.id);
+      inquiry.customerAddresses = addresses.map(({ label, address }) => ({ label, address }));
+      inquiry.customerEmail = account.email;
+      inquiry.customerPhoneNumber = account.phoneNumber;
+      inquiry.customerAvatarUrl = account.avatarUrl;
+      inquiry.customerNameSnapshot = account.fullName || inquiry.customerNameSnapshot;
+    }
     res.json({ inquiry, client });
   });
 

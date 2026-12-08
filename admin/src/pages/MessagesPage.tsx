@@ -268,8 +268,10 @@ export function MessagesPage() {
       if (typeof reader.result === 'string') {
         setReplyImageDataUrl(reader.result);
         setError(null);
-      }
+      } else setError('This photo could not be read. Choose another image and try again.');
     };
+    reader.onerror = () => setError('This photo could not be read. Choose another image and try again.');
+    reader.onabort = () => setError('Photo reading was interrupted. Choose the image again when you’re ready.');
     reader.readAsDataURL(file);
   }
 
@@ -573,6 +575,17 @@ export function MessagesPage() {
                 </div>
 
               </div>
+
+              {detail.inquiry.customerAddresses && detail.inquiry.customerAddresses.length > 0 && <details className="shrink-0 border-b border-[#DCE8ED] bg-white px-4 py-2 sm:px-6">
+                <summary className="cursor-pointer text-xs font-semibold text-[#536F79] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1683a2]">
+                  Saved addresses ({detail.inquiry.customerAddresses.length})
+                </summary>
+                <ul className="mt-2 grid gap-2 pb-1 sm:grid-cols-2">
+                  {detail.inquiry.customerAddresses.map((address, index) => <li key={`${address.label}-${index}`} className="min-w-0 rounded-lg bg-[#F5FAFC] px-3 py-2 text-xs text-[#26383F]">
+                    {address.label && <span className="font-semibold">{address.label}: </span>}{address.address}
+                  </li>)}
+                </ul>
+              </details>}
 
               <div ref={conversationLogRef} role="log" aria-label="Conversation messages" aria-live="polite" className="scrollbar-hidden min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#F5FAFC]/60 p-4 sm:p-6">
                 <div className="flex flex-col items-start gap-1">

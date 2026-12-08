@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ImagePlus, Star, X } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import type { ServiceReview } from '../types/domain';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_BYTES = 450 * 1024;
@@ -17,6 +17,7 @@ function readPhoto(file: File): Promise<string> {
       ? resolve(reader.result)
       : reject(new Error(`Could not read ${file.name}.`));
     reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.onabort = () => reject(new Error(`Reading ${file.name} was interrupted. Choose it again when you’re ready.`));
     reader.readAsDataURL(file);
   });
 }
@@ -82,7 +83,7 @@ export function VerifiedServiceReviewForm({
     setError('');
     setSubmitting(true);
     try {
-      const response = await fetch(apiUrl(existingReview ? `/api/service-reviews/${encodeURIComponent(existingReview.id)}` : '/api/service-reviews'), {
+      const response = await fetchWithTimeout(apiUrl(existingReview ? `/api/service-reviews/${encodeURIComponent(existingReview.id)}` : '/api/service-reviews'), {
         method: existingReview ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

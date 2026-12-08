@@ -121,7 +121,7 @@ export interface CustomerEmailOtpRecord {
   email: string;
   codeHash: string;
   expiresAt: string;
-  purpose?: 'signup' | 'password_reset';
+  purpose?: 'signup' | 'password_reset' | 'email_change';
   payload?: Record<string, string>;
 }
 
@@ -190,6 +190,7 @@ export interface InquiryRecord {
   customerEmail?: string;
   customerAvatarUrl?: string;
   customerPhoneNumber?: string;
+  customerAddresses?: Array<{ label: string; address: string }>;
   isCustomerArchived: boolean;
   serviceId: string;
   orderItem?: string;
@@ -330,6 +331,10 @@ export interface BackendStore {
     phoneNumber?: string;
     onboardingCompletedAt?: string;
   }): Promise<void>;
+  updateCustomerProfileById(
+    customerAccountId: string,
+    patch: { fullName?: string; email?: string; phoneNumber?: string | null; avatarUrl?: string | null },
+  ): Promise<CustomerAccountRecord | null>;
   createPasswordCustomer(input: {
     email: string;
     firstName: string;

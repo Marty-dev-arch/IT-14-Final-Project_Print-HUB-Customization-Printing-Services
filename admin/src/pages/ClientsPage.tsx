@@ -285,6 +285,19 @@ export function ClientsPage() {
     return startVisiblePolling(() => loadClients(true), 15_000);
   }, [loadClients]);
 
+  useEffect(() => {
+    const clientId = selectedDetail?.client.id;
+    if (!clientId) return;
+    let active = true;
+    const refreshSelectedDetail = async () => {
+      const data = await apiRequest<{ client: ClientItem; inquiries: InquiryItem[]; profile?: ClientDetailProfile }>(
+        `/api/admin/clients/${encodeURIComponent(clientId)}`,
+      );
+      if (active) setSelectedDetail((current) => current?.client.id === clientId ? data : current);
+    };
+    return startVisiblePolling(() => refreshSelectedDetail().catch(() => undefined), 15_000);
+  }, [selectedDetail?.client.id]);
+
   async function inspectClient(id: string) {
     setError(null);
     setDetailError(null);

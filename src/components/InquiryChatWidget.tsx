@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { startVisiblePolling } from '../lib/visiblePolling';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
 import {
   ArrowLeft,
   Ban,
@@ -445,7 +445,7 @@ export function InquiryChatWidget({
     let active = true;
     const pollHealth = async () => {
       try {
-        const res = await fetch(apiUrl('/api/health'), { credentials: 'include' });
+        const res = await fetchWithTimeout(apiUrl('/api/health'), { credentials: 'include' });
         if (!res.ok) return;
         const data = (await res.json()) as { adminOnline?: boolean };
         if (active && typeof data.adminOnline === 'boolean') {
@@ -786,8 +786,12 @@ export function InquiryChatWidget({
       if (typeof reader.result === 'string') {
         setAttachmentDataUrl(reader.result);
         setComposerError(undefined);
+      } else {
+        setComposerError('This image could not be read. Choose another image and try again.');
       }
     };
+    reader.onerror = () => setComposerError('This image could not be read. Choose another image and try again.');
+    reader.onabort = () => setComposerError('Image reading was interrupted. Choose the image again when you’re ready.');
     reader.readAsDataURL(file);
   };
 
@@ -1052,11 +1056,8 @@ export function InquiryChatWidget({
     activeInquiry?.responses.some((response) => response.senderRole !== 'customer'),
   );
   const initialSeen = activeInquiry ? isSeenByAdmin(activeInquiry.submittedAt) : false;
-  const availableFollowUps = activeInquiry
-    ? SUPPORT_QUICK_REPLIES.filter(
-        (prompt) => !activeInquiry.responses.some((item) => item.responseText.trim() === prompt),
-      )
-    : [];
+  const hasCustomerStartedIntake = intakeMessages.some((message) => message.sender === 'customer');
+  const canShowSuggestedQuestions = !activeInquiry && !activeChatInquiryId && !hasCustomerStartedIntake;
 
   const detailsServiceId = activeInquiry?.serviceId ?? selectedServiceId;
   const detailsService = detailsServiceId ? services.find((service) => service.id === detailsServiceId) : undefined;
@@ -1440,7 +1441,7 @@ export function InquiryChatWidget({
 
       {/* Docked message composer footer */}
       <div className="relative z-20 shrink-0">
-      {!isBlocked && isComposerFocused && !messageText.trim() && (
+      {canShowSuggestedQuestions && !isBlocked && isComposerFocused && !messageText.trim() && (
         <div
           className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto bg-transparent p-0"
           role="group"
@@ -1455,7 +1456,7 @@ export function InquiryChatWidget({
             setIsComposerFocused(false);
           }}
         >
-          {(activeInquiry ? availableFollowUps : SUPPORT_QUICK_REPLIES).map((prompt) => (
+          {SUPPORT_QUICK_REPLIES.map((prompt) => (
             <button
               key={prompt}
               type="button"

@@ -1536,4 +1536,124 @@ describe('RJ HUB Printing — 12-Case Backend & Admin Security Test Suite', () =
     expect(invalid.body.error).toContain('valid option for Engraving placement');
     expect((await ctx.store.listInquiries()).some((inquiry) => inquiry.customerNameSnapshot === 'Laser Invalid Placement')).toBe(false);
   }, 20_000);
+
+  it('21. Syncs saved customer profile changes through orders, customer records, chat, and public reviews safely', async () => {
+    const customer = await createTestCustomerSession(ctx.store, 'profile-sync@gmail.com', 'Old Customer Name');
+    const address = await ctx.store.createCustomerAddress(customer.account.id, {
+      label: 'Home',
+      address: '123 Sample Street, Andili, Mawab',
+      latitude: 7.1001,
+      longitude: 125.9001,
+      phoneNumber: '09171112222',
+    });
+    const initialInquiry = await ctx.store.createInquiry({
+      customerName: 'Old Customer Name',
+      contactInfo: '09171112222',
+      email: 'profile-sync@gmail.com',
+      serviceId: 'lamination',
+      quantity: 2,
+      message: 'Please laminate two certificates.',
+      orderFieldAnswers: [{ key: 'quantity', label: 'Quantity', value: '2' }],
+    });
+    const inquiryId = initialInquiry.id;
+    const orderBefore = await ctx.store.getInquiryById(inquiryId);
+    expect(orderBefore).toBeTruthy();
+    await ctx.store.updateInquiryStatus(inquiryId, 'Completed');
+    await ctx.store.createServiceReview({
+      inquiryId,
+      customerAccountId: customer.account.id,
+      serviceId: 'lamination',
+      authorName: 'Old Customer Name',
+      authorAvatarUrl: undefined,
+      rating: 5,
+      reviewText: 'The print finish looks excellent.',
+      photoUrls: [],
+    });
+    const client = await ctx.store.createClient({
+      fullName: 'Old Customer Name',
+      contactInfo: '09171112222 · profile-sync@gmail.com',
+      notes: '',
+      orderItem: 'Lamination',
+      orderStatus: 'Done',
+    });
+
+    const avatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
+    const saved = await request(ctx.app)
+      .post('/api/auth/profile')
+      .set('Cookie', [customer.cookie])
+      .send({ fullName: 'Alyssa Reyes', phoneNumber: '09179998877', avatarUrl: avatar });
+    expect(saved.status).toBe(200);
+    expect(saved.body.customer).toMatchObject({
+      id: customer.account.id,
+      fullName: 'Alyssa Reyes',
+      email: 'profile-sync@gmail.com',
+      phoneNumber: '09179998877',
+      avatarUrl: avatar,
+    });
+
+    const accountAfter = await ctx.store.findCustomerAccountById(customer.account.id);
+    expect(accountAfter?.id).toBe(customer.account.id);
+    expect((await ctx.store.listCustomerAddresses(customer.account.id)).map(({ id }) => id)).toEqual([address.id]);
+    const orderAfter = await ctx.store.getInquiryById(inquiryId);
+    expect(orderAfter).toMatchObject({
+      customerNameSnapshot: 'Alyssa Reyes',
+      customerEmail: 'profile-sync@gmail.com',
+      customerPhoneNumber: '09179998877',
+      customerAvatarUrl: avatar,
+      status: 'Completed',
+      quantity: orderBefore?.quantity,
+      totalPrice: orderBefore?.totalPrice,
+      orderFieldAnswers: orderBefore?.orderFieldAnswers,
+    });
+    expect(orderAfter?.customerContactSnapshot).toContain('09179998877');
+
+    const customerRequests = await request(ctx.app)
+      .get('/api/inquiries/mine')
+      .set('Cookie', [customer.cookie]);
+    expect(customerRequests.body.inquiries[0]).toMatchObject({
+      customerNameSnapshot: 'Alyssa Reyes',
+      customerEmail: 'profile-sync@gmail.com',
+      customerPhoneNumber: '09179998877',
+      customerAvatarUrl: avatar,
+    });
+
+    const auth = await authenticateOwner(ctx.app, ctx.totpSecret);
+    const orderDetail = await request(ctx.app)
+      .get(`/api/admin/inquiries/${inquiryId}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(orderDetail.status).toBe(200);
+    expect(orderDetail.body.inquiry).toMatchObject({
+      customerNameSnapshot: 'Alyssa Reyes',
+      customerEmail: 'profile-sync@gmail.com',
+      customerPhoneNumber: '09179998877',
+      customerAvatarUrl: avatar,
+      customerAddresses: [{ label: 'Home', address: '123 Sample Street, Andili, Mawab' }],
+    });
+    const clientDetail = await request(ctx.app)
+      .get(`/api/admin/clients/${client.id}`)
+      .set('Cookie', [`rjhub_admin_session=${auth.session}`]);
+    expect(clientDetail.status).toBe(200);
+    expect(clientDetail.body.client).toMatchObject({ fullName: 'Alyssa Reyes' });
+    expect(clientDetail.body.profile).toMatchObject({
+      email: 'profile-sync@gmail.com',
+      phoneNumber: '09179998877',
+      avatarUrl: avatar,
+      addresses: [{ label: 'Home', address: '123 Sample Street, Andili, Mawab' }],
+    });
+
+    const publicReviews = await request(ctx.app).get('/api/service-reviews?scope=all');
+    expect(publicReviews.status).toBe(200);
+    expect(publicReviews.body.reviews[0]).toMatchObject({ authorName: 'Alyssa Reyes', authorAvatarUrl: avatar });
+    const publicReviewJson = JSON.stringify(publicReviews.body.reviews[0]);
+    expect(publicReviewJson).not.toContain('profile-sync@gmail.com');
+    expect(publicReviewJson).not.toContain('09179998877');
+    expect(publicReviewJson).not.toContain('123 Sample Street');
+
+    const unverifiedEmailChange = await request(ctx.app)
+      .post('/api/auth/profile')
+      .set('Cookie', [customer.cookie])
+      .send({ email: 'new-profile@gmail.com' });
+    expect(unverifiedEmailChange.status).toBe(400);
+    expect((await ctx.store.findCustomerAccountById(customer.account.id))?.email).toBe('profile-sync@gmail.com');
+  }, 30_000);
 });

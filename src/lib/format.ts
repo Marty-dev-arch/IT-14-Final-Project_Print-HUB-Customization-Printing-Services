@@ -17,7 +17,7 @@ export function formatDateTime(iso: string): string {
 }
 
 export interface StatusMeta {
-  label: InquiryStatus;
+  label: string;
   badgeClass: string;
   dotClass: string;
   description: string;
@@ -31,7 +31,7 @@ export const STATUS_META: Readonly<Record<InquiryStatus, StatusMeta>> = {
     description: 'Awaiting administrator review and response.',
   },
   Answered: {
-    label: 'Answered',
+    label: 'Approved',
     badgeClass: 'bg-[#E5F7FD] text-[#005B82] border-[#8ADBF8]',
     dotClass: 'bg-[#00AEEF]',
     description: 'Administrator reply has been saved.',

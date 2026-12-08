@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   localAuthService,
   localCustomerPrefsService,
@@ -6,7 +6,7 @@ import {
 } from '../services/localRepository';
 import { SERVICE_BY_ID, syncServiceCatalog } from '../data/services';
 import { startVisiblePolling } from '../lib/visiblePolling';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
 import { isValidPhPhone, sanitizePhPhone } from '../lib/validation';
 import type { InquiryStatusCounts, StoreSnapshot } from '../services/repository';
 import type {
@@ -88,7 +88,8 @@ interface AppStoreContextValue {
   signOut: () => void;
   signInCustomerWithGoogle: (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => CustomerSession;
   signInCustomerWithEmail: (fullName?: string, email?: string, avatarDataUrl?: string, profile?: CustomerAccountProfile) => CustomerSession;
-  updateProfile: (patch: ProfileUpdateDraft) => void;
+  updateProfile: (patch: ProfileUpdateDraft) => Promise<CustomerSession | null>;
+  refreshCustomerProfile: () => Promise<void>;
   saveCustomerOnboarding: (input: { preferredLanguage: 'en' | 'tl'; phoneNumber?: string }) => Promise<CustomerSession>;
   saveCustomerPhoneNumber: (phoneNumber: string) => Promise<CustomerSession>;
   saveCustomerAddress: (address: CustomerAddress) => Promise<CustomerAddress>;
@@ -100,6 +101,11 @@ const ACTIVE_CHAT_INQUIRY_KEY = 'rjhub_active_chat_inquiry_v1';
 const FAVORITE_QTY_KEY = 'rjhub_favorite_quantities_v1';
 const PUBLIC_INQUIRY_COUNT_KEY = 'rjhub_public_inquiry_count_v1';
 const IS_JSDOM_ENV = typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom');
+const CUSTOMER_PROFILE_CHANNEL = 'rjhub_customer_profile_sync_v1';
+type RemoteInquiryPayload = Parameters<typeof localRepository.upsertRemoteInquiry>[0] & Pick<
+  Inquiry,
+  'customerEmail' | 'customerAvatarUrl' | 'customerPhoneNumber'
+>;
 
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
@@ -159,6 +165,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }, 0);
   });
   const [completedRequestCount, setCompletedRequestCount] = useState(0);
+  const customerSessionRef = useRef(customerSession);
+  customerSessionRef.current = customerSession;
 
   const syncCustomerAddresses = useCallback(async (email: string) => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
@@ -167,7 +175,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const legacyAddresses = localCustomerPrefsService.getLegacyCustomerAddresses(cleanEmail);
     if (legacyAddresses.length > 0) {
       try {
-        const migration = await fetch(apiUrl('/api/auth/customer/addresses/import'), {
+        const migration = await fetchWithTimeout(apiUrl('/api/auth/customer/addresses/import'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -182,23 +190,116 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     }
     try {
-      const response = await fetch(apiUrl('/api/auth/customer/addresses'), { credentials: 'include' });
+      const response = await fetchWithTimeout(apiUrl('/api/auth/customer/addresses'), { credentials: 'include', cache: 'no-store' });
       if (!response.ok) return;
       const data = (await response.json()) as { addresses?: CustomerAddress[] };
       if (!Array.isArray(data.addresses)) return;
-      setCustomerSession((current) => current?.email.trim().toLowerCase() === cleanEmail
-        ? { ...current, addresses: data.addresses }
-        : current);
+      setCustomerSession((current) => {
+        if (current?.email.trim().toLowerCase() !== cleanEmail) return current;
+        const existing = current.addresses ?? [];
+        if (JSON.stringify(existing) === JSON.stringify(data.addresses)) return current;
+        return { ...current, addresses: data.addresses };
+      });
     } catch {
       // Keep the current in-memory address list if the server is temporarily unavailable.
     }
   }, []);
 
+  const notifyCustomerProfileChanged = useCallback(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(CUSTOMER_PROFILE_CHANNEL);
+    channel.postMessage({ changedAt: Date.now() });
+    channel.close();
+  }, []);
+
+  const refreshCustomerProfile = useCallback(async () => {
+    if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
+    try {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/customer/me'), {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const current = customerSessionRef.current;
+      if (!response.ok) {
+        if (current && (response.status === 401 || response.status === 403)) {
+          localCustomerPrefsService.signOutCustomer();
+          setCustomerSession(null);
+          setActiveChatInquiryIdState(null);
+          setCustomerProfileStatus('loaded');
+        } else if (current) {
+          setCustomerProfileStatus('error');
+        }
+        return;
+      }
+      const data = await response.json() as { customer?: {
+        fullName?: string; email?: string; avatarUrl?: string; emailVerified?: boolean;
+        provider?: 'google' | 'email'; phoneNumber?: string | null;
+        preferredLanguage?: 'en' | 'tl' | null; onboardingCompletedAt?: string | null;
+      } | null };
+      const remote = data.customer;
+      if (!remote?.email || remote.emailVerified === false) {
+        if (current) {
+          localCustomerPrefsService.signOutCustomer();
+          setCustomerSession(null);
+          setActiveChatInquiryIdState(null);
+        }
+        setCustomerProfileStatus('loaded');
+        return;
+      }
+      const email = remote.email.trim().toLowerCase();
+      const nextValues: ProfileUpdateDraft = {
+        ...(remote.fullName ? { fullName: remote.fullName } : {}),
+        email,
+        avatarDataUrl: remote.avatarUrl ?? null,
+        phoneNumber: remote.phoneNumber ?? '',
+        preferredLanguage: remote.preferredLanguage ?? null,
+        onboardingCompletedAt: remote.onboardingCompletedAt ?? null,
+      };
+      const hasProfileChanged = !current
+        || current.fullName !== remote.fullName
+        || current.email.trim().toLowerCase() !== email
+        || (current.avatarDataUrl ?? '') !== (remote.avatarUrl ?? '')
+        || (current.phoneNumber ?? '') !== (remote.phoneNumber ?? '')
+        || current.preferredLanguage !== (remote.preferredLanguage ?? null)
+        || current.onboardingCompletedAt !== (remote.onboardingCompletedAt ?? null)
+        || current.provider !== (remote.provider ?? 'email');
+      if (hasProfileChanged) {
+        const updated = current
+          ? localCustomerPrefsService.updateCustomerProfile(nextValues)
+          : (remote.provider === 'google' ? localCustomerPrefsService.signInWithGoogle : localCustomerPrefsService.signInWithEmail)(remote.fullName, email, remote.avatarUrl, {
+            provider: remote.provider,
+            phoneNumber: remote.phoneNumber,
+            preferredLanguage: remote.preferredLanguage,
+            onboardingCompletedAt: remote.onboardingCompletedAt,
+          });
+        setCustomerSession({ ...updated, addresses: current?.addresses ?? [] });
+        notifyCustomerProfileChanged();
+      }
+      setCustomerProfileStatus('loaded');
+      await syncCustomerAddresses(email);
+    } catch {
+      if (customerSessionRef.current) setCustomerProfileStatus('error');
+    }
+  }, [notifyCustomerProfileChanged, syncCustomerAddresses]);
+
+  useEffect(() => {
+    void refreshCustomerProfile();
+    if (!customerSession) return;
+    return startVisiblePolling(refreshCustomerProfile, 15_000);
+  }, [customerSession?.id, customerSession?.email, refreshCustomerProfile]);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(CUSTOMER_PROFILE_CHANNEL);
+    channel.onmessage = () => { void refreshCustomerProfile(); };
+    return () => channel.close();
+  }, [refreshCustomerProfile]);
+
   useEffect(() => {
     if (IS_JSDOM_ENV || typeof fetch !== 'function') return;
     let active = true;
     const refreshPublicCounts = async () => {
-      const response = await fetch(apiUrl('/api/health'), {
+      const response = await fetchWithTimeout(apiUrl('/api/health'), {
         credentials: 'include',
         cache: 'no-store',
       });
@@ -235,84 +336,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (IS_JSDOM_ENV || typeof fetch !== 'function') {
-      setCustomerProfileStatus('loaded');
-      return;
-    }
-    let active = true;
-    void fetch(apiUrl('/api/auth/customer/me'), { credentials: 'include' })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          if (customerSession && (res.status === 401 || res.status === 403)) {
-            localCustomerPrefsService.signOutCustomer();
-            setCustomerSession(null);
-            setActiveChatInquiryIdState(null);
-            setCustomerProfileStatus('loaded');
-          } else if (customerSession) {
-            setCustomerProfileStatus('error');
-          }
-          return;
-        }
-        const data = (await res.json()) as { customer?: {
-          fullName?: string;
-          email?: string;
-          avatarUrl?: string;
-          emailVerified?: boolean;
-          provider?: 'google' | 'email';
-          phoneNumber?: string | null;
-          preferredLanguage?: 'en' | 'tl' | null;
-          onboardingCompletedAt?: string | null;
-        } };
-        if (!data.customer?.email) {
-          if (customerSession) {
-            localCustomerPrefsService.signOutCustomer();
-            setCustomerSession(null);
-            setActiveChatInquiryIdState(null);
-          }
-          setCustomerProfileStatus('loaded');
-          return;
-        }
-        if (!data.customer.emailVerified) {
-          if (customerSession) {
-            localCustomerPrefsService.signOutCustomer();
-            setCustomerSession(null);
-            setActiveChatInquiryIdState(null);
-          }
-          setCustomerProfileStatus('loaded');
-          return;
-        }
-        const serverEmail = data.customer.email.trim().toLowerCase();
-        if (customerSession?.email.trim().toLowerCase() !== serverEmail) setActiveChatInquiryIdState(null);
-        const hydrated = localCustomerPrefsService.signInWithEmail(
-          data.customer.fullName,
-          serverEmail,
-          data.customer.avatarUrl,
-          {
-            provider: data.customer.provider,
-            phoneNumber: data.customer.phoneNumber,
-            preferredLanguage: data.customer.preferredLanguage,
-            onboardingCompletedAt: data.customer.onboardingCompletedAt,
-          },
-        );
-        setCustomerSession(hydrated);
-        setCustomerProfileStatus('loaded');
-        void syncCustomerAddresses(serverEmail);
-      })
-      .catch(() => {
-        if (active && customerSession) setCustomerProfileStatus('error');
-      });
-    return () => { active = false; };
-  }, [syncCustomerAddresses]);
-
-  useEffect(() => {
     if (!customerSession || IS_JSDOM_ENV || typeof fetch !== 'function') return;
     let active = true;
     const syncRequests = async () => {
       try {
-        const res = await fetch(apiUrl('/api/inquiries/mine'), { credentials: 'include' });
+        const res = await fetchWithTimeout(apiUrl('/api/inquiries/mine'), { credentials: 'include', cache: 'no-store' });
         if (!res.ok) throw new Error('Unable to refresh requests.');
-        const data = (await res.json()) as { inquiries?: Parameters<typeof localRepository.upsertRemoteInquiry>[0][] };
+        const data = (await res.json()) as { inquiries?: RemoteInquiryPayload[] };
         if (!active || !Array.isArray(data.inquiries)) return;
         const existingById = new Map<string, Inquiry>();
         for (const inquiry of localRepository.listInquiries()) {
@@ -321,8 +351,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
         let hasChanged = false;
         const synced = data.inquiries.map((inquiry) => {
-          const current = existingById.get(inquiry.id) ?? existingById.get(inquiry.referenceCode);
-          if (!current || current.updatedAt !== inquiry.updatedAt || current.status !== inquiry.status) hasChanged = true;
+          const current = (existingById.get(inquiry.id) ?? existingById.get(inquiry.referenceCode)) as (Inquiry & {
+            customerEmail?: string;
+            customerAvatarUrl?: string;
+            customerPhoneNumber?: string;
+          }) | undefined;
+          if (!current
+            || current.updatedAt !== inquiry.updatedAt
+            || current.status !== inquiry.status
+            || current.customerNameSnapshot !== inquiry.customerNameSnapshot
+            || current.customerContactSnapshot !== inquiry.customerContactSnapshot
+            || current.customerEmail !== inquiry.customerEmail
+            || current.customerAvatarUrl !== inquiry.customerAvatarUrl
+            || current.customerPhoneNumber !== inquiry.customerPhoneNumber) hasChanged = true;
           return localRepository.upsertRemoteInquiry(inquiry);
         });
         if (hasChanged) setSnapshot(localRepository.getSnapshot());
@@ -456,7 +497,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!active || refreshInFlight) return;
       refreshInFlight = true;
       try {
-        const response = await fetch(apiUrl('/api/services'), { credentials: 'include', cache: 'no-cache' });
+        const response = await fetchWithTimeout(apiUrl('/api/services'), { credentials: 'include', cache: 'no-cache' });
         if (!response.ok) return;
         const payload = await response.json() as { services?: ServiceItem[] };
         if (active && Array.isArray(payload.services)) {
@@ -535,7 +576,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         refreshSnapshot();
         return local;
       }
-      const res = await fetch(apiUrl('/api/inquiries'), {
+      const res = await fetchWithTimeout(apiUrl('/api/inquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -554,7 +595,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           attachmentFileName: draft.attachments?.[0]?.fileName ?? draft.attachmentFileName ?? undefined,
           avatarUrl: customerSession?.avatarDataUrl ?? undefined,
         }),
-      });
+      }, 45_000);
       const data = await res.json().catch(() => ({})) as {
         error?: string;
         inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
@@ -565,7 +606,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!res.ok || !data.inquiry) throw new Error(data.error || 'Unable to save your request. Please try again.');
       let synced = localRepository.upsertRemoteInquiry(data.inquiry);
       for (const attachment of draft.attachments?.slice(1) ?? []) {
-        const attachmentRes = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(synced.referenceCode)}/messages`), {
+        const attachmentRes = await fetchWithTimeout(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(synced.referenceCode)}/messages`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -576,7 +617,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             clientMessageId: attachment.id,
             attachmentFileName: attachment.fileName,
           }),
-        });
+        }, 45_000);
         const attachmentData = await attachmentRes.json().catch(() => ({})) as {
           error?: string;
           inquiry?: Parameters<typeof localRepository.upsertRemoteInquiry>[0];
@@ -649,7 +690,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         refreshSnapshot();
         return result;
       }
-      const res = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(local.referenceCode)}/messages`), {
+      const res = await fetchWithTimeout(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(local.referenceCode)}/messages`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -693,7 +734,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       try {
-        const res = await fetch(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(referenceCode)}`), {
+        const res = await fetchWithTimeout(apiUrl(`/api/inquiries/by-ref/${encodeURIComponent(referenceCode)}`), {
           credentials: 'include',
         });
         if (res.status === 404) {
@@ -845,36 +886,55 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    (patch: ProfileUpdateDraft) => {
+    async (patch: ProfileUpdateDraft) => {
       if (session && !customerSession) {
         const nextAdmin = localAuthService.updateAdminProfile(patch);
         if (nextAdmin) setSession(nextAdmin);
-        return;
+        return null;
       }
-      const nextCustomer = localCustomerPrefsService.updateCustomerProfile(patch);
-      setCustomerSession(nextCustomer);
-      if (
-        nextCustomer &&
-        typeof fetch === 'function' &&
-        (typeof navigator === 'undefined' || !navigator.userAgent?.includes('jsdom'))
-      ) {
-        void fetch(apiUrl('/api/auth/profile'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            email: nextCustomer.email,
-            fullName: nextCustomer.fullName,
-            avatarUrl: nextCustomer.avatarDataUrl ?? null,
-          }),
-        }).catch(() => undefined);
+      if (!customerSession) throw new Error('Sign in to update your customer profile.');
+      if (patch.email !== undefined && patch.email.trim().toLowerCase() !== customerSession.email.toLowerCase()) {
+        throw new Error('Verify your new email address before changing it.');
       }
-      if (session) {
-        const nextAdmin = localAuthService.updateAdminProfile(patch);
-        if (nextAdmin) setSession(nextAdmin);
+      if (typeof fetch !== 'function' || (typeof navigator !== 'undefined' && navigator.userAgent?.includes('jsdom'))) {
+        throw new Error('Your profile could not be saved because the account service is unavailable.');
       }
+      const body: Record<string, unknown> = {};
+      if (patch.fullName !== undefined) body.fullName = patch.fullName;
+      if (patch.phoneNumber !== undefined) body.phoneNumber = patch.phoneNumber;
+      if (patch.avatarDataUrl !== undefined) body.avatarUrl = patch.avatarDataUrl;
+      const response = await fetchWithTimeout(apiUrl('/api/auth/profile'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => null) as {
+        error?: unknown;
+        customer?: {
+          fullName?: string; email?: string; avatarUrl?: string; phoneNumber?: string | null;
+          preferredLanguage?: 'en' | 'tl' | null; onboardingCompletedAt?: string | null;
+        };
+      } | null;
+      if (!response.ok || !payload?.customer?.email) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Unable to save your profile. Please try again.');
+      }
+      const savedCustomer = payload.customer;
+      const nextCustomer = localCustomerPrefsService.updateCustomerProfile({
+        fullName: savedCustomer.fullName ?? customerSession.fullName,
+        email: savedCustomer.email,
+        avatarDataUrl: savedCustomer.avatarUrl ?? null,
+        phoneNumber: savedCustomer.phoneNumber ?? '',
+        preferredLanguage: savedCustomer.preferredLanguage ?? customerSession.preferredLanguage ?? null,
+        onboardingCompletedAt: savedCustomer.onboardingCompletedAt ?? customerSession.onboardingCompletedAt ?? null,
+      });
+      const withAddresses = { ...nextCustomer, addresses: customerSession.addresses ?? [] };
+      setCustomerSession(withAddresses);
+      notifyCustomerProfileChanged();
+      return withAddresses;
     },
-    [customerSession, session],
+    [customerSession, notifyCustomerProfileChanged, session],
   );
 
   const saveCustomerOnboarding = useCallback(async (input: {
@@ -892,7 +952,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
 
     if (!IS_JSDOM_ENV && typeof fetch === 'function') {
-      const response = await fetch(apiUrl('/api/auth/onboarding'), {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/onboarding'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -924,8 +984,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     });
     setCustomerSession(nextCustomer);
     setCustomerProfileStatus('loaded');
+    notifyCustomerProfileChanged();
     return nextCustomer;
-  }, [customerSession]);
+  }, [customerSession, notifyCustomerProfileChanged]);
 
   const saveCustomerPhoneNumber = useCallback(async (value: string): Promise<CustomerSession> => {
     if (!customerSession) throw new Error('Sign in to save your phone number.');
@@ -936,7 +997,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
     let savedPhoneNumber = phoneNumber;
     if (!IS_JSDOM_ENV && typeof fetch === 'function') {
-      const response = await fetch(apiUrl('/api/auth/profile'), {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/profile'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -958,12 +1019,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const nextCustomer = localCustomerPrefsService.updateCustomerProfile({ phoneNumber: savedPhoneNumber });
     setCustomerSession(nextCustomer);
     setCustomerProfileStatus('loaded');
+    notifyCustomerProfileChanged();
     return nextCustomer;
-  }, [customerSession]);
+  }, [customerSession, notifyCustomerProfileChanged]);
 
   const signOutCustomer = useCallback(() => {
     if (!IS_JSDOM_ENV && typeof fetch === 'function') {
-      void fetch(apiUrl('/api/auth/customer/logout'), { method: 'POST', credentials: 'include' }).catch(() => undefined);
+      void fetchWithTimeout(apiUrl('/api/auth/customer/logout'), { method: 'POST', credentials: 'include' }).catch(() => undefined);
     }
     localCustomerPrefsService.signOutCustomer();
     setCustomerSession(null);
@@ -978,7 +1040,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const saveCustomerAddress = useCallback(async (address: CustomerAddress): Promise<CustomerAddress> => {
     if (!customerSession) throw new Error('Sign in to save an address.');
     if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address saving is unavailable right now.');
-    const response = await fetch(apiUrl('/api/auth/customer/addresses'), {
+    const response = await fetchWithTimeout(apiUrl('/api/auth/customer/addresses'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -996,13 +1058,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setCustomerSession((current) => current?.email.trim().toLowerCase() === customerSession.email.trim().toLowerCase()
       ? { ...current, addresses: [...(current.addresses ?? []), savedAddress] }
       : current);
+    notifyCustomerProfileChanged();
     return savedAddress;
-  }, [customerSession]);
+  }, [customerSession, notifyCustomerProfileChanged]);
 
   const removeCustomerAddress = useCallback(async (addressId: string): Promise<void> => {
     if (!customerSession) throw new Error('Sign in to manage saved addresses.');
     if (IS_JSDOM_ENV || typeof fetch !== 'function') throw new Error('Address management is unavailable right now.');
-    const response = await fetch(apiUrl(`/api/auth/customer/addresses/${encodeURIComponent(addressId)}`), {
+    const response = await fetchWithTimeout(apiUrl(`/api/auth/customer/addresses/${encodeURIComponent(addressId)}`), {
       method: 'DELETE',
       credentials: 'include',
     });
@@ -1011,7 +1074,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setCustomerSession((current) => current?.email.trim().toLowerCase() === customerSession.email.trim().toLowerCase()
       ? { ...current, addresses: (current.addresses ?? []).filter((address) => typeof address !== 'string' && address.id !== addressId) }
       : current);
-  }, [customerSession]);
+    notifyCustomerProfileChanged();
+  }, [customerSession, notifyCustomerProfileChanged]);
 
   const value = useMemo<AppStoreContextValue>(
     () => ({
@@ -1063,6 +1127,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      refreshCustomerProfile,
       saveCustomerOnboarding,
       saveCustomerPhoneNumber,
       saveCustomerAddress,
@@ -1118,6 +1183,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       signInCustomerWithGoogle,
       signInCustomerWithEmail,
       updateProfile,
+      refreshCustomerProfile,
       saveCustomerOnboarding,
       saveCustomerPhoneNumber,
       saveCustomerAddress,

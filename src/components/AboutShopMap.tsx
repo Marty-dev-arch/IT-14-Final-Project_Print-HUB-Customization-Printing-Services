@@ -86,15 +86,14 @@ export function AboutShopMap() {
       const url = `https://router.project-osrm.org/route/v1/driving/${start[0]},${start[1]};${destination[0]},${destination[1]}?overview=full&geometries=geojson&steps=true`;
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 25_000);
-      let response: Response;
+      let data: OsrmResponse;
       try {
-        response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+        const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('The routing service is unavailable. Please try again.');
+        data = await response.json() as OsrmResponse;
       } finally {
         window.clearTimeout(timeout);
       }
-      if (!response.ok) throw new Error('The routing service is unavailable. Please try again.');
-
-      const data = await response.json() as OsrmResponse;
       const selectedRoute = data.routes?.[0];
       const coordinates = selectedRoute?.geometry?.coordinates?.filter((point): point is RouteCoordinate =>
         Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number',
@@ -116,6 +115,7 @@ export function AboutShopMap() {
       if (code === 1) setDirectionsError(t('Location access was denied. Allow location access and try again.'));
       else if (code === 2) setDirectionsError(t('Your current location could not be determined. Try again where GPS reception is stronger.'));
       else if (code === 3) setDirectionsError(t('Location lookup took too long. Please try again.'));
+      else if (error instanceof Error && error.name === 'AbortError') setDirectionsError(t('Route lookup took too long. Check your connection and try again.'));
       else if (error instanceof Error && error.message) setDirectionsError(t(error.message));
       else setDirectionsError(t('Unable to get directions right now. Please try again.'));
     } finally {

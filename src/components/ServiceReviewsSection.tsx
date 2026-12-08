@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, ChevronLeft, ChevronRight, Star } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ServiceReview } from '../types/domain';
 
 type ServiceReviewResponse = {
@@ -36,26 +37,44 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    fetch(apiUrl(`/api/service-reviews?serviceId=${encodeURIComponent(serviceId)}`), { signal: controller.signal })
-      .then(async (response) => {
+    let refreshInFlight = false;
+    let hasLoadedReviews = false;
+    const refreshReviews = async (showLoading = false) => {
+      if (refreshInFlight || controller.signal.aborted) return;
+      refreshInFlight = true;
+      if (showLoading) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const response = await fetchWithTimeout(apiUrl(`/api/service-reviews?serviceId=${encodeURIComponent(serviceId)}`), {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
         const payload = await response.json().catch(() => ({})) as Partial<ServiceReviewResponse> & { error?: string };
         if (!response.ok) throw new Error(payload.error || 'Reviews are temporarily unavailable.');
+        if (controller.signal.aborted) return;
+        hasLoadedReviews = true;
         setResult({
           averageRating: typeof payload.averageRating === 'number' ? payload.averageRating : null,
           reviewCount: Number(payload.reviewCount ?? 0),
           reviews: Array.isArray(payload.reviews) ? payload.reviews : [],
         });
-      })
-      .catch((fetchError) => {
+        setError('');
+      } catch (fetchError) {
         if (fetchError instanceof DOMException && fetchError.name === 'AbortError') return;
-        setError(fetchError instanceof Error ? fetchError.message : 'Reviews are temporarily unavailable.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
+        if (!hasLoadedReviews) setError(fetchError instanceof Error ? fetchError.message : 'Reviews are temporarily unavailable.');
+      } finally {
+        refreshInFlight = false;
+        if (showLoading && !controller.signal.aborted) setLoading(false);
+      }
+    };
+    void refreshReviews(true);
+    const stopPolling = startVisiblePolling(() => refreshReviews(), 30_000);
+    return () => {
+      controller.abort();
+      stopPolling();
+    };
   }, [serviceId, reloadKey]);
 
   useEffect(() => {

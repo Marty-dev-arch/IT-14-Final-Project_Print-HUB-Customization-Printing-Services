@@ -138,6 +138,9 @@ export interface Inquiry {
   customerId: string | null;
   customerNameSnapshot: string;
   customerContactSnapshot: string;
+  customerEmail?: string;
+  customerAvatarUrl?: string;
+  customerPhoneNumber?: string;
   isCustomerArchived: boolean;
   serviceId: string;
   orderItem?: string;

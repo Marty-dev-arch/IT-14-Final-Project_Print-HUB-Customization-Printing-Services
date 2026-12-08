@@ -40,6 +40,7 @@ export interface InquiryItem {
   customerEmail?: string;
   customerAvatarUrl?: string;
   customerPhoneNumber?: string;
+  customerAddresses?: Array<{ label: string; address: string }>;
   isCustomerArchived: boolean;
   serviceId: string;
   orderItem?: string;

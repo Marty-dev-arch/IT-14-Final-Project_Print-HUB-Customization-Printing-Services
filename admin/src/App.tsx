@@ -1,5 +1,5 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AdminShell } from './components/AdminShell';
 import { AdminAuthProvider } from './context/AdminAuthContext';
 import { AppErrorBoundary } from '../../src/components/AppErrorBoundary';
@@ -15,14 +15,32 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => 
 const UserManagementPage = lazy(() => import('./pages/UserManagementPage').then((module) => ({ default: module.UserManagementPage })));
 
 function RouteLoading() {
-  return <div className="px-6 py-10 text-center text-sm text-[var(--ink-muted)]" role="status">Loading admin page…</div>;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 15_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (slow) {
+    return (
+      <div role="alert" className="mx-auto my-10 flex max-w-xl flex-col items-center gap-3 rounded-2xl border border-[#FECACA] bg-white px-5 py-6 text-center text-sm text-[#536F79] shadow-sm">
+        <p>This admin page is taking longer than expected to load. Check your connection and try again.</p>
+        <button type="button" onClick={() => window.location.reload()} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#087fa1] px-4 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087fa1]">Retry page load</button>
+      </div>
+    );
+  }
+  return <div className="px-6 py-10 text-center text-sm text-[var(--ink-muted)]" role="status" aria-live="polite">Loading admin page…</div>;
+}
+
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  return <AppErrorBoundary key={location.pathname}>{children}</AppErrorBoundary>;
 }
 
 function loadRoute(element: ReactNode) {
   return (
-    <AppErrorBoundary>
+    <RouteErrorBoundary>
       <Suspense fallback={<RouteLoading />}>{element}</Suspense>
-    </AppErrorBoundary>
+    </RouteErrorBoundary>
   );
 }
 

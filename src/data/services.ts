@@ -1,5 +1,5 @@
 import type { ServiceItem } from '../types/domain';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
 
 const DEFAULT_SERVICES: readonly ServiceItem[] = [
   {
@@ -377,7 +377,7 @@ export function syncServiceCatalog(records: readonly (Partial<ServiceItem> & { i
 
 export async function loadServiceOverrides(): Promise<void> {
   try {
-    const response = await fetch(apiUrl('/api/service-overrides'), { credentials: 'include', cache: 'no-cache' });
+    const response = await fetchWithTimeout(apiUrl('/api/service-overrides'), { credentials: 'include', cache: 'no-cache' });
     if (!response.ok) return;
     const payload = (await response.json()) as { overrides?: Array<Partial<ServiceItem> & { id: string }> };
     syncServiceCatalog(payload.overrides ?? []);

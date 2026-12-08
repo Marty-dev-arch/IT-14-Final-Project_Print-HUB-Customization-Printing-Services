@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, BadgeCheck, Quote, Star, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { apiUrl } from '../lib/api';
+import { apiUrl, fetchWithTimeout } from '../lib/api';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ServiceReview } from '../types/domain';
 import { ScrollReveal } from './ScrollReveal';
@@ -49,7 +49,7 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
         setError('');
       }
       try {
-        const response = await fetch(apiUrl('/api/service-reviews?scope=all'), {
+        const response = await fetchWithTimeout(apiUrl('/api/service-reviews?scope=all'), {
           signal: controller.signal,
           cache: 'no-store',
         });

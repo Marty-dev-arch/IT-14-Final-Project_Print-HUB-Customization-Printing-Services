@@ -1,5 +1,6 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { createStore } from './db/store.js';
 import type { BackendStore } from './db/types.js';
@@ -7,6 +8,7 @@ import { createAdminAuthRouter } from './routes/adminAuth.js';
 import { createAdminOpsRouter } from './routes/adminOps.js';
 import { createPublicRouter } from './routes/public.js';
 import { securityHeadersMiddleware } from './security/headers.js';
+import { logServerDiagnostic, requestIdFor } from './utils/diagnostics.js';
 
 function normalizeOrigin(value: string): string | null {
   try {
@@ -47,6 +49,26 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
   // browser revalidates an unchanged JSON response.
   app.set('etag', 'weak');
   app.use(securityHeadersMiddleware);
+  app.use((_req, res, next) => {
+    const requestId = randomUUID();
+    res.locals.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    const sendJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const payload = body as Record<string, unknown>;
+        if (typeof payload.error === 'string') {
+          const responseRequestId = typeof payload.requestId === 'string' ? payload.requestId : requestId;
+          const message = res.statusCode >= 500 && !/reference id/i.test(payload.error)
+            ? `${payload.error} (Reference ID: ${responseRequestId})`
+            : payload.error;
+          return sendJson({ ...payload, error: message, requestId: responseRequestId });
+        }
+      }
+      return sendJson(body);
+    }) as typeof res.json;
+    next();
+  });
   app.use(
     cors({
       origin(origin, cb) {
@@ -67,26 +89,30 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
   app.use('/api/admin/auth', createAdminAuthRouter(store));
   app.use('/api/admin', createAdminOpsRouter(store));
 
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('[backend] Request failed', {
-      name: err.name,
-      message: err.message,
-      stack: err.stack,
-    });
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'This API route could not be found.', requestId: requestIdFor(res) });
+  });
+
+  app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    logServerDiagnostic('Request failed', req, res, err);
+    if (res.headersSent) {
+      res.destroy(err);
+      return;
+    }
     const requestError = err as Error & { type?: string; status?: number };
     if (requestError.type === 'entity.too.large' || requestError.status === 413) {
-      res.status(413).json({ error: 'The uploaded file is too large to send. Please choose a smaller file and try again.' });
+      res.status(413).json({ error: 'The uploaded file is too large to send. Please choose a smaller file and try again.', requestId: requestIdFor(res) });
       return;
     }
     if (requestError.type === 'entity.parse.failed') {
-      res.status(400).json({ error: 'The request could not be read. Please review the form and try again.' });
+      res.status(400).json({ error: 'The request could not be read. Please review the form and try again.', requestId: requestIdFor(res) });
       return;
     }
     if (err.message.includes('CORS')) {
-      res.status(403).json({ error: 'CORS policy rejected request origin.' });
+      res.status(403).json({ error: 'This site is not allowed to make that request. Refresh the page and try again.', requestId: requestIdFor(res) });
       return;
     }
-    res.status(500).json({ error: 'Internal server error.' });
+    res.status(500).json({ error: 'Something went wrong on our side. Please retry. If it continues, share this reference ID with support.', requestId: requestIdFor(res) });
   });
 
   return app;

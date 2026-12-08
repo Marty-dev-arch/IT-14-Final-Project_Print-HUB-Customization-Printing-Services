@@ -129,6 +129,7 @@ const TAGALOG_TRANSLATIONS: Record<string, string> = {
   'Increase quantity for': 'Dagdagan ang dami para sa',
   'Pending': 'Nakabinbin',
   'Answered': 'Nasagot',
+  'Approved': 'Naaprubahan',
   'Completed': 'Nakumpleto',
   'Notifications': 'Mga Abiso',
   'Updates on your service requests': 'Mga update tungkol sa iyong mga kahilingan sa serbisyo',

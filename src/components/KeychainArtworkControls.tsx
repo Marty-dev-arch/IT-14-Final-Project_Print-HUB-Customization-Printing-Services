@@ -64,6 +64,7 @@ export function KeychainArtworkControls({
       setFeedback('Artwork added as a preview.');
     };
     reader.onerror = () => setFeedback('This image could not be opened. Try another file.');
+    reader.onabort = () => setFeedback('Reading this image was interrupted. Choose it again when you’re ready.');
     reader.readAsDataURL(file);
   };
 

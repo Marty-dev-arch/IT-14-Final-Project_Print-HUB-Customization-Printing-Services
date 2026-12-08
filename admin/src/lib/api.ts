@@ -110,7 +110,7 @@ async function fetchApi<T>(path: string, options: { method: string; body?: unkno
     responseText = await res.text();
   } catch (error) {
     if (controller.signal.aborted) throw new Error('This request timed out. Check your connection and retry.');
-    throw error;
+    throw new ApiError(0, 'We couldn’t connect to the server. Check your connection and retry.', {});
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -123,7 +123,12 @@ async function fetchApi<T>(path: string, options: { method: string; body?: unkno
     throw new Error('The server returned an unreadable response. Please retry.');
   }
   if (!res.ok) {
-    throw new ApiError(res.status, typeof parsed.error === 'string' ? parsed.error : `Request failed (${res.status})`, parsed);
+    const requestId = typeof parsed.requestId === 'string' ? parsed.requestId : res.headers.get('X-Request-Id') ?? undefined;
+    const baseMessage = typeof parsed.error === 'string' ? parsed.error : `Request failed (${res.status})`;
+    const message = res.status >= 500 && requestId && !/reference id/i.test(baseMessage)
+      ? `${baseMessage} (Reference ID: ${requestId})`
+      : baseMessage;
+    throw new ApiError(res.status, message, { ...parsed, ...(requestId ? { requestId } : {}) });
   }
   return parsed as T;
 }
@@ -198,9 +203,7 @@ export let SERVICE_NAMES: Record<string, string> = {
 
 export async function loadServiceNames(): Promise<void> {
   try {
-    const response = await fetch(`${BASE_URL}/api/service-overrides`, { credentials: 'include' });
-    if (!response.ok) return;
-    const payload = (await response.json()) as { overrides?: Array<{ id: string; serviceName: string }> };
+    const payload = await apiRequest<{ overrides?: Array<{ id: string; serviceName: string }> }>('/api/service-overrides');
     SERVICE_NAMES = {
       ...SERVICE_NAMES,
       ...Object.fromEntries((payload.overrides ?? []).map((service) => [service.id, service.serviceName])),

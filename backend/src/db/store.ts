@@ -27,6 +27,7 @@ import type {
   ServiceRecord,
 } from './types.js';
 import { redactSecrets } from '../security/crypto.js';
+import { logBackgroundDiagnostic } from '../utils/diagnostics.js';
 
 const SERVICE_META: Record<string, { name: string; unit: number | null; reservation: number | null }> = {
   lamination: { name: 'Lamination', unit: 20, reservation: 100 },
@@ -442,6 +443,23 @@ function customerDisplayName(name: string, email: string): string {
   return emailPrefix.length >= 2 ? emailPrefix : `Customer ${emailPrefix}`;
 }
 
+function currentContactSnapshot(
+  existing: string,
+  input: { oldEmail: string; email: string; phoneNumber?: string | null; updatePhone: boolean },
+): string {
+  const parts = existing.split(/[·,;|]/).map((part) => part.trim()).filter(Boolean);
+  const kept = parts.filter((part) => {
+    if (part.toLowerCase() === input.oldEmail.toLowerCase()) return false;
+    if (part.includes('@') && part.toLowerCase() === input.email.toLowerCase()) return false;
+    if (input.updatePhone && /^\+?[\d\s().-]{7,}$/.test(part)) return false;
+    return true;
+  });
+  const phone = input.phoneNumber?.trim();
+  if (phone && !kept.some((part) => part.replace(/\D/g, '') === phone.replace(/\D/g, ''))) kept.push(phone);
+  if (input.email && !kept.some((part) => part.toLowerCase() === input.email.toLowerCase())) kept.push(input.email);
+  return kept.join(' · ');
+}
+
 export class LocalFileStore implements BackendStore {
   private data: LocalSnapshot;
   private readonly filePath: string | null;
@@ -718,6 +736,64 @@ export class LocalFileStore implements BackendStore {
     this.persist();
   }
 
+  async updateCustomerProfileById(
+    customerAccountId: string,
+    patch: { fullName?: string; email?: string; phoneNumber?: string | null; avatarUrl?: string | null },
+  ): Promise<CustomerAccountRecord | null> {
+    const account = this.data.customerAccounts.find((candidate) => candidate.id === customerAccountId);
+    if (!account) return null;
+    const oldEmail = account.email.trim().toLowerCase();
+    const email = patch.email === undefined ? oldEmail : stripLegacyDotEmail(patch.email.trim().toLowerCase());
+    if (email !== oldEmail && this.data.customerAccounts.some((candidate) =>
+      candidate.id !== customerAccountId && candidate.email.trim().toLowerCase() === email,
+    )) throw new Error('An account with this email already exists.');
+
+    const updatePhone = patch.phoneNumber !== undefined;
+    if (patch.fullName !== undefined) account.fullName = patch.fullName;
+    if (patch.email !== undefined) account.email = email;
+    if (updatePhone) account.phoneNumber = patch.phoneNumber?.trim() || undefined;
+    if (patch.avatarUrl !== undefined) account.avatarUrl = patch.avatarUrl ?? undefined;
+    if (patch.email !== undefined) account.emailVerified = true;
+
+    const customerIds = new Set<string>();
+    if (account.customerId) customerIds.add(account.customerId);
+    for (const inquiry of this.data.inquiries) {
+      const matches = Boolean(account.customerId && inquiry.customerId === account.customerId)
+        || (inquiry.customerEmail ?? extractEmailFromText(inquiry.customerContactSnapshot)).trim().toLowerCase() === oldEmail;
+      if (!matches) continue;
+      if (inquiry.customerId) customerIds.add(inquiry.customerId);
+      inquiry.customerNameSnapshot = account.fullName;
+      inquiry.customerEmail = email;
+      inquiry.customerContactSnapshot = currentContactSnapshot(inquiry.customerContactSnapshot, {
+        oldEmail,
+        email,
+        phoneNumber: account.phoneNumber,
+        updatePhone,
+      });
+      if (patch.avatarUrl !== undefined) inquiry.customerAvatarUrl = account.avatarUrl;
+    }
+
+    for (const customer of this.data.customers) {
+      const linkedById = customerIds.has(customer.id);
+      const linkedByContact = customer.contactInfo.toLowerCase().includes(oldEmail);
+      if (!linkedById && !linkedByContact) continue;
+      customer.fullName = account.fullName;
+      customer.contactInfo = currentContactSnapshot(customer.contactInfo, {
+        oldEmail,
+        email,
+        phoneNumber: account.phoneNumber,
+        updatePhone,
+      });
+      customer.updatedAt = new Date().toISOString();
+    }
+
+    this.data.serviceReviews = (this.data.serviceReviews ?? []).map((review) => review.customerAccountId === account.id
+      ? { ...review, authorName: account.fullName, authorAvatarUrl: account.avatarUrl }
+      : review);
+    this.persist();
+    return { ...account, emailVerified: account.emailVerified ?? Boolean(account.googleSub) };
+  }
+
   async createPasswordCustomer(input: {
     email: string;
     firstName: string;
@@ -865,9 +941,8 @@ export class LocalFileStore implements BackendStore {
   }): Promise<CustomerAccountRecord> {
     const now = new Date().toISOString();
     const emailNorm = input.email.trim().toLowerCase();
-    const existingAccount = this.data.customerAccounts.find(
-      (c) => c.googleSub === input.googleSub || c.email.toLowerCase() === emailNorm,
-    );
+    const googleAccount = this.data.customerAccounts.find((c) => c.googleSub === input.googleSub);
+    const existingAccount = googleAccount ?? this.data.customerAccounts.find((c) => c.email.toLowerCase() === emailNorm);
     const customer = this.data.customers.find(
       (c) => normalizeContact(c.contactInfo) === emailNorm,
     );
@@ -875,10 +950,10 @@ export class LocalFileStore implements BackendStore {
     if (existingAccount) {
       const updated: CustomerAccountRecord = {
         ...existingAccount,
-        fullName: input.fullName.trim()
-          ? customerDisplayName(input.fullName, emailNorm)
-          : existingAccount.fullName,
-        avatarUrl: input.avatarUrl ?? existingAccount.avatarUrl,
+        fullName: existingAccount.fullName,
+        avatarUrl: existingAccount.avatarUrl,
+        googleSub: existingAccount.googleSub ?? input.googleSub,
+        email: existingAccount.email,
         emailVerified: true,
         customerId: existingAccount.customerId ?? customer?.id ?? null,
         lastLoginAt: now,
@@ -2137,6 +2212,7 @@ function mapServiceReviewRow(row: Record<string, unknown>): ServiceReviewRecord 
     customerAccountId: String(row.customer_account_id),
     serviceId: String(row.service_id),
     authorName: String(row.author_name ?? 'Verified customer'),
+    ...(typeof row.author_avatar_url === 'string' && row.author_avatar_url ? { authorAvatarUrl: row.author_avatar_url } : {}),
     rating: Number(row.rating ?? 0),
     reviewText: String(row.review_text ?? ''),
     photoUrls: Array.isArray(row.photo_urls) ? row.photo_urls.filter((url): url is string => typeof url === 'string') : [],
@@ -2619,6 +2695,106 @@ export class SupabaseStore implements BackendStore {
     if (error || !data) throw new Error(error?.message || 'Unable to save customer onboarding details.');
   }
 
+  async updateCustomerProfileById(
+    customerAccountId: string,
+    patch: { fullName?: string; email?: string; phoneNumber?: string | null; avatarUrl?: string | null },
+  ): Promise<CustomerAccountRecord | null> {
+    const current = await this.findCustomerAccountById(customerAccountId);
+    if (!current) return null;
+    const oldEmail = current.email.trim().toLowerCase();
+    const email = patch.email === undefined ? oldEmail : stripLegacyDotEmail(patch.email.trim().toLowerCase());
+    if (email !== oldEmail) {
+      const duplicate = await this.findCustomerAccountByEmail(email);
+      if (duplicate && duplicate.id !== current.id) throw new Error('An account with this email already exists.');
+    }
+    const fullName = patch.fullName ?? current.fullName;
+    const phoneNumber = patch.phoneNumber === undefined ? current.phoneNumber : patch.phoneNumber?.trim() || undefined;
+    const avatarUrl = patch.avatarUrl === undefined ? current.avatarUrl : patch.avatarUrl ?? undefined;
+    const updatePhone = patch.phoneNumber !== undefined;
+    const now = new Date().toISOString();
+
+    const inquiryRows = new Map<string, Record<string, unknown>>();
+    const reads = await Promise.all([
+      current.customerId
+        ? this.db.from('inquiries').select('id,customer_id,customer_contact_snapshot,customer_email').eq('customer_id', current.customerId)
+        : Promise.resolve({ data: [], error: null }),
+      oldEmail
+        ? this.db.from('inquiries').select('id,customer_id,customer_contact_snapshot,customer_email').eq('customer_email', oldEmail)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    for (const result of reads) {
+      if (result.error) {
+        // Older deployments may not have the indexed email column yet.
+        if (isMissingCustomerEmailColumn(result.error)) {
+          const fallback = await this.db.from('inquiries')
+            .select('id,customer_id,customer_contact_snapshot')
+            .ilike('customer_contact_snapshot', `%${oldEmail}%`);
+          if (fallback.error) throw new Error(fallback.error.message || 'Unable to sync customer requests.');
+          for (const row of fallback.data ?? []) inquiryRows.set(String(row.id), row as Record<string, unknown>);
+          continue;
+        }
+        throw new Error(result.error.message || 'Unable to sync customer requests.');
+      }
+      for (const row of result.data ?? []) inquiryRows.set(String(row.id), row as Record<string, unknown>);
+    }
+
+    const contactFor = (raw: Record<string, unknown>) => currentContactSnapshot(
+      String(raw.customer_contact_snapshot ?? ''),
+      { oldEmail, email, phoneNumber, updatePhone },
+    );
+    const inquiryWrites = [...inquiryRows.entries()].map(async ([id, row]) => {
+      const update: Record<string, unknown> = {
+        customer_name_snapshot: fullName,
+        customer_contact_snapshot: contactFor(row),
+      };
+      if (typeof row.customer_email === 'string' || email !== oldEmail) update.customer_email = email;
+      const { error } = await this.db.from('inquiries').update(update).eq('id', id);
+      if (error) throw new Error(error.message || 'Unable to sync customer request details.');
+    });
+
+    const customerRows = new Map<string, Record<string, unknown>>();
+    const linkedCustomerIds = new Set<string>(current.customerId ? [current.customerId] : []);
+    for (const row of inquiryRows.values()) {
+      if (typeof row.customer_id === 'string') linkedCustomerIds.add(row.customer_id);
+    }
+    if (linkedCustomerIds.size > 0) {
+      const { data, error } = await this.db.from('customers').select('id,contact_info').in('id', [...linkedCustomerIds]);
+      if (error) throw new Error(error.message || 'Unable to sync customer records.');
+      for (const row of data ?? []) customerRows.set(String(row.id), row as Record<string, unknown>);
+    }
+    if (oldEmail) {
+      const { data, error } = await this.db.from('customers').select('id,contact_info').ilike('contact_info', `%${oldEmail}%`);
+      if (error) throw new Error(error.message || 'Unable to sync customer records.');
+      for (const row of data ?? []) customerRows.set(String(row.id), row as Record<string, unknown>);
+    }
+    const customerWrites = [...customerRows.entries()].map(async ([id, row]) => {
+      const { error } = await this.db.from('customers').update({
+        full_name: fullName,
+        contact_info: currentContactSnapshot(String(row.contact_info ?? ''), { oldEmail, email, phoneNumber, updatePhone }),
+        updated_at: now,
+      }).eq('id', id);
+      if (error) throw new Error(error.message || 'Unable to sync customer records.');
+    });
+    const [reviewUpdate] = await Promise.all([
+      this.db.from('service_reviews').update({ author_name: fullName }).eq('customer_account_id', current.id),
+      ...inquiryWrites,
+      ...customerWrites,
+    ]);
+    if (reviewUpdate?.error) throw new Error(reviewUpdate.error.message || 'Unable to sync customer reviews.');
+
+    const accountPatch: Record<string, unknown> = { full_name: fullName, email };
+    if (patch.email !== undefined) accountPatch.email_verified = true;
+    if (patch.phoneNumber !== undefined) accountPatch.phone_number = phoneNumber ?? null;
+    if (patch.avatarUrl !== undefined) accountPatch.avatar_url = avatarUrl ?? null;
+    const { data, error } = await this.db.from('customer_accounts')
+      .update(accountPatch)
+      .eq('id', current.id)
+      .select('id')
+      .maybeSingle();
+    if (error || !data) throw new Error(error?.message || 'Unable to save customer profile.');
+    return this.findCustomerAccountById(current.id);
+  }
+
   async createPasswordCustomer(input: {
     email: string;
     firstName: string;
@@ -2798,22 +2974,29 @@ export class SupabaseStore implements BackendStore {
       .maybeSingle();
     const customerId = existingCust?.id ? String(existingCust.id) : null;
 
-    const { data: existingAccount, error: lookupError } = await this.db
+    const { data: byGoogleSub, error: googleLookupError } = await this.db
+      .from('customer_accounts')
+      .select('*')
+      .eq('google_sub', input.googleSub)
+      .maybeSingle();
+    if (googleLookupError) throw new Error('Unable to look up customer account.');
+    const { data: byEmail, error: emailLookupError } = byGoogleSub ? { data: null, error: null } : await this.db
       .from('customer_accounts')
       .select('*')
       .eq('email', emailNorm)
       .maybeSingle();
+    const existingAccount = byGoogleSub ?? byEmail;
+    const lookupError = emailLookupError;
     if (lookupError) throw new Error('Unable to look up customer account.');
 
     if (existingAccount) {
       const { data, error } = await this.db
         .from('customer_accounts')
         .update({
-          full_name: input.fullName.trim()
-            ? customerDisplayName(input.fullName, emailNorm)
-            : String(existingAccount.full_name),
-          avatar_url: input.avatarUrl ?? existingAccount.avatar_url ?? null,
-          customer_id: customerId ?? existingAccount.customer_id,
+          full_name: String(existingAccount.full_name),
+          avatar_url: existingAccount.avatar_url ?? null,
+          google_sub: input.googleSub,
+          customer_id: existingAccount.customer_id ?? customerId,
           email_verified: true,
           last_login_at: new Date().toISOString(),
         })
@@ -2899,7 +3082,7 @@ export class SupabaseStore implements BackendStore {
       email: String(data.email),
       codeHash: String(data.code_hash),
       expiresAt: String(data.expires_at),
-      purpose: data.purpose === 'signup' ? 'signup' : 'password_reset',
+      purpose: data.purpose === 'signup' || data.purpose === 'email_change' ? data.purpose : 'password_reset',
       payload: data.payload && typeof data.payload === 'object' && !Array.isArray(data.payload)
         ? data.payload as Record<string, string>
         : undefined,
@@ -3182,10 +3365,7 @@ export class SupabaseStore implements BackendStore {
       if (attachmentError) {
         const { error: rollbackError } = await this.db.from('inquiries').delete().eq('id', data.id);
         if (rollbackError) {
-          console.error('[backend] Failed to roll back an order after attachment storage failed.', {
-            inquiryId: String(data.id),
-            message: rollbackError.message,
-          });
+          logBackgroundDiagnostic('Order attachment rollback failed', rollbackError);
         }
         throw new Error(attachmentError.message || 'Unable to save the request attachment.');
       }
@@ -3210,7 +3390,7 @@ export class SupabaseStore implements BackendStore {
         .select('*')
         .in('inquiry_id', inqs.map((i) => i.id))
         .order('responded_at', { ascending: true }),
-      this.db.from('customer_accounts').select('customer_id, email, full_name, avatar_url'),
+      this.db.from('customer_accounts').select('customer_id, email, full_name, avatar_url, phone_number'),
     ]);
     if (responseError) throw new Error(responseError.message || 'Unable to load request conversations.');
     if (accountError) throw new Error(accountError.message || 'Unable to load customer account details.');
@@ -3218,7 +3398,12 @@ export class SupabaseStore implements BackendStore {
     const avatarByCustomerId = new Map<string, string>();
     const avatarByEmail = new Map<string, string>();
     const avatarByName = new Map<string, string>();
+    const accountByCustomerId = new Map<string, Record<string, unknown>>();
+    const accountByEmail = new Map<string, Record<string, unknown>>();
     for (const acc of accounts ?? []) {
+      const account = acc as Record<string, unknown>;
+      if (acc.customer_id) accountByCustomerId.set(String(acc.customer_id), account);
+      if (acc.email) accountByEmail.set(String(acc.email).trim().toLowerCase(), account);
       const av = typeof acc.avatar_url === 'string' && acc.avatar_url ? acc.avatar_url : '';
       if (!av) continue;
       if (acc.customer_id) avatarByCustomerId.set(String(acc.customer_id), av);
@@ -3248,6 +3433,20 @@ export class SupabaseStore implements BackendStore {
     return inqs
       .map((i) => {
         const mapped = mapInquiryRow(i, byInq.get(String(i.id)) ?? []);
+        const linkedAccount = (mapped.customerId ? accountByCustomerId.get(mapped.customerId) : undefined)
+          ?? (mapped.customerEmail ? accountByEmail.get(mapped.customerEmail.trim().toLowerCase()) : undefined);
+        if (linkedAccount) {
+          if (typeof linkedAccount.email === 'string') mapped.customerEmail = linkedAccount.email;
+          if (typeof linkedAccount.phone_number === 'string' && linkedAccount.phone_number.trim()) {
+            mapped.customerPhoneNumber = linkedAccount.phone_number.trim();
+          }
+          if (typeof linkedAccount.full_name === 'string' && linkedAccount.full_name.trim()) {
+            mapped.customerNameSnapshot = linkedAccount.full_name.trim();
+          }
+          if (typeof linkedAccount.avatar_url === 'string' && linkedAccount.avatar_url) {
+            mapped.customerAvatarUrl = linkedAccount.avatar_url;
+          }
+        }
         const contactLower = mapped.customerContactSnapshot.toLowerCase();
         let avatar = mapped.customerId ? avatarByCustomerId.get(mapped.customerId) : undefined;
         if (!avatar) {
@@ -3288,6 +3487,18 @@ export class SupabaseStore implements BackendStore {
     if (error) throw new Error(error.message || 'Unable to load customer request summaries.');
     if (!inquiries?.length) return [];
 
+    const { data: accountRows, error: accountError } = await this.db
+      .from('customer_accounts')
+      .select('customer_id,email,full_name,avatar_url,phone_number');
+    if (accountError) throw new Error(accountError.message || 'Unable to load customer profile details.');
+    const accountByCustomerId = new Map<string, Record<string, unknown>>();
+    const accountByEmail = new Map<string, Record<string, unknown>>();
+    for (const account of accountRows ?? []) {
+      const mapped = account as Record<string, unknown>;
+      if (typeof account.customer_id === 'string') accountByCustomerId.set(account.customer_id, mapped);
+      if (typeof account.email === 'string') accountByEmail.set(account.email.trim().toLowerCase(), mapped);
+    }
+
     const latestResponseByInquiry = new Map<string, InquiryResponseRecord>();
     const adminResponseInquiries = new Set<string>();
     if (filters?.includeResponses !== false) {
@@ -3320,6 +3531,20 @@ export class SupabaseStore implements BackendStore {
       .map((row) => {
         const id = String(row.id);
         const inquiry = mapInquiryRow(row, latestResponseByInquiry.has(id) ? [latestResponseByInquiry.get(id)!] : []);
+        const linkedAccount = (inquiry.customerId ? accountByCustomerId.get(inquiry.customerId) : undefined)
+          ?? (inquiry.customerEmail ? accountByEmail.get(inquiry.customerEmail.trim().toLowerCase()) : undefined);
+        if (linkedAccount) {
+          if (typeof linkedAccount.email === 'string') inquiry.customerEmail = linkedAccount.email;
+          if (typeof linkedAccount.phone_number === 'string' && linkedAccount.phone_number.trim()) {
+            inquiry.customerPhoneNumber = linkedAccount.phone_number.trim();
+          }
+          if (typeof linkedAccount.full_name === 'string' && linkedAccount.full_name.trim()) {
+            inquiry.customerNameSnapshot = linkedAccount.full_name.trim();
+          }
+          if (typeof linkedAccount.avatar_url === 'string' && linkedAccount.avatar_url) {
+            inquiry.customerAvatarUrl = linkedAccount.avatar_url;
+          }
+        }
         inquiry.orderFieldAnswers = {};
         inquiry.hasAdminResponse = adminResponseInquiries.has(id);
         return inquiry;
@@ -4405,7 +4630,25 @@ export class SupabaseStore implements BackendStore {
       ? await baseQuery.eq('service_id', serviceId).order('created_at', { ascending: false })
       : await baseQuery.order('created_at', { ascending: false });
     if (error) throw new Error('Unable to load service reviews.');
-    return (data ?? []).map((row) => mapServiceReviewRow(row));
+    return this.attachServiceReviewAuthors((data ?? []).map((row) => mapServiceReviewRow(row)));
+  }
+
+  private async attachServiceReviewAuthors(reviews: ServiceReviewRecord[]): Promise<ServiceReviewRecord[]> {
+    const accountIds = [...new Set(reviews.map((review) => review.customerAccountId).filter(Boolean))];
+    if (!accountIds.length) return reviews;
+    const { data, error } = await this.db.from('customer_accounts')
+      .select('id,full_name,avatar_url')
+      .in('id', accountIds);
+    if (error) throw new Error(error.message || 'Unable to load review author profiles.');
+    const profiles = new Map((data ?? []).map((row) => [String(row.id), row as Record<string, unknown>]));
+    return reviews.map((review) => {
+      const profile = profiles.get(review.customerAccountId);
+      return profile ? {
+        ...review,
+        authorName: String(profile.full_name ?? review.authorName),
+        authorAvatarUrl: typeof profile.avatar_url === 'string' && profile.avatar_url ? profile.avatar_url : undefined,
+      } : review;
+    });
   }
 
   async listCustomerServiceReviews(customerAccountId: string): Promise<ServiceReviewRecord[]> {
@@ -4414,7 +4657,7 @@ export class SupabaseStore implements BackendStore {
       .eq('customer_account_id', customerAccountId)
       .order('created_at', { ascending: false });
     if (error) throw new Error('Unable to load your service reviews.');
-    return (data ?? []).map((row) => mapServiceReviewRow(row));
+    return this.attachServiceReviewAuthors((data ?? []).map((row) => mapServiceReviewRow(row)));
   }
 
   async getServiceReviewByInquiry(inquiryId: string): Promise<ServiceReviewRecord | null> {
@@ -4423,7 +4666,7 @@ export class SupabaseStore implements BackendStore {
       .eq('inquiry_id', inquiryId)
       .maybeSingle();
     if (error) throw new Error('Unable to check this order’s review status.');
-    return data ? mapServiceReviewRow(data) : null;
+    return data ? (await this.attachServiceReviewAuthors([mapServiceReviewRow(data)]))[0] ?? null : null;
   }
 
   async createServiceReview(input: Omit<ServiceReviewRecord, 'id' | 'createdAt'>): Promise<ServiceReviewRecord> {
@@ -4440,7 +4683,7 @@ export class SupabaseStore implements BackendStore {
       if (error?.code === '23505') throw new Error('A review has already been submitted for this order.');
       throw new Error('Unable to save your review. Please try again.');
     }
-    return mapServiceReviewRow(data);
+    return { ...mapServiceReviewRow(data), authorName: input.authorName, authorAvatarUrl: input.authorAvatarUrl };
   }
 
   async updateServiceReview(
@@ -4455,7 +4698,7 @@ export class SupabaseStore implements BackendStore {
       .select('*')
       .maybeSingle();
     if (error) throw new Error('Unable to save your review. Please try again.');
-    return data ? mapServiceReviewRow(data) : null;
+    return data ? (await this.attachServiceReviewAuthors([mapServiceReviewRow(data)]))[0] ?? null : null;
   }
 
   async listBlogPhotos(publishedOnly = false): Promise<BlogPhotoRecord[]> {

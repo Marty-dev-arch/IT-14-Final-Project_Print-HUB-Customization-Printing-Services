@@ -44,6 +44,15 @@ function phoneContactLabel(request: InquiryItem): string {
   return contact && !contact.includes('@') ? contact : 'Not provided';
 }
 
+function RequestCustomerAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase() || 'CU';
+  if (avatarUrl && !imageFailed) {
+    return <img src={avatarUrl} alt="" onError={() => setImageFailed(true)} className="h-11 w-11 shrink-0 rounded-full border border-[#DCE8ED] object-cover" />;
+  }
+  return <div aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E4F8FC] text-sm font-bold text-[#087fa1]">{initials}</div>;
+}
+
 function statusLabel(status: RequestFilter): string {
   if (status === 'Answered') return 'Processing';
   if (status === 'Cancelled') return 'Canceled';
@@ -584,11 +593,22 @@ export function OrderRequestPage() {
 
                     <section className="rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5">
                       <h3 className="text-sm font-bold text-[#151515]">Customer</h3>
-                      <p className="mt-1 text-lg font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</p>
+                      <div className="mt-2 flex min-w-0 items-center gap-3">
+                        <RequestCustomerAvatar name={selectedRequest.customerNameSnapshot} avatarUrl={selectedRequest.customerAvatarUrl} />
+                        <p className="min-w-0 break-words text-lg font-semibold text-[#151515]">{selectedRequest.customerNameSnapshot}</p>
+                      </div>
                       <dl className="mt-3 grid gap-2 sm:grid-cols-2">
                         <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Email</dt><dd className="mt-1 break-all text-sm text-[#26383F]">{selectedRequest.customerEmail || 'Not provided'}</dd></div>
                         <div className="min-w-0 rounded-xl bg-[#F5FAFC] p-3"><dt className="text-[10px] font-semibold text-[#667982]">Phone / contact</dt><dd className="mt-1 break-words text-sm text-[#26383F]">{phoneContactLabel(selectedRequest)}</dd></div>
                       </dl>
+                      {selectedRequest.customerAddresses && selectedRequest.customerAddresses.length > 0 && <div className="mt-3 rounded-xl bg-[#F5FAFC] p-3">
+                        <h4 className="text-[10px] font-semibold text-[#667982]">Saved addresses</h4>
+                        <ul className="mt-2 space-y-2">
+                          {selectedRequest.customerAddresses.map((address, index) => <li key={`${address.label}-${index}`} className="break-words text-sm text-[#26383F]">
+                            {address.label && <span className="font-semibold">{address.label}: </span>}{address.address}
+                          </li>)}
+                        </ul>
+                      </div>}
                     </section>
 
                     {submittedOrderFields.map(({ serviceId, answers }) => (

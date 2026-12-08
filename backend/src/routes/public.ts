@@ -1,6 +1,7 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { Router } from 'express';
 import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceOrderFieldRecord, ServiceReviewRecord } from '../db/types.js';
+import { logServerDiagnostic } from '../utils/diagnostics.js';
 const SINTRA_BOARD_SIZE_OPTIONS = ['A4 Sintra Board Stand', 'A4 Sintra Board Box', 'A3 Sintra Board Box'];
 
 function imageOptionLabels(service: { imageOptions?: Array<{ fieldKey: string; label: string }> } | undefined, fieldKey: string, fallback: string[]): string[] {
@@ -12,7 +13,7 @@ import { randomToken, sha256Hex, timingSafeEqualStr } from '../security/crypto.j
 import { CUSTOMER_COOKIE_NAME } from '../security/csrf.js';
 import { enforceRateLimit } from '../security/rateLimit.js';
 import { hashCustomerPassword, verifyCustomerPassword } from '../security/password.js';
-import { sendCustomerPasswordResetCode } from '../services/email.js';
+import { sendCustomerEmailCode, sendCustomerPasswordResetCode } from '../services/email.js';
 import { isFirebaseCustomerEmailVerified, sendFirebaseCustomerVerificationEmail } from '../services/firebaseVerification.js';
 import {
   cleanText,
@@ -50,7 +51,11 @@ function normalizeCustomerContinuePath(value: unknown): string | undefined {
 function sanitizeAvatarUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2_000_000) return undefined;
+  if (!trimmed || trimmed.length > 3_000_000) return undefined;
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(trimmed);
+    if (!match || match[1]!.length * 0.75 > 2 * 1024 * 1024) return undefined;
+  }
   if (/^(https:\/\/|\/services\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(trimmed)) {
     return trimmed;
   }
@@ -242,13 +247,16 @@ export function createPublicRouter(store: BackendStore): Router {
     );
   }
 
-  function customerInquiryPayload(inquiry: InquiryRecord) {
+  function customerInquiryPayload(inquiry: InquiryRecord, account: CustomerAccountRecord) {
     return {
       id: inquiry.id,
       referenceCode: inquiry.referenceCode,
       customerId: null,
-      customerNameSnapshot: inquiry.customerNameSnapshot,
+      customerNameSnapshot: account.fullName || inquiry.customerNameSnapshot,
       customerContactSnapshot: inquiry.customerContactSnapshot,
+      customerEmail: account.email,
+      customerAvatarUrl: account.avatarUrl,
+      customerPhoneNumber: account.phoneNumber,
       isCustomerArchived: false,
       serviceId: inquiry.serviceId,
       orderItem: inquiry.orderItem,
@@ -446,12 +454,13 @@ export function createPublicRouter(store: BackendStore): Router {
       });
       res.status(201).json({ review: publicServiceReviewPayload(review) });
     } catch (error) {
+      logServerDiagnostic('Service review save failed', req, res, error);
       await Promise.allSettled(uploadedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
       const message = error instanceof Error ? error.message : '';
       if (/already been submitted/i.test(message)) {
         res.status(409).json({ error: 'You have already reviewed this order.' });
       } else if (/choose a valid JPG/i.test(message)) {
-        res.status(400).json({ error: message });
+        res.status(400).json({ error: 'Choose a valid JPG, PNG, or WebP photo and try again.' });
       } else {
         res.status(503).json({ error: 'Your review could not be saved. Check your connection and try again.' });
       }
@@ -536,7 +545,8 @@ export function createPublicRouter(store: BackendStore): Router {
       const removedPhotoUrls = existingReview.photoUrls.filter((url) => !existingPhotoUrlsToKeep.includes(url));
       await Promise.allSettled(removedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
       res.json({ review: publicServiceReviewPayload(updatedReview) });
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Service review update failed', req, res, error);
       await Promise.allSettled(uploadedPhotoUrls.map((imageUrl) => store.deletePublicImage(imageUrl)));
       res.status(503).json({ error: 'Your review could not be saved. Check your connection and try again.' });
     }
@@ -635,10 +645,7 @@ export function createPublicRouter(store: BackendStore): Router {
         );
       }
     } catch (error) {
-      console.error('[customer-email-verification] Signup verification delivery failed', {
-        name: error instanceof Error ? error.name : 'Error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      logServerDiagnostic('Customer signup verification delivery failed', req, res, error);
     }
 
     await issueCustomerSession(account, res);
@@ -689,10 +696,7 @@ export function createPublicRouter(store: BackendStore): Router {
         emailVerified = await isFirebaseCustomerEmailVerified(email);
         if (emailVerified) await store.updateCustomerEmailVerified(email);
       } catch (error) {
-        console.error('[customer-email-verification] Login status check failed', {
-          name: error instanceof Error ? error.name : 'Error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+        logServerDiagnostic('Customer login verification check failed', req, res, error);
         res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again shortly.' });
         return;
       }
@@ -744,10 +748,7 @@ export function createPublicRouter(store: BackendStore): Router {
         emailVerified = await isFirebaseCustomerEmailVerified(account.email);
         if (emailVerified) await store.updateCustomerEmailVerified(account.email);
       } catch (error) {
-        console.error('[customer-email-verification] Status check failed', {
-          name: error instanceof Error ? error.name : 'Error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+        logServerDiagnostic('Customer email verification status check failed', req, res, error);
         res.status(503).json({ error: 'We could not check verification status right now. Please try again.' });
         return;
       }
@@ -775,10 +776,7 @@ export function createPublicRouter(store: BackendStore): Router {
         emailVerified = await isFirebaseCustomerEmailVerified(account.email);
         if (emailVerified) await store.updateCustomerEmailVerified(account.email);
       } catch (error) {
-        console.error('[customer-email-verification] Resend status check failed', {
-          name: error instanceof Error ? error.name : 'Error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+        logServerDiagnostic('Customer email verification resend check failed', req, res, error);
         res.status(503).json({ error: 'Email verification is temporarily unavailable. Please try again.' });
         return;
       }
@@ -806,10 +804,7 @@ export function createPublicRouter(store: BackendStore): Router {
       );
       res.json({ verified: false, emailSent: sent, message: 'A new verification link has been sent to your email.' });
     } catch (error) {
-      console.error('[customer-email-verification] Resend delivery failed', {
-        name: error instanceof Error ? error.name : 'Error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      logServerDiagnostic('Customer verification email delivery failed', req, res, error);
       res.status(502).json({ error: 'We could not send the verification email. Please try again later.' });
     }
   });
@@ -1004,6 +999,7 @@ export function createPublicRouter(store: BackendStore): Router {
         const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          signal: AbortSignal.timeout(10_000),
           body: new URLSearchParams({
             code: authCode,
             client_id: configuredClientId,
@@ -1016,10 +1012,12 @@ export function createPublicRouter(store: BackendStore): Router {
           const googleError = (await tokenResp.json().catch(() => null)) as
             | { error?: string; error_description?: string }
             | null;
-          console.error('[Google OAuth] authorization-code exchange rejected', {
+          console.warn('[Google OAuth] authorization-code exchange rejected', {
+            requestId: res.locals.requestId,
             status: tokenResp.status,
-            error: googleError?.error,
-            description: googleError?.error_description,
+            providerError: typeof googleError?.error === 'string' && /^[a-z0-9_-]{1,60}$/i.test(googleError.error)
+              ? googleError.error
+              : 'unspecified',
           });
           res.status(401).json({ error: 'Invalid Google authorization code.' });
           return;
@@ -1028,6 +1026,7 @@ export function createPublicRouter(store: BackendStore): Router {
         if (tokens.access_token) {
           const userResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
             headers: { Authorization: `Bearer ${tokens.access_token}` },
+            signal: AbortSignal.timeout(10_000),
           });
           if (!userResp.ok) {
             res.status(401).json({ error: 'Unable to fetch Google profile.' });
@@ -1045,6 +1044,7 @@ export function createPublicRouter(store: BackendStore): Router {
         } else if (tokens.id_token) {
           const infoResp = await fetch(
             `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokens.id_token)}`,
+            { signal: AbortSignal.timeout(10_000) },
           );
           if (!infoResp.ok) {
             res.status(401).json({ error: 'Invalid Google token.' });
@@ -1063,7 +1063,8 @@ export function createPublicRouter(store: BackendStore): Router {
           res.status(401).json({ error: 'Google token exchange failed.' });
           return;
         }
-      } catch {
+      } catch (error) {
+        logServerDiagnostic('Google authorization-code verification failed', req, res, error);
         res.status(502).json({ error: 'Unable to verify Google authorization right now.' });
         return;
       }
@@ -1071,6 +1072,7 @@ export function createPublicRouter(store: BackendStore): Router {
       try {
         const resp = await fetch(
           `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+          { signal: AbortSignal.timeout(10_000) },
         );
         if (!resp.ok) {
           res.status(401).json({ error: 'Invalid Google credential.' });
@@ -1089,7 +1091,8 @@ export function createPublicRouter(store: BackendStore): Router {
         email = info.email.toLowerCase();
         fullName = info.name?.trim() || email.split('@')[0] || 'Google Customer';
         avatarUrl = info.picture;
-      } catch {
+      } catch (error) {
+        logServerDiagnostic('Google credential verification failed', req, res, error);
         res.status(502).json({ error: 'Unable to verify Google token right now.' });
         return;
       }
@@ -1148,41 +1151,194 @@ export function createPublicRouter(store: BackendStore): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body.email === 'string' && body.email.trim().toLowerCase() !== account.email.toLowerCase()) {
+      res.status(400).json({ error: 'Verify your new email address before changing it.' });
+      return;
+    }
     const hasPhoneNumber = Object.prototype.hasOwnProperty.call(body, 'phoneNumber');
     const phoneNumber = cleanText(body.phoneNumber).replace(/\D/g, '');
-    if (hasPhoneNumber && !isValidPhPhone(phoneNumber)) {
+    if (hasPhoneNumber && phoneNumber && !isValidPhPhone(phoneNumber)) {
       res.status(400).json({ error: 'Enter an 11-digit Philippine mobile number starting with 09.' });
       return;
     }
 
     const hasAvatarUrl = Object.prototype.hasOwnProperty.call(body, 'avatarUrl');
     const hasFullName = Object.prototype.hasOwnProperty.call(body, 'fullName');
-    let savedPhoneNumber = account.phoneNumber ?? null;
+    const fullName = hasFullName ? cleanText(body.fullName) : undefined;
+    if (fullName !== undefined && (fullName.length < 2 || fullName.length > 100 || !isSafeText(fullName))) {
+      res.status(400).json({ error: 'Enter a name between 2 and 100 characters.' });
+      return;
+    }
+    let avatarUrl: string | null | undefined;
+    if (hasAvatarUrl) {
+      avatarUrl = body.avatarUrl === null ? null : sanitizeAvatarUrl(body.avatarUrl);
+      if (avatarUrl === undefined) {
+        res.status(400).json({ error: 'Choose a supported profile image up to 2 MB.' });
+        return;
+      }
+    }
+
     try {
-      if (hasAvatarUrl || hasFullName) {
-        const avatarUrl = hasAvatarUrl
-          ? body.avatarUrl === null ? null : sanitizeAvatarUrl(body.avatarUrl) ?? null
-          : account.avatarUrl ?? null;
-        await store.updateCustomerAvatar({
-          email: account.email,
-          fullName: cleanText(body.fullName) || account.fullName,
-          avatarUrl,
-        });
+      const updatedAccount = await store.updateCustomerProfileById(account.id, {
+        ...(fullName !== undefined ? { fullName } : {}),
+        ...(hasPhoneNumber ? { phoneNumber: phoneNumber || null } : {}),
+        ...(hasAvatarUrl ? { avatarUrl: avatarUrl ?? null } : {}),
+      });
+      if (!updatedAccount) throw new Error('Saved profile could not be confirmed.');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ ok: true, customer: {
+        id: updatedAccount.id,
+        fullName: updatedAccount.fullName,
+        email: updatedAccount.email,
+        avatarUrl: updatedAccount.avatarUrl,
+        ...customerProfilePayload(updatedAccount),
+      } });
+    } catch (error) {
+      logServerDiagnostic('Customer profile update failed', req, res, error);
+      const message = error instanceof Error ? error.message : '';
+      if (/already exists/i.test(message)) {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
       }
-      if (hasPhoneNumber) {
-        await store.updateCustomerOnboarding({ email: account.email, phoneNumber });
-        const updatedAccount = await store.findCustomerAccountById(account.id);
-        if (!updatedAccount || updatedAccount.phoneNumber !== phoneNumber) {
-          throw new Error('Saved phone number could not be confirmed.');
-        }
-        savedPhoneNumber = updatedAccount.phoneNumber;
-      }
-    } catch {
       res.status(503).json({ error: hasPhoneNumber ? 'Unable to save your phone number. Please try again.' : 'Unable to save your profile. Please try again.' });
       return;
     }
+  });
 
-    res.json({ ok: true, customer: { phoneNumber: savedPhoneNumber } });
+  router.post('/auth/profile/email/change', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    const email = cleanText((req.body as Record<string, unknown> | undefined)?.email).toLowerCase();
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    if (email === account.email.toLowerCase()) {
+      res.status(400).json({ error: 'That is already the email on your account.' });
+      return;
+    }
+    const ip = getClientIp(req);
+    const limits = await Promise.all([
+      enforceRateLimit(store, 'pub_profile_email_change_ip', [ip], 10, 900),
+      enforceRateLimit(store, 'pub_profile_email_change_account', [account.id], 5, 900),
+      enforceRateLimit(store, 'pub_profile_email_change_target', [email], 3, 900),
+    ]);
+    if (limits.some((limit) => !limit.allowed)) {
+      const retryAfterSec = Math.max(...limits.filter((limit) => !limit.allowed).map((limit) => limit.retryAfterSec));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many email change attempts. Please wait before trying again.' });
+      return;
+    }
+    if (await store.findCustomerAccountByEmail(email)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    try {
+      const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      const codeHash = hashCustomerEmailCode(email, code);
+      const expiresAt = new Date(Date.now() + emailOtpLifetimeMs).toISOString();
+      await store.saveCustomerEmailOtp({
+        email,
+        codeHash,
+        expiresAt,
+        purpose: 'email_change',
+        payload: { accountId: account.id, oldEmail: account.email.toLowerCase() },
+      });
+      await sendCustomerEmailCode(email, code);
+      res.json({ ok: true, email, message: 'A verification code was sent to your new email address.' });
+    } catch (error) {
+      logServerDiagnostic('Customer email verification code delivery failed', req, res, error);
+      try {
+        const challenge = await store.getCustomerEmailOtp(email);
+        if (challenge?.purpose === 'email_change' && challenge.payload?.accountId === account.id) {
+          await store.consumeCustomerEmailOtp(email, challenge.codeHash);
+        }
+      } catch { /* leave the original profile unchanged if cleanup is unavailable */ }
+      const notConfigured = error instanceof Error && /not configured/i.test(error.message);
+      res.status(notConfigured ? 503 : 502).json({
+        error: notConfigured ? 'Email verification is not configured yet. Please contact the shop.' : 'We could not send a verification code. Check the address and try again.',
+      });
+    }
+  });
+
+  router.post('/auth/profile/email/verify', async (req, res) => {
+    const account = await getCustomerAccount(req, res);
+    if (!account) {
+      res.status(401).json({ error: 'Customer sign-in required.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = cleanText(body.email).toLowerCase();
+    const code = cleanText(body.code);
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Enter the six-digit code sent to your new email address.' });
+      return;
+    }
+    const ip = getClientIp(req);
+    const limits = await Promise.all([
+      enforceRateLimit(store, 'pub_profile_email_verify_ip', [ip], 15, 900),
+      enforceRateLimit(store, 'pub_profile_email_verify_account', [account.id], 8, 900),
+    ]);
+    if (limits.some((limit) => !limit.allowed)) {
+      const retryAfterSec = Math.max(...limits.filter((limit) => !limit.allowed).map((limit) => limit.retryAfterSec));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Too many verification attempts. Request a new code later.' });
+      return;
+    }
+    const challenge = await store.getCustomerEmailOtp(email);
+    if (!challenge || challenge.purpose !== 'email_change'
+      || challenge.payload?.accountId !== account.id
+      || challenge.payload?.oldEmail !== account.email.toLowerCase()
+      || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      if (challenge?.purpose === 'email_change' && challenge.payload?.accountId === account.id) {
+        await store.consumeCustomerEmailOtp(email, challenge.codeHash);
+      }
+      res.status(400).json({ error: 'This verification code expired or is no longer valid. Request a new code.' });
+      return;
+    }
+    const codeHash = hashCustomerEmailCode(email, code);
+    if (!timingSafeEqualStr(codeHash, challenge.codeHash)) {
+      res.status(400).json({ error: 'That code is incorrect. Check your email and try again.' });
+      return;
+    }
+    const duplicate = await store.findCustomerAccountByEmail(email);
+    if (duplicate && duplicate.id !== account.id) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    try {
+      const updatedAccount = await store.updateCustomerProfileById(account.id, { email });
+      if (!updatedAccount || updatedAccount.email.toLowerCase() !== email) throw new Error('Email update could not be confirmed.');
+      await store.consumeCustomerEmailOtp(email, codeHash);
+      await store.appendActivityLog({
+        actorType: 'customer',
+        actorId: account.id,
+        actorIdentity: email,
+        category: 'customer_profile',
+        action: 'CUSTOMER_EMAIL_CHANGED',
+        description: `Customer ${account.id} verified a new email address.`,
+        targetType: 'customer_account',
+        targetId: account.id,
+        metadata: { previousEmail: account.email.toLowerCase(), ip },
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ ok: true, customer: {
+        id: updatedAccount.id,
+        fullName: updatedAccount.fullName,
+        email: updatedAccount.email,
+        avatarUrl: updatedAccount.avatarUrl,
+        ...customerProfilePayload(updatedAccount),
+      } });
+    } catch (error) {
+      logServerDiagnostic('Verified customer email change failed', req, res, error);
+      const message = error instanceof Error ? error.message : '';
+      res.status(/already exists/i.test(message) ? 409 : 503).json({
+        error: /already exists/i.test(message) ? 'An account with this email already exists.' : 'Unable to save your verified email change. Please try again.',
+      });
+    }
   });
 
   router.post('/auth/onboarding', async (req, res) => {
@@ -1233,7 +1389,8 @@ export function createPublicRouter(store: BackendStore): Router {
       if (!updatedAccount || (hasPhoneNumber && updatedAccount.phoneNumber !== phoneNumber)) {
         throw new Error('Saved onboarding details could not be confirmed.');
       }
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Customer onboarding update failed', req, res, error);
       res.status(503).json({ error: 'Unable to save your onboarding details. Please try again.' });
       return;
     }
@@ -1271,6 +1428,7 @@ export function createPublicRouter(store: BackendStore): Router {
   });
 
   router.get('/auth/customer/addresses', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     const account = await getCustomerAccount(req, res);
     if (!account) {
       res.status(401).json({ error: 'Customer sign-in required.' });
@@ -1281,7 +1439,8 @@ export function createPublicRouter(store: BackendStore): Router {
       res.json({ addresses: addresses.map(({ id, label, address, latitude, longitude, phoneNumber }) => ({
         id, label, address, latitude, longitude, phoneNumber,
       })) });
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Customer saved addresses could not be loaded', req, res, error);
       res.status(503).json({ error: 'Unable to load saved addresses. Please try again.' });
     }
   });
@@ -1304,6 +1463,9 @@ export function createPublicRouter(store: BackendStore): Router {
         latitude: address.latitude, longitude: address.longitude, phoneNumber: address.phoneNumber,
       } });
     } catch (error) {
+      if (!/five addresses|maximum of five/i.test(error instanceof Error ? error.message : '')) {
+        logServerDiagnostic('Customer address save failed', req, res, error);
+      }
       const message = error instanceof Error ? error.message : '';
       const isLimit = /five addresses|maximum of five/i.test(message);
       res.status(isLimit ? 409 : 503).json({ error: isLimit ? 'You can save up to five addresses.' : 'Unable to save this address. Please try again.' });
@@ -1329,7 +1491,8 @@ export function createPublicRouter(store: BackendStore): Router {
           id, label, address, latitude, longitude, phoneNumber,
         })),
       });
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Customer address import failed', req, res, error);
       res.status(503).json({ error: 'Unable to migrate saved addresses. Your browser copy is still available.' });
     }
   });
@@ -1352,7 +1515,8 @@ export function createPublicRouter(store: BackendStore): Router {
         return;
       }
       res.json({ ok: true });
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Customer address removal failed', req, res, error);
       res.status(503).json({ error: 'Unable to remove this address. Please try again.' });
     }
   });
@@ -1861,13 +2025,7 @@ export function createPublicRouter(store: BackendStore): Router {
         orderFieldAnswers: savedOrderAnswers,
       });
     } catch (error) {
-      console.error('[backend] Customer order request could not be saved.', {
-        serviceId: selectedServiceId,
-        submissionKey: submissionKey || undefined,
-        name: error instanceof Error ? error.name : 'UnknownError',
-        message: error instanceof Error ? error.message : 'Unknown request storage error',
-        stack: error instanceof Error ? error.stack : undefined,
-      });
+      logServerDiagnostic('Customer order request could not be saved', req, res, error);
       res.status(503).json({
         error: 'We could not confirm if your request was saved. Your details are still in the form. Please retry safely; duplicate protection is active.',
       });
@@ -1887,10 +2045,7 @@ export function createPublicRouter(store: BackendStore): Router {
         metadata: { referenceCode: inquiry.referenceCode, serviceId: inquiry.serviceId },
       });
     } catch (error) {
-      console.error('[backend] Inquiry saved but activity logging failed', {
-        inquiryId: inquiry.id,
-        message: error instanceof Error ? error.message : 'Unknown activity log error',
-      });
+      logServerDiagnostic('Inquiry saved but activity logging failed', req, res, error);
     }
 
     res.status(201).json({ inquiry });
@@ -1952,10 +2107,7 @@ export function createPublicRouter(store: BackendStore): Router {
         }),
       });
     } catch (error) {
-      console.error('[backend] Customer review eligibility could not be loaded.', {
-        name: error instanceof Error ? error.name : 'UnknownError',
-        message: error instanceof Error ? error.message : 'Unknown review eligibility error',
-      });
+      logServerDiagnostic('Customer review eligibility could not be loaded', req, res, error);
       res.status(503).json({ error: 'Review options are temporarily unavailable. Please try again.' });
     }
   });
@@ -1970,7 +2122,7 @@ export function createPublicRouter(store: BackendStore): Router {
     const adminOnline = await isAnyAdminOnline(store);
     res.json({
       adminOnline,
-      inquiries: inquiries.map(customerInquiryPayload),
+      inquiries: inquiries.map((inquiry) => customerInquiryPayload(inquiry, account)),
     });
   });
 
@@ -1981,7 +2133,7 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const inquiries = await listCustomerInquiries(account);
-    res.json({ adminOnline: await isAnyAdminOnline(store), inquiries: inquiries.map(customerInquiryPayload), inquiry: inquiries[0] ? customerInquiryPayload(inquiries[0]) : null });
+    res.json({ adminOnline: await isAnyAdminOnline(store), inquiries: inquiries.map((inquiry) => customerInquiryPayload(inquiry, account)), inquiry: inquiries[0] ? customerInquiryPayload(inquiries[0], account) : null });
   });
 
   router.get('/inquiries/by-ref/:ref', async (req, res) => {
@@ -2005,7 +2157,7 @@ export function createPublicRouter(store: BackendStore): Router {
       return;
     }
     const adminOnline = await isAnyAdminOnline(store);
-    res.json({ adminOnline, inquiry: customerInquiryPayload(inquiry) });
+    res.json({ adminOnline, inquiry: customerInquiryPayload(inquiry, account) });
   });
 
   router.post('/inquiries/by-ref/:ref/messages', async (req, res) => {
@@ -2098,11 +2250,12 @@ export function createPublicRouter(store: BackendStore): Router {
     });
 
     if (!saved) {
-      res.status(500).json({ error: 'Unable to save customer message.' });
+      logServerDiagnostic('Customer chat message could not be confirmed as saved', req, res, new Error('Message save returned no result.'));
+      res.status(503).json({ error: 'Your message could not be confirmed as sent. It is still available to retry.' });
       return;
     }
 
-    res.status(201).json({ inquiry: customerInquiryPayload(saved.inquiry), response: {
+    res.status(201).json({ inquiry: customerInquiryPayload(saved.inquiry, account), response: {
       id: saved.response.id,
       adminDisplayName: saved.response.adminDisplayName,
       senderRole: saved.response.senderRole,

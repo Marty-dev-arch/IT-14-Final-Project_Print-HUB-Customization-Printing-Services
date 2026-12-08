@@ -56,12 +56,32 @@ async function requestNominatim<T>(url: string, signal: AbortSignal): Promise<T>
     if (signal.aborted) throw new DOMException('Request aborted', 'AbortError');
 
     nextNominatimRequestAt = Date.now() + 1100;
-    const response = await fetch(url, {
-      signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) throw new Error(`Place lookup failed (${response.status}).`);
-    return response.json() as Promise<T>;
+    const controller = new AbortController();
+    let timedOut = false;
+    const abortFromCaller = () => controller.abort(signal.reason);
+    signal.addEventListener('abort', abortFromCaller, { once: true });
+    if (signal.aborted) abortFromCaller();
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15_000);
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Address search is temporarily unavailable. Please try again.');
+      return await response.json() as T;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (timedOut) throw new Error('Address search is taking too long. Check your connection and try again.');
+      if (error instanceof SyntaxError) throw new Error('Address search returned an unreadable response. Please try again.');
+      if (error instanceof Error && error.message === 'Address search is temporarily unavailable. Please try again.') throw error;
+      throw new Error('Unable to search addresses right now. Check your connection and try again.');
+    } finally {
+      window.clearTimeout(timeoutId);
+      signal.removeEventListener('abort', abortFromCaller);
+    }
   });
   nominatimQueue = request.then(() => undefined, () => undefined);
   return request;

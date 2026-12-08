@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ImagePlus, MessageSquare, Send, X } from 'lucide-react';
 
 interface ChatComposerProps {
@@ -11,6 +11,7 @@ interface ChatComposerProps {
   allowImageUpload?: boolean;
   placeholder?: string;
   error?: string | null;
+  onUploadError?: (message: string) => void;
   leftToolbar?: ReactNode;
   submitLabel?: string;
   disabled?: boolean;
@@ -26,12 +27,15 @@ export function ChatComposer({
   allowImageUpload = true,
   placeholder = 'Send a message here...',
   error,
+  onUploadError,
   leftToolbar,
   submitLabel = 'Send message',
   disabled = false,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState('');
   const canSend = Boolean(value.trim() || imageDataUrl);
+  const visibleError = error || uploadError;
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,18 +51,43 @@ export function ChatComposer({
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file || !file.type.startsWith('image/') || !onImageChange) return;
+    event.target.value = '';
+    if (!file || !onImageChange) return;
+    setUploadError('');
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Choose an image file to attach.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setUploadError('Please choose an image under 2 MB.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         onImageChange(reader.result);
+      } else {
+        const message = 'This image could not be read. Choose another image and try again.';
+        setUploadError(message);
+        onUploadError?.(message);
       }
+    };
+    reader.onerror = () => {
+      const message = 'This image could not be read. Choose another image and try again.';
+      setUploadError(message);
+      onUploadError?.(message);
+    };
+    reader.onabort = () => {
+      const message = 'Image reading was interrupted. Choose it again when you’re ready.';
+      setUploadError(message);
+      onUploadError?.(message);
     };
     reader.readAsDataURL(file);
   }
 
   function handleClearImage() {
+    setUploadError('');
     onImageChange?.(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -71,7 +100,7 @@ export function ChatComposer({
     <form onSubmit={handleFormSubmit} noValidate>
       <div
         className={`rounded-2xl border bg-white p-3.5 shadow-[0_6px_24px_-14px_rgba(0,0,0,0.08)] transition-colors focus-within:border-[#3898ec] ${
-          error ? 'border-[#C8004B]' : 'border-[#EAEAEA]'
+          visibleError ? 'border-[#C8004B]' : 'border-[#EAEAEA]'
         }`}
       >
         <div className="flex items-start gap-2.5">
@@ -87,7 +116,8 @@ export function ChatComposer({
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            aria-invalid={Boolean(error)}
+            aria-invalid={Boolean(visibleError)}
+            aria-describedby={visibleError ? `${id}-error` : undefined}
             placeholder={placeholder}
             className="w-full resize-none border-0 bg-transparent text-sm leading-6 text-black placeholder:text-[#858585] focus:border-0 focus:outline-none"
           />
@@ -147,7 +177,7 @@ export function ChatComposer({
         </div>
       </div>
 
-      {error && <p className="mt-1.5 text-xs font-medium text-[#A3003D]">{error}</p>}
+      {visibleError && <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs font-medium text-[#A3003D]">{visibleError}</p>}
     </form>
   );
 }

@@ -616,6 +616,9 @@ export const localRepository: DataRepository = {
     customerId: string | null;
     customerNameSnapshot: string;
     customerContactSnapshot: string;
+    customerEmail?: string;
+    customerAvatarUrl?: string;
+    customerPhoneNumber?: string;
     serviceId: string;
     orderItem?: string;
     message: string;
@@ -664,7 +667,15 @@ export const localRepository: DataRepository = {
     );
     if (idx >= 0) {
       const existing = snapshot.inquiries[idx]!;
-      if (existing.updatedAt === remote.updatedAt && existing.status === remote.status) return existing;
+      if (
+        existing.updatedAt === remote.updatedAt
+        && existing.status === remote.status
+        && existing.customerNameSnapshot === remote.customerNameSnapshot
+        && existing.customerContactSnapshot === remote.customerContactSnapshot
+        && existing.customerEmail === remote.customerEmail
+        && existing.customerAvatarUrl === remote.customerAvatarUrl
+        && existing.customerPhoneNumber === remote.customerPhoneNumber
+      ) return existing;
     }
     const merged: Inquiry = {
       id: idx >= 0 ? snapshot.inquiries[idx]!.id : remote.id,
@@ -673,6 +684,9 @@ export const localRepository: DataRepository = {
       customerId: remote.customerId,
       customerNameSnapshot: remote.customerNameSnapshot,
       customerContactSnapshot: remote.customerContactSnapshot,
+      ...(remote.customerEmail ? { customerEmail: remote.customerEmail } : {}),
+      ...(remote.customerAvatarUrl ? { customerAvatarUrl: remote.customerAvatarUrl } : {}),
+      ...(remote.customerPhoneNumber ? { customerPhoneNumber: remote.customerPhoneNumber } : {}),
       isCustomerArchived: false,
       serviceId: remote.serviceId,
       orderItem:

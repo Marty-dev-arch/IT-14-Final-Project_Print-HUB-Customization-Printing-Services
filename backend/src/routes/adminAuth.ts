@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { AdminRecord, AuthStage, BackendStore } from '../db/types.js';
+import { logServerDiagnostic } from '../utils/diagnostics.js';
 import {
   ABSOLUTE_TIMEOUT_MS,
   getClientIp,
@@ -105,7 +106,8 @@ export function createAdminAuthRouter(store: BackendStore): Router {
     try {
       rate = await enforceRateLimit(store, 'admin_pin_login', [ip], 10, COOLDOWN_MINUTES * 60);
       failedAttempts = await store.getRateLimit(failKey);
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Administrator PIN sign-in could not be checked', req, res, error);
       res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
       return;
     }
@@ -148,7 +150,8 @@ export function createAdminAuthRouter(store: BackendStore): Router {
       let failBucket: { count: number; resetAt: string };
       try {
         failBucket = await store.incrementRateLimit(failKey, COOLDOWN_MINUTES * 60);
-      } catch {
+      } catch (error) {
+        logServerDiagnostic('Administrator PIN sign-in failure counter could not be saved', req, res, error);
         res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
         return;
       }
@@ -188,7 +191,8 @@ export function createAdminAuthRouter(store: BackendStore): Router {
 
     try {
       await store.deleteRateLimit(failKey);
-    } catch {
+    } catch (error) {
+      logServerDiagnostic('Administrator PIN sign-in counters could not be reset', req, res, error);
       res.status(503).json({ error: 'PIN sign-in is temporarily unavailable. Please try again shortly.' });
       return;
     }

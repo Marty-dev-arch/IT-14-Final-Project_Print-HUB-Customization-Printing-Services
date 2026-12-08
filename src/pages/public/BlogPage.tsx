@@ -8,7 +8,7 @@ import { StudioModal } from '../../components/StudioModal';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PRINT_GUIDES, type GuideCategory, type PrintGuide } from '../../data/guides';
-import { apiUrl } from '../../lib/api';
+import { apiUrl, fetchWithTimeout } from '../../lib/api';
 
 type FilterTab = 'All Blog' | GuideCategory;
 
@@ -46,7 +46,7 @@ export function BlogPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(apiUrl('/api/blog-photos'), { signal: controller.signal, credentials: 'omit' })
+    void fetchWithTimeout(apiUrl('/api/blog-photos'), { signal: controller.signal, credentials: 'omit' })
       .then(async (response) => {
         if (!response.ok) throw new Error('Blog photos are unavailable.');
         const payload = await response.json() as { photos?: BlogPhoto[] };
@@ -60,7 +60,7 @@ export function BlogPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(apiUrl('/api/blog-posts'), { signal: controller.signal, credentials: 'omit', cache: 'no-store' })
+    void fetchWithTimeout(apiUrl('/api/blog-posts'), { signal: controller.signal, credentials: 'omit', cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) throw new Error('Blog posts are unavailable.');
         const payload = await response.json() as { overrides?: BlogPostOverride[] };

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createStore } from '../db/store.js';
+import { logBackgroundDiagnostic } from '../utils/diagnostics.js';
 import {
   buildOtpAuthUri,
   encryptSecret,
@@ -76,6 +77,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  logBackgroundDiagnostic('Admin provisioning failed', err);
   process.exit(1);
 });

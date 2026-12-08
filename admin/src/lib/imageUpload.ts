@@ -61,6 +61,7 @@ export async function prepareImageUpload(file: File): Promise<string> {
           const reader = new FileReader();
           reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The prepared image could not be read. Try again.'));
           reader.onerror = () => reject(new Error('The prepared image could not be read. Try again.'));
+          reader.onabort = () => reject(new Error('Preparing the image was interrupted. Choose it again when you’re ready.'));
           reader.readAsDataURL(blob);
         });
       }

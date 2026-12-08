@@ -7,7 +7,7 @@ import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SERVICES as DEFAULT_SERVICES } from '../../data/services';
-import { apiUrl } from '../../lib/api';
+import { apiUrl, fetchWithTimeout } from '../../lib/api';
 import type { ChatDraftPayload } from '../../types/domain';
 import './customer-login.css';
 
@@ -142,7 +142,7 @@ export function CustomerLoginPage() {
   useEffect(() => {
     if (!verificationLinkClicked || IS_JSDOM) return;
     setSubmitting(true);
-    void fetch(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' })
+    void fetchWithTimeout(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' })
       .then(async (response) => {
         const data = await response.json() as {
           verified?: boolean;
@@ -170,7 +170,7 @@ export function CustomerLoginPage() {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      const response = await fetch(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' });
+      const response = await fetchWithTimeout(apiUrl('/api/auth/email/verification/status'), { credentials: 'include' });
       const data = await response.json() as {
         verified?: boolean;
         email?: string;
@@ -197,7 +197,7 @@ export function CustomerLoginPage() {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      const response = await fetch(apiUrl('/api/auth/email/verification/resend'), {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/email/verification/resend'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -261,7 +261,7 @@ export function CustomerLoginPage() {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      const apiRes = await fetch(apiUrl(isSignUp ? '/api/auth/email/signup' : '/api/auth/email/login'), {
+      const apiRes = await fetchWithTimeout(apiUrl(isSignUp ? '/api/auth/email/signup' : '/api/auth/email/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -317,7 +317,7 @@ export function CustomerLoginPage() {
     setSubmitting(true);
     setAuthError(null);
     try {
-      const apiRes = await fetch(apiUrl('/api/auth/password/forgot'), {
+      const apiRes = await fetchWithTimeout(apiUrl('/api/auth/password/forgot'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -341,7 +341,7 @@ export function CustomerLoginPage() {
     setSubmitting(true);
     setAuthError(null);
     try {
-      const apiRes = await fetch(apiUrl('/api/auth/password/forgot'), {
+      const apiRes = await fetchWithTimeout(apiUrl('/api/auth/password/forgot'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: pendingResetEmail }),
@@ -374,7 +374,7 @@ export function CustomerLoginPage() {
     setSubmitting(true);
     setAuthError(null);
     try {
-      const apiRes = await fetch(apiUrl('/api/auth/password/reset'), {
+      const apiRes = await fetchWithTimeout(apiUrl('/api/auth/password/reset'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: pendingResetEmail, code: resetCode, password: resetPassword }),
@@ -423,7 +423,7 @@ export function CustomerLoginPage() {
         setSubmitting(true);
         setAuthError(null);
         try {
-          const apiRes = await fetch(apiUrl('/api/auth/google'), {
+          const apiRes = await fetchWithTimeout(apiUrl('/api/auth/google'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',

@@ -7,7 +7,7 @@ import { StudioModal } from '../../components/StudioModal';
 import { CustomerAddressMapPicker } from '../../components/CustomerAddressMapPicker';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { apiUrl } from '../../lib/api';
+import { apiUrl, fetchWithTimeout } from '../../lib/api';
 import { isValidPhPhone, sanitizePhPhone } from '../../lib/validation';
 import type { CustomerAddress } from '../../types/domain';
 
@@ -20,6 +20,7 @@ export function ProfileSettingsPage() {
     customerSession,
     session,
     updateProfile,
+    refreshCustomerProfile,
     saveCustomerAddress,
     removeCustomerAddress,
     signOutCustomer,
@@ -42,6 +43,10 @@ export function ProfileSettingsPage() {
   const [openAddressMenuKey, setOpenAddressMenuKey] = useState<string | null>(null);
   const [addressPendingDelete, setAddressPendingDelete] = useState<{ index: number; label: string } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [emailVerificationTarget, setEmailVerificationTarget] = useState<string | null>(null);
+  const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -86,34 +91,146 @@ export function ProfileSettingsPage() {
   function startEdit(field: Exclude<EditingField, null>, initialValue: string) {
     setEditingField(field);
     setFieldValue(initialValue);
+    setEmailVerificationTarget(null);
+    setEmailVerificationCode('');
     setStatusMessage(null);
+    setStatusIsError(false);
   }
 
-  function handleSaveField(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveField(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (profileSaving) return;
     if (editingField === 'phone') {
       const phoneNumber = sanitizePhPhone(fieldValue);
       if (fieldValue.trim() && !isValidPhPhone(phoneNumber)) {
         setStatusMessage('Enter a valid 11-digit Philippine mobile number starting with 09 (e.g., 09171234567).');
+        setStatusIsError(true);
         return;
       }
-      updateProfile({ phoneNumber });
-      setStatusMessage(phoneNumber ? 'Phone number updated.' : 'Phone number removed.');
-      setEditingField(null);
+      setProfileSaving(true);
+      try {
+        await updateProfile({ phoneNumber });
+        setStatusMessage(phoneNumber ? 'Phone number updated.' : 'Phone number removed.');
+        setStatusIsError(false);
+        setEditingField(null);
+      } catch (error) {
+        setStatusMessage(error instanceof Error ? error.message : 'Unable to save your phone number. Please try again.');
+        setStatusIsError(true);
+      } finally {
+        setProfileSaving(false);
+      }
       return;
     }
 
     const clean = fieldValue.trim();
-    if (!clean) return;
+    if (!clean) {
+      setStatusMessage(editingField === 'email' ? 'Enter an email address.' : 'Enter your name.');
+      setStatusIsError(true);
+      return;
+    }
+
+    if (editingField === 'email') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+        setStatusMessage('Enter a valid email address.');
+        setStatusIsError(true);
+        return;
+      }
+      if (session && !customerSession) {
+        setProfileSaving(true);
+        try {
+          await updateProfile({ email: clean });
+          setStatusMessage('Email updated.');
+          setStatusIsError(false);
+          setEditingField(null);
+        } catch (error) {
+          setStatusMessage(error instanceof Error ? error.message : 'Unable to save your email address. Please try again.');
+          setStatusIsError(true);
+        } finally {
+          setProfileSaving(false);
+        }
+        return;
+      }
+      if (clean.toLowerCase() === activeEmail.toLowerCase()) {
+        setStatusMessage('That is already the email on your account.');
+        setStatusIsError(true);
+        return;
+      }
+      setProfileSaving(true);
+      try {
+        const response = await fetchWithTimeout(apiUrl('/api/auth/profile/email/change'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ email: clean }),
+        });
+        const payload = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
+        if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : 'Unable to send the email verification code. Please try again.');
+        setEmailVerificationTarget(clean.toLowerCase());
+        setEmailVerificationCode('');
+        setStatusMessage(typeof payload?.message === 'string' ? payload.message : 'Verification code sent. Check your new email address.');
+        setStatusIsError(false);
+      } catch (error) {
+        setStatusMessage(error instanceof Error ? error.message : 'Unable to send the email verification code. Please try again.');
+        setStatusIsError(true);
+      } finally {
+        setProfileSaving(false);
+      }
+      return;
+    }
 
     if (editingField === 'name') {
-      updateProfile({ fullName: clean });
-      setStatusMessage('Name updated.');
-    } else if (editingField === 'email') {
-      updateProfile({ email: clean });
-      setStatusMessage('Email updated.');
+      if (clean.length < 2 || clean.length > 80) {
+        setStatusMessage('Enter a name between 2 and 80 characters.');
+        setStatusIsError(true);
+        return;
+      }
+      setProfileSaving(true);
+      try {
+        await updateProfile({ fullName: clean });
+        setStatusMessage('Name updated.');
+        setStatusIsError(false);
+        setEditingField(null);
+      } catch (error) {
+        setStatusMessage(error instanceof Error ? error.message : 'Unable to save your name. Please try again.');
+        setStatusIsError(true);
+      } finally {
+        setProfileSaving(false);
+      }
     }
-    setEditingField(null);
+  }
+
+  async function handleVerifyEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!emailVerificationTarget || profileSaving) return;
+    if (!/^\d{6}$/.test(emailVerificationCode)) {
+      setStatusMessage('Enter the six-digit code sent to your new email address.');
+      setStatusIsError(true);
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/profile/email/verify'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({ email: emailVerificationTarget, code: emailVerificationCode }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: unknown } | null;
+      if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : 'Unable to verify your new email address. Please try again.');
+      await refreshCustomerProfile();
+      setEditingField(null);
+      setEmailVerificationTarget(null);
+      setEmailVerificationCode('');
+      setStatusMessage('Email address updated and verified.');
+      setStatusIsError(false);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Unable to verify your new email address. Please try again.');
+      setStatusIsError(true);
+    } finally {
+      setProfileSaving(false);
+    }
   }
 
   async function handleSaveAddress(address: CustomerAddress) {
@@ -121,14 +238,17 @@ export function ProfileSettingsPage() {
     const addresses = customerSession.addresses ?? [];
     if (addresses.length >= 5) {
       setStatusMessage('You can save up to five addresses.');
+      setStatusIsError(true);
       return;
     }
     try {
       await saveCustomerAddress(address);
       setAddressPickerOpen(false);
       setStatusMessage('Address saved.');
+      setStatusIsError(false);
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to save this address. Please try again.');
+      setStatusIsError(true);
       throw error;
     }
   }
@@ -148,7 +268,7 @@ export function ProfileSettingsPage() {
 
     setPasswordSaving(true);
     try {
-      const response = await fetch(apiUrl('/api/auth/password/change'), {
+      const response = await fetchWithTimeout(apiUrl('/api/auth/password/change'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -174,34 +294,83 @@ export function ProfileSettingsPage() {
     const address = (customerSession.addresses ?? [])[indexToRemove];
     if (!address || typeof address === 'string') {
       setStatusMessage('This saved address is unavailable. Refresh the page and try again.');
+      setStatusIsError(true);
       setAddressPendingDelete(null);
       return;
     }
     try {
       await removeCustomerAddress(address.id);
       setStatusMessage('Address removed.');
+      setStatusIsError(false);
       setAddressPendingDelete(null);
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to remove this address. Please try again.');
+      setStatusIsError(true);
     }
   }
 
-  function handleAvatarUpload(event: ChangeEvent<HTMLInputElement>) {
+  async function handleAvatarUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    const supportedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!supportedTypes.includes(file.type.toLowerCase())) {
       setStatusMessage('Please select an image file (PNG, JPG, WebP).');
+      setStatusIsError(true);
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setStatusMessage('Choose a profile picture smaller than 2 MB.');
+      setStatusIsError(true);
+      event.target.value = '';
       return;
     }
 
+    setProfileSaving(true);
     const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateProfile({ avatarDataUrl: reader.result });
+    reader.onload = async () => {
+      try {
+        if (typeof reader.result !== 'string') throw new Error('Unable to read this image. Please choose another file.');
+        await updateProfile({ avatarDataUrl: reader.result });
         setStatusMessage('Profile picture updated.');
+        setStatusIsError(false);
+      } catch (error) {
+        setStatusMessage(error instanceof Error ? error.message : 'Unable to save your profile picture. Please try again.');
+        setStatusIsError(true);
+      } finally {
+        setProfileSaving(false);
+        event.target.value = '';
       }
     };
+    reader.onerror = () => {
+      setProfileSaving(false);
+      setStatusMessage('Unable to read this image. Please choose another file.');
+      setStatusIsError(true);
+      event.target.value = '';
+    };
+    reader.onabort = () => {
+      setProfileSaving(false);
+      setStatusMessage('Reading this image was interrupted. Choose it again when you’re ready.');
+      setStatusIsError(true);
+      event.target.value = '';
+    };
     reader.readAsDataURL(file);
+  }
+
+  async function handleRemoveAvatar() {
+    if (profileSaving) return;
+    setProfileSaving(true);
+    try {
+      await updateProfile({ avatarDataUrl: null });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setStatusMessage('Profile picture removed.');
+      setStatusIsError(false);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Unable to remove your profile picture. Please try again.');
+      setStatusIsError(true);
+    } finally {
+      setProfileSaving(false);
+    }
   }
 
   function handleSignOutAll() {
@@ -276,7 +445,8 @@ export function ProfileSettingsPage() {
                     ref={fileInputRef}
                     id="profile-avatar-upload"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={profileSaving}
                     onChange={handleAvatarUpload}
                     className="sr-only"
                   />
@@ -285,16 +455,13 @@ export function ProfileSettingsPage() {
                     className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--line)] bg-[#FEFEFE] px-3.5 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#38BDF8] cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t('Upload Picture')}
+                    {t(profileSaving ? 'Saving…' : 'Upload Picture')}
                   </label>
                   {activeAvatar && (
                     <button
                       type="button"
-                      onClick={() => {
-                        updateProfile({ avatarDataUrl: null });
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                        setStatusMessage('Profile picture removed.');
-                      }}
+                      onClick={() => void handleRemoveAvatar()}
+                      disabled={profileSaving}
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--line-strong)] hover:text-black cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -307,8 +474,8 @@ export function ProfileSettingsPage() {
 
             {statusMessage && (
               <p
-                role="status"
-                className="mt-5 rounded-xl bg-[#38BDF8]/25 px-4 py-2.5 text-xs font-semibold text-black"
+                role={statusIsError ? 'alert' : 'status'}
+                className={`mt-5 rounded-xl px-4 py-2.5 text-xs font-semibold ${statusIsError ? 'border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]' : 'bg-[#38BDF8]/25 text-black'}`}
               >
                 {t(statusMessage)}
               </p>
@@ -338,12 +505,14 @@ export function ProfileSettingsPage() {
                             />
                             <button
                               type="submit"
-                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              disabled={profileSaving}
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                             >
-                              {t('Save')}
+                              {t(profileSaving ? 'Saving…' : 'Save')}
                             </button>
                             <button
                               type="button"
+                              disabled={profileSaving}
                               onClick={() => setEditingField(null)}
                               className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
                             >
@@ -369,7 +538,29 @@ export function ProfileSettingsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-4 py-4">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-black">{t('Email address')}</p>
-                        {editingField === 'email' ? (
+                        {editingField === 'email' && emailVerificationTarget ? (
+                          <form onSubmit={handleVerifyEmailChange} className="mt-2 space-y-2">
+                            <p className="text-sm text-[var(--ink-muted)]">Enter the six-digit code sent to <span className="break-all font-semibold text-black">{emailVerificationTarget}</span>.</p>
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                aria-label={t('Email verification code')}
+                                maxLength={6}
+                                value={emailVerificationCode}
+                                onChange={(event) => setEmailVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                                className="h-10 min-w-0 flex-1 rounded-[10px] border border-[var(--line-strong)] bg-[var(--paper)] px-3.5 text-sm tracking-[0.25em] text-black"
+                              />
+                              <button type="submit" disabled={profileSaving} className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] disabled:cursor-wait disabled:opacity-60">
+                                {t(profileSaving ? 'Verifying…' : 'Verify email')}
+                              </button>
+                              <button type="button" disabled={profileSaving} onClick={() => { setEmailVerificationTarget(null); setEmailVerificationCode(''); setStatusMessage(null); }} className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] disabled:opacity-60">
+                                {t('Cancel')}
+                              </button>
+                            </div>
+                          </form>
+                        ) : editingField === 'email' ? (
                           <form onSubmit={handleSaveField} className="mt-2 flex flex-wrap gap-2">
                             <input
                               type="email"
@@ -381,13 +572,15 @@ export function ProfileSettingsPage() {
                             />
                             <button
                               type="submit"
-                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              disabled={profileSaving}
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                             >
-                              {t('Save')}
+                              {t(profileSaving ? 'Sending…' : 'Save')}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setEditingField(null)}
+                              disabled={profileSaving}
+                              onClick={() => { setEditingField(null); setEmailVerificationTarget(null); setEmailVerificationCode(''); }}
                               className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
                             >
                               {t('Cancel')}
@@ -426,12 +619,14 @@ export function ProfileSettingsPage() {
                               />
                               <button
                                 type="submit"
-                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer"
+                              disabled={profileSaving}
+                              className="min-h-11 rounded-lg bg-[#38BDF8] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#0EA5E9] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                               >
-                                {t('Save')}
+                                {t(profileSaving ? 'Saving…' : 'Save')}
                               </button>
                               <button
                                 type="button"
+                                disabled={profileSaving}
                                 onClick={() => setEditingField(null)}
                               className="min-h-11 rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
                               >

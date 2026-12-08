@@ -20,7 +20,7 @@ import { ScrollReveal } from '../../components/ScrollReveal';
 import { ServiceCatalogCard } from '../../components/ServiceCatalogCard';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { apiUrl } from '../../lib/api';
+import { apiUrl, fetchWithTimeout } from '../../lib/api';
 import './services-page.css';
 
 const MARQUEE_ICONS = {
@@ -71,7 +71,7 @@ export function HomePage() {
       if (refreshInFlight) return;
       refreshInFlight = true;
       try {
-        const response = await fetch(apiUrl('/api/service-reviews?scope=all&summary=true'), {
+        const response = await fetchWithTimeout(apiUrl('/api/service-reviews?scope=all&summary=true'), {
           cache: 'no-store',
           signal: controller.signal,
         });

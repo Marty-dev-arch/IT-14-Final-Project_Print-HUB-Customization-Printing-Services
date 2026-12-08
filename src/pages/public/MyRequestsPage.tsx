@@ -5,7 +5,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { VerifiedServiceReviewForm } from '../../components/VerifiedServiceReviewForm';
 import { useAppStore } from '../../context/AppStoreContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { apiUrl } from '../../lib/api';
+import { apiUrl, fetchWithTimeout } from '../../lib/api';
 import type { Inquiry, ServiceReview } from '../../types/domain';
 
 type ReviewOrderEligibility = {
@@ -61,7 +61,7 @@ export function MyRequestsPage() {
     const controller = new AbortController();
     setReviewEligibility({});
     setReviewEligibilityError('');
-    fetch(apiUrl('/api/service-reviews/mine'), { credentials: 'include', cache: 'no-store', signal: controller.signal })
+    fetchWithTimeout(apiUrl('/api/service-reviews/mine'), { credentials: 'include', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json().catch(() => ({})) as { eligibleOrders?: ReviewOrderEligibility[]; error?: string };
         if (!response.ok) throw new Error(payload.error || 'Review options could not be loaded.');
