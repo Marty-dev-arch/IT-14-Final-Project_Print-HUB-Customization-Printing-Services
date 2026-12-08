@@ -558,9 +558,9 @@ export function ServicesSetupPage() {
       )}
 
       {editing && (
-        <AdminModal ariaLabelledBy="service-editor-title" onBackdropClick={() => setEditing(null)}>
-          <form onSubmit={(event) => void saveService(event)} className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
+        <AdminModal ariaLabelledBy="service-editor-title" onBackdropClick={() => setEditing(null)} scrollMode="contained">
+          <form onSubmit={(event) => void saveService(event)} className="flex min-h-0 max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-[#DCE8ED] bg-[#FFFFFF] shadow-2xl sm:max-h-[92dvh]">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
                 <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit {editing.serviceName}</h2>
                 <p className="mt-1 text-sm text-[#667982]">{editing.categoryLabel} · Update customer information, pricing, and the request form for this service.</p>
@@ -570,7 +570,7 @@ export function ServicesSetupPage() {
               </button>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-7">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y px-5 py-5 sm:px-7">
               {error && <div role="alert" className="rounded-xl border border-[#F2C5B9] bg-[#FFF0EA] px-3 py-2 text-sm text-[#A63A27]">{error}</div>}
               <section className="space-y-4 rounded-2xl border border-[#DCE8ED] bg-white p-4 sm:p-5" aria-labelledby="service-details-title">
                 <div>
@@ -831,7 +831,7 @@ export function ServicesSetupPage() {
               </section>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[#DCE8ED] bg-white px-4 py-2.5 text-sm font-medium text-[#536F79] hover:bg-[#F5FAFC]">Cancel</button>
                 <button type="submit" disabled={saving || processingServiceImage || Boolean(processingTemplateId) || Boolean(processingOptionId)} className="inline-flex items-center gap-2 rounded-full bg-[#087fa1] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#076d89] disabled:opacity-60">

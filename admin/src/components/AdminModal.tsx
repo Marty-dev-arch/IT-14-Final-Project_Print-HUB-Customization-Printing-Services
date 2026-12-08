@@ -11,6 +11,7 @@ type AdminModalProps = {
   onBackdropClick?: () => void;
   zIndex?: number;
   backdropColor?: string;
+  scrollMode?: 'overlay' | 'contained';
 };
 
 let activeAdminModalCount = 0;
@@ -28,6 +29,7 @@ export function AdminModal({
   onBackdropClick,
   zIndex = 150,
   backdropColor = 'rgba(21, 33, 39, 0.45)',
+  scrollMode = 'overlay',
 }: AdminModalProps) {
   useEffect(() => {
     if (activeAdminModalCount === 0) {
@@ -54,7 +56,7 @@ export function AdminModal({
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
       aria-label={ariaLabel}
-      className={`fixed inset-0 flex items-center justify-center overflow-y-auto overscroll-contain p-4 backdrop-blur-sm ${className}`}
+      className={`fixed inset-0 flex items-center justify-center ${scrollMode === 'contained' ? 'overflow-hidden overscroll-none p-2 sm:p-4' : 'overflow-y-auto overscroll-contain p-4'} backdrop-blur-sm ${className}`}
       style={{ zIndex, backgroundColor: backdropColor }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onBackdropClick?.();
