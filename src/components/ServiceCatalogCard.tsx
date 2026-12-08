@@ -287,13 +287,11 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
         setActiveImageIndex(0);
       }}
     >
-      {!isPhysicalService && (
-        <Link
-          to={`/services/${service.slug}`}
-          className="service-catalog-card__details-link"
-          aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
-        />
-      )}
+      <Link
+        to={`/services/${service.slug}`}
+        className="service-catalog-card__details-link"
+        aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
+      />
       <div ref={photoRef} className="service-catalog-card__photo">
         <div className="service-catalog-card__photo-link" aria-hidden="true">
           {images.length > 0 && (
