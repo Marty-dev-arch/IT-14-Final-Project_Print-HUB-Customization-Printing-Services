@@ -514,7 +514,10 @@ export function ServicesSetupPage() {
                     alt={service.serviceName}
                     loading="lazy"
                     className="h-full w-full object-cover"
-                    onError={() => setFailedServiceImageSrcs((current) => new Set(current).add(service.imageSrc))}
+                    onError={() => {
+                      const imageSrc = service.imageSrc;
+                      if (imageSrc) setFailedServiceImageSrcs((current) => new Set(current).add(imageSrc));
+                    }}
                   />
                 ) : (
                   <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: service.pastelHex }}>
@@ -602,7 +605,10 @@ export function ServicesSetupPage() {
                         src={editing.imageSrc}
                         alt={`${editing.serviceName} service preview`}
                         className="h-full w-full object-cover"
-                        onError={() => setFailedServiceImageSrcs((current) => new Set(current).add(editing.imageSrc))}
+                        onError={() => {
+                          const imageSrc = editing.imageSrc;
+                          if (imageSrc) setFailedServiceImageSrcs((current) => new Set(current).add(imageSrc));
+                        }}
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center p-4" style={{ backgroundColor: editing.pastelHex }}>

@@ -415,7 +415,7 @@ export function OrderRequestPage() {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-xs font-medium text-[#667982]">
                   {'label' in card ? card.label : statusLabel(card.status)}
-                  {'badgeCount' in card && card.badgeCount > 0 && (
+                  {'badgeCount' in card && typeof card.badgeCount === 'number' && card.badgeCount > 0 && (
                     <span aria-label={`${card.badgeCount} ${statusLabel(card.status)} requests`} className="inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D95C48] px-1.5 text-[11px] font-bold leading-none text-white tabular-nums">
                       {card.badgeCount > 99 ? '99+' : card.badgeCount}
                     </span>
