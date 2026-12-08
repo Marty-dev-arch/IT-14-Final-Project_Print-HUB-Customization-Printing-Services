@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from 'react';
 import { ArrowRight, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
@@ -135,6 +135,9 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [hoverCyclingAvailable, setHoverCyclingAvailable] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const photoRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressTouchClickRef = useRef(false);
   const description = t(service.description);
   const availableOptionImages = useMemo(
     () => cardVisualSet.slides.filter((visual) => !visual.src || !failedVisualKeys.has(visual.key)),
@@ -191,6 +194,56 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
     setActiveImageIndex((currentImageIndex + direction + images.length) % images.length);
   }
 
+  function handleTouchStart(event: ReactTouchEvent<HTMLElement>) {
+    if (images.length < 2 || event.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+
+    const target = event.target;
+    if (target instanceof Element && target.closest('button')) {
+      touchStartRef.current = null;
+      return;
+    }
+
+    const touch = event.touches[0];
+    if (!touch) {
+      touchStartRef.current = null;
+      return;
+    }
+    const photoBounds = photoRef.current?.getBoundingClientRect();
+    if (!photoBounds || touch.clientX < photoBounds.left || touch.clientX > photoBounds.right || touch.clientY < photoBounds.top || touch.clientY > photoBounds.bottom) {
+      touchStartRef.current = null;
+      return;
+    }
+
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(event: ReactTouchEvent<HTMLElement>) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch) return;
+
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 36 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+
+    advanceImage(deltaX < 0 ? 1 : -1);
+    suppressTouchClickRef.current = true;
+    window.setTimeout(() => {
+      suppressTouchClickRef.current = false;
+    }, 700);
+  }
+
+  function handleCardClickCapture(event: ReactMouseEvent<HTMLElement>) {
+    if (!suppressTouchClickRef.current) return;
+    suppressTouchClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   function handleImageError(visualKey: string) {
     const failedIndex = images.findIndex((image) => image.key === visualKey);
     setFailedVisualKeys((current) => {
@@ -221,6 +274,10 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
   return (
     <article
       className="service-catalog-card"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => { touchStartRef.current = null; }}
+      onClickCapture={handleCardClickCapture}
       onMouseEnter={() => {
         setActiveImageIndex(0);
         setIsHovered(true);
@@ -237,7 +294,7 @@ export function ServiceCatalogCard({ service, imageSource = 'legacy' }: { servic
           aria-label={`${t('View service details')}: ${t(service.serviceName)}`}
         />
       )}
-      <div className="service-catalog-card__photo">
+      <div ref={photoRef} className="service-catalog-card__photo">
         <div className="service-catalog-card__photo-link" aria-hidden="true">
           {images.length > 0 && (
             <span

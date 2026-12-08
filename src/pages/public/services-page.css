@@ -309,6 +309,7 @@
   z-index: 1;
   inset: 0;
   border-radius: inherit;
+  touch-action: pan-y pinch-zoom;
 }
 
 .service-catalog-card__details-link:focus-visible {
@@ -335,6 +336,7 @@
   background: transparent;
   padding: 0;
   cursor: pointer;
+  touch-action: pan-y pinch-zoom;
 }
 
 .service-catalog-card__image {
