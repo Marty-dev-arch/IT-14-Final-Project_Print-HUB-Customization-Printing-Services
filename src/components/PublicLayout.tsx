@@ -360,27 +360,27 @@ export function PublicLayout() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className="sticky top-0 z-40 bg-transparent py-3.5">
-        <div className="public-header-content relative mx-auto flex max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Brand stays on the left while the navigation is centered independently. */}
-          <div className="flex shrink-0 items-center">
+      <header className={`sticky top-0 z-40 bg-transparent py-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none focus-within:translate-y-0 ${headerHidden ? '-translate-y-full' : 'translate-y-0'}`}>
+        <div className="public-header-content relative mx-auto flex max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
+          {/* Left floating glassmorphic pill on desktop; clean transparent on mobile */}
+          <div className="flex items-center gap-8 lg:rounded-xl lg:border lg:border-white/70 lg:bg-white/75 lg:px-5 lg:py-2.5 lg:shadow-[0_8px_28px_rgba(15,23,42,0.08)] lg:backdrop-blur-xl">
             <Link to="/" className="flex items-center rounded-md" aria-label="Print HUB Home">
               <BrandLogo size="md" className="public-header-brand" />
             </Link>
-          </div>
 
-          <nav aria-label="Primary navigation" className="absolute left-1/2 top-1/2 hidden h-14 -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-4 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl lg:flex">
-            {NAV_LINKS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                className="public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
-              >
-                {t(item.label)}
-              </NavLink>
-            ))}
-          </nav>
+            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-2">
+              {NAV_LINKS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className="public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
+                >
+                  {t(item.label)}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
 
           {/* Right floating glassmorphic pill: Notifications + profile OR plain Log In + black Sign Up */}
           <div className="flex h-14 shrink-0 items-center gap-2 rounded-xl border border-white/70 bg-white/75 px-3 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl">
