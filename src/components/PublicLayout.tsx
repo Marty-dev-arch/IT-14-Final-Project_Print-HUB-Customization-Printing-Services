@@ -360,7 +360,7 @@ export function PublicLayout() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className={`sticky top-0 z-40 bg-transparent py-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none focus-within:translate-y-0 ${headerHidden ? '-translate-y-full' : 'translate-y-0'}`}>
+      <header className="sticky top-0 z-40 bg-transparent py-3.5">
         <div className="public-header-content relative mx-auto flex max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6">
           {/* Brand stays on the left while the navigation is centered independently. */}
           <div className="flex shrink-0 items-center">
@@ -375,11 +375,7 @@ export function PublicLayout() {
                 key={item.to}
                 to={item.to}
                 end={item.to === '/'}
-                className={({ isActive }) =>
-                  `public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium transition-colors hover:bg-[#F3F4F6] hover:text-black ${
-                    isActive ? 'font-semibold text-black' : 'text-[#525252]'
-                  }`
-                }
+                className="public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
               >
                 {t(item.label)}
               </NavLink>

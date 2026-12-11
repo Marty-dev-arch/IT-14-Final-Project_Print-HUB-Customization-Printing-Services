@@ -107,7 +107,7 @@ export function CustomerOnboarding() {
         </button>
 
         <div className="pr-10">
-          <p className="text-xs font-semibold uppercase tracking-[.12em] text-[#078caf]">
+          <p className="text-xs font-semibold text-[#078caf]">
             {t(isPhoneReminder
               ? 'Step 1 of 1'
               : shouldAskForPhone

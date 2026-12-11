@@ -37,11 +37,13 @@ export function FlexibleMagneticSheetProductCard({
   const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveFlexibleMagneticSheet);
 
   const requestMagneticSheet = () => {
+    const preview = previewCaptureRef.current?.();
     const artworkNote = artwork
-      ? 'A temporary artwork preview was shown on the card and is not included in this order draft.'
+      ? 'A custom artwork preview is attached. Please confirm the final print before production.'
       : 'No showcase artwork preview was uploaded.';
     onRequest({
       text: `Flexible magnetic sheet — ₱35 each\n2.7 × 3.5 in · rounded corners.\nThin matte black magnetic surface.\n${artworkNote}\nPlease provide or confirm final print artwork with the shop.`,
+      imageDataUrl: preview ?? artwork ?? undefined,
       quantity: 1,
       serviceNames: ['Refrigerator Magnets'],
     });

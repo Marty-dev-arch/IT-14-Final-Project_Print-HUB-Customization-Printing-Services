@@ -97,7 +97,6 @@ const SUPPORT_QUICK_REPLIES = [
   'Where is the shop located?',
   'What are your shop hours?',
   'Do you offer delivery or pickup?',
-  'What image files can I share?',
 ] as const;
 
 const CHAT_EMOJIS = [0x1f44d, 0x1f60a, 0x1f64f, 0x2728, 0x1f3a8, 0x1f4e6].map((cp) =>
@@ -175,7 +174,7 @@ function buildQuickAutoReply(
     case 'What products and services do you offer?':
       return `We offer these services:\n${services.map((item) => `• ${item.serviceName} — ${item.pricePhp}`).join('\n')}`;
     case 'What are your prices?':
-      return services.map((item) => `• ${item.serviceName}: ${item.pricePhp}`).join('\n');
+      return `Here are our current rates:\n${services.map((item) => `• ${item.serviceName}: ${item.pricePhp}`).join('\n')}`;
     case 'Where is the shop located?':
       return 'RJ Print HUB is at Purok 4, Andili, Mawab, Davao de Oro.';
     case 'What are your shop hours?':
@@ -375,6 +374,7 @@ export function InquiryChatWidget({
   const [isBlocked, setIsBlocked] = useState(() => readChatPrefs().blocked);
   const [botRepliesByResponseId, setBotRepliesByResponseId] = useState<Record<string, string>>({});
   const [isBotTyping, setIsBotTyping] = useState(false);
+  const [hasUsedQuickReply, setHasUsedQuickReply] = useState(false);
   const [sendingIds, setSendingIds] = useState<Record<string, boolean>>({});
   const [pendingCustomerMessages, setPendingCustomerMessages] = useState<PendingCustomerMessage[]>([]);
   const [chatLauncherTopRatio, setChatLauncherTopRatio] = useState(readChatLauncherTopRatio);
@@ -506,6 +506,7 @@ export function InquiryChatWidget({
     setBotRepliesByResponseId({});
     setSendingIds({});
     setIsBotTyping(false);
+    setHasUsedQuickReply(false);
     setMessageText('');
     setAttachmentDataUrl(undefined);
     setSeenMessageCount(0);
@@ -594,7 +595,7 @@ export function InquiryChatWidget({
     setIsEmojiOpen(false);
   };
 
-  const handleIntakeSend = async (textToSend: string, imageToSend?: string) => {
+  const handleIntakeSend = async (textToSend: string, imageToSend?: string, triggerQuickReply?: string) => {
     if (isBlocked || !isAuthenticated || initialInquirySendRef.current) return;
     const trimmed = textToSend.trim();
     const err = validateReplyText(trimmed, Boolean(imageToSend));
@@ -653,6 +654,19 @@ export function InquiryChatWidget({
       setComposerError(undefined);
       setActiveChatInquiryId(created.id);
       setViewMode('chat');
+      if (triggerQuickReply) {
+        const autoReply = buildQuickAutoReply(triggerQuickReply, services, selectedServiceId);
+        if (autoReply) {
+          setIsBotTyping(true);
+          scheduleTimer(() => {
+            setIsBotTyping(false);
+            setBotRepliesByResponseId((previous) => ({
+              ...previous,
+              [created.id]: autoReply,
+            }));
+          }, BOT_TYPING_DELAY_MS);
+        }
+      }
     } catch (error) {
       setIntakeMessages((items) => items.filter((item) => item.id !== optimisticId));
       setSendingIds((items) => {
@@ -670,13 +684,13 @@ export function InquiryChatWidget({
   };
 
   const handleQuickSupportChoice = (prompt: string) => {
-    setMessageText(prompt);
+    setHasUsedQuickReply(true);
+    setIsComposerFocused(false);
     setComposerError(undefined);
-    composerRef.current?.focus();
-    composerRef.current?.setSelectionRange(prompt.length, prompt.length);
+    void sendMessage(prompt, undefined, prompt);
   };
 
-  const persistCustomerMessage = async (pending: PendingCustomerMessage) => {
+  const persistCustomerMessage = async (pending: PendingCustomerMessage, triggerQuickReply?: string) => {
     if (outgoingMessageIdsRef.current.has(pending.response.id)) return;
     outgoingMessageIdsRef.current.add(pending.response.id);
     setPendingCustomerMessages((items) => items.map((item) =>
@@ -694,11 +708,9 @@ export function InquiryChatWidget({
       setPendingCustomerMessages((items) => items.map((item) =>
         item.response.id === pending.response.id ? { ...item, delivery: 'sent' } : item,
       ));
-      const autoReply = buildQuickAutoReply(
-        pending.response.responseText,
-        services,
-        pending.serviceId,
-      );
+      const autoReply = triggerQuickReply
+        ? buildQuickAutoReply(triggerQuickReply, services, pending.serviceId)
+        : '';
       if (autoReply) {
         setIsBotTyping(true);
         scheduleTimer(() => {
@@ -723,10 +735,10 @@ export function InquiryChatWidget({
     void persistCustomerMessage(pending);
   };
 
-  const sendMessage = async (textToSend: string, imageToSend?: string) => {
+  const sendMessage = async (textToSend: string, imageToSend?: string, triggerQuickReply?: string) => {
     if (isBlocked || !isAuthenticated) return;
     if (!activeInquiry) {
-      await handleIntakeSend(textToSend, imageToSend);
+      await handleIntakeSend(textToSend, imageToSend, triggerQuickReply);
       return;
     }
 
@@ -758,7 +770,7 @@ export function InquiryChatWidget({
     setAttachmentDataUrl(undefined);
     setComposerError(undefined);
     setIsEmojiOpen(false);
-    void persistCustomerMessage(pending);
+    void persistCustomerMessage(pending, triggerQuickReply);
   };
 
   const handleComposerSubmit = (event: FormEvent) => {
@@ -1337,7 +1349,19 @@ export function InquiryChatWidget({
               </div>
             </div>
 
-            {!hasAnyAdminReply && (
+            {botRepliesByResponseId[activeInquiry.id] ? (
+              <div className="flex items-end gap-2">
+                <StudioAvatar />
+                <div className="flex flex-col items-start gap-1 max-w-[88%]">
+                  <div className="rounded-[18px] rounded-tl-[6px] border border-[#ECECEC] bg-white px-4 py-2.5 text-[13px] leading-relaxed text-[#151515] shadow-[0_3px_12px_rgba(21,21,21,0.06)]">
+                    <p className="whitespace-pre-wrap break-words">{botRepliesByResponseId[activeInquiry.id]}</p>
+                  </div>
+                  <span className="block px-1 text-[11px] text-[#6B6B6B]">
+                    {t('RJ Print HUB Bot Auto Reply')}
+                  </span>
+                </div>
+              </div>
+            ) : !hasAnyAdminReply && (
               <div className="flex items-end gap-2">
                 <StudioAvatar />
                 <div className="max-w-[85%] rounded-[18px] rounded-tl-[6px] border border-[#ECECEC] bg-white px-4 py-2.5 text-[13px] leading-relaxed text-[#151515] shadow-[0_3px_12px_rgba(21,21,21,0.06)]">
@@ -1441,7 +1465,7 @@ export function InquiryChatWidget({
 
       {/* Docked message composer footer */}
       <div className="relative z-20 shrink-0">
-      {canShowSuggestedQuestions && !isBlocked && isComposerFocused && !messageText.trim() && (
+      {canShowSuggestedQuestions && !isBlocked && !hasUsedQuickReply && isComposerFocused && !messageText.trim() && (
         <div
           className="absolute bottom-full right-3 z-30 mb-2 flex max-h-[min(45dvh,18rem)] max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5 overflow-y-auto bg-transparent p-0"
           role="group"
@@ -1456,7 +1480,10 @@ export function InquiryChatWidget({
             setIsComposerFocused(false);
           }}
         >
-          {SUPPORT_QUICK_REPLIES.map((prompt) => (
+          {(!activeInquiry && selectedServiceId
+            ? ['Tell me more about this product', ...SUPPORT_QUICK_REPLIES]
+            : [...SUPPORT_QUICK_REPLIES]
+          ).slice(0, 5).map((prompt) => (
             <button
               key={prompt}
               type="button"
@@ -1466,15 +1493,6 @@ export function InquiryChatWidget({
               {t(prompt)}
             </button>
           ))}
-          {!activeInquiry && selectedServiceId && (
-            <button
-              type="button"
-              onClick={() => handleQuickSupportChoice('Tell me more about this product')}
-              className="max-w-full rounded-full border border-[#38BDF8] bg-white px-4 py-1.5 text-right text-[12.5px] font-medium text-[#151515] shadow-[0_2px_8px_rgba(21,21,21,0.05)] transition-colors hover:bg-[#E0F2FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0799bf] cursor-pointer"
-            >
-              {t('Tell me more about this product')}
-            </button>
-          )}
         </div>
       )}
       <form

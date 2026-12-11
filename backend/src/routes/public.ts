@@ -1,4 +1,5 @@
 import { createHmac, randomInt } from 'node:crypto';
+import os from 'node:os';
 import { Router } from 'express';
 import type { BackendStore, CustomerAccountRecord, CustomerAddressInput, InquiryRecord, ServiceOrderFieldRecord, ServiceReviewRecord } from '../db/types.js';
 import { logServerDiagnostic } from '../utils/diagnostics.js';
@@ -293,6 +294,7 @@ export function createPublicRouter(store: BackendStore): Router {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
+      instanceId: process.env.INSTANCE_ID?.trim() || `${os.hostname()}-${process.pid}`,
       adminOnline,
       totalInquiries,
       completedRequestCount,
@@ -306,7 +308,7 @@ export function createPublicRouter(store: BackendStore): Router {
 
   router.get('/services', async (_req, res) => {
     const services = await store.getServices();
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json({ services });
   });
 

@@ -131,19 +131,22 @@ export function ServiceRequestPage() {
   const priceGuide = activeOptionPrice !== undefined
     ? `₱${activeOptionPrice} ${isMugOrder ? 'per mug' : 'per item'}`
     : service.id === 'document-printing' ? '₱5–₱10 per page' : service.pricePhp;
-  const serviceImage = isMugOrder
-    ? selectedMugOption?.imageSrc ?? service.imageSrc ?? ''
-    : isKeychainOrder
-      ? selectedKeychainOption?.imageSrc ?? service.imageSrc ?? ''
-    : isLaserEngravingOrder
-      ? selectedEngravingOption?.imageSrc ?? getLaserEngravingItem(laserEngravingItem, service?.engravingItemImages).image
-    : isSintraBoardOrder
-      ? selectedBoardOption?.imageSrc ?? getSintraBoardSizeImage(selectedSintraBoardSize, service?.sintraBoardSizeImages, service?.imageSrc || '/services/sintra-board.jpg')
-    : isMagnetOrder
-      ? selectedMagnetImageOption?.imageSrc ?? service.imageSrc ?? ''
-    : isCalendarOrder
-      ? selectedCalendarTemplate?.imageSrc || service.imageSrc || ''
-    : service.imageSrc || (service.id === routeService?.id ? draft.imageDataUrl : '') || '';
+  const customPreviewImage = service.id === routeService?.id ? draft.imageDataUrl : '';
+  const serviceImage = customPreviewImage
+    ? customPreviewImage
+    : isMugOrder
+      ? selectedMugOption?.imageSrc ?? service.imageSrc ?? ''
+      : isKeychainOrder
+        ? selectedKeychainOption?.imageSrc ?? service.imageSrc ?? ''
+      : isLaserEngravingOrder
+        ? selectedEngravingOption?.imageSrc ?? getLaserEngravingItem(laserEngravingItem, service?.engravingItemImages).image
+      : isSintraBoardOrder
+        ? selectedBoardOption?.imageSrc ?? getSintraBoardSizeImage(selectedSintraBoardSize, service?.sintraBoardSizeImages, service?.imageSrc || '/services/sintra-board.jpg')
+      : isMagnetOrder
+        ? selectedMagnetImageOption?.imageSrc ?? service.imageSrc ?? ''
+      : isCalendarOrder
+        ? selectedCalendarTemplate?.imageSrc || service.imageSrc || ''
+      : service.imageSrc || '';
   const shareUrl = `${window.location.origin}/services/${service.slug}`;
 
   const copyShareLink = async () => {
@@ -210,7 +213,7 @@ export function ServiceRequestPage() {
                   <img src={serviceImage} alt={`${t(laserEngravingItem)} ${t('preview')}`} className="h-full w-full object-contain" />
                 </div>
               </div>
-            ) : isMagnetOrder ? (
+            ) : isMagnetOrder && !customPreviewImage ? (
               <MagnetStyleImagePreview styleName={selectedMagnetStyle || magnetStyleOptions[0] || 'Magnet'} variantIndex={magnetStyleIndex} imageSrc={selectedMagnetImageOption?.imageSrc} defaultImageSrc={selectedMagnetImageOption?.defaultImageSrc} className="p-5 sm:p-8" />
             ) : isCalendarOrder ? (
               <img

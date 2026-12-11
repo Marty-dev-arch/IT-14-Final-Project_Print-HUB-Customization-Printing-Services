@@ -1,3 +1,4 @@
+import os from 'node:os';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { randomUUID } from 'node:crypto';
@@ -44,10 +45,17 @@ export function createApp(customStore?: BackendStore, app: Express = express()):
     'https://admin.rjhubprinting.com',
   ]);
 
+  const instanceId = process.env.INSTANCE_ID?.trim() || `${os.hostname()}-${process.pid}`;
+
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   // Express uses these validators to return 304 responses when an admin
   // browser revalidates an unchanged JSON response.
   app.set('etag', 'weak');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Instance-Id', instanceId);
+    next();
+  });
   app.use(securityHeadersMiddleware);
   app.use((_req, res, next) => {
     const requestId = randomUUID();

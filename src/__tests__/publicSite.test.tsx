@@ -103,22 +103,27 @@ describe('RJ HUB Printing public website (customer-only, zero admin routes or de
 
     const chatInput = screen.getByLabelText(/enter your message/i);
     fireEvent.focus(chatInput);
+    const suggestionGroup = screen.getByRole('group', { name: /questions about the shop/i });
+    expect(within(suggestionGroup).getAllByRole('button')).toHaveLength(5);
     fireEvent.click(
-      within(screen.getByRole('group', { name: /questions about the shop/i })).getByRole('button', {
-        name: /what image files can i share/i,
+      within(suggestionGroup).getByRole('button', {
+        name: /what are your shop hours/i,
       }),
     );
     await waitFor(() => {
-      expect(chatInput).toHaveValue('What image files can I share?');
+      expect(screen.getByText(/the shop is open monday–sunday, 7:00 am–8:00 pm/i)).toBeInTheDocument();
     });
 
     fireEvent.focus(chatInput);
+    expect(screen.queryByRole('group', { name: /questions about the shop/i })).not.toBeInTheDocument();
     fireEvent.change(chatInput, { target: { value: 'Can we pick up on Friday?' } });
     fireEvent.click(screen.getByRole('button', { name: /^send message$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Delivered')).toBeInTheDocument();
+      expect(screen.getAllByText('Delivered').length).toBeGreaterThanOrEqual(2);
     });
+    expect(screen.getByText('Can we pick up on Friday?')).toBeInTheDocument();
+    expect(screen.queryByText(/RJ Print HUB Bot Auto Reply · Typing/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /open profile/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }));
