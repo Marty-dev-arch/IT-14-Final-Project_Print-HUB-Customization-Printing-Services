@@ -420,3 +420,24 @@ export function exportCustomerRecordsToPdf(rows: CustomerRecordExportRow[], subt
   new Uint8Array(pdfBuffer).set(pdfBytes);
   download(new Blob([pdfBuffer], { type: 'application/pdf' }), fileName);
 }
+
+function csvCell(value: string | number): string {
+  const text = String(value ?? '');
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function exportCustomerRecordsToCsv(rows: CustomerRecordExportRow[], subtitle: string, fileName: string) {
+  const header = ['Customer name', 'Contact', 'Completed orders', 'Latest completion', 'Date added'];
+  const lines = [
+    csvCell(`Customer Records (${subtitle})`),
+    header.map(csvCell).join(','),
+    ...rows.map((row) => [
+      row.name,
+      row.contact,
+      row.completedOrders,
+      row.latestCompletion,
+      row.dateAdded,
+    ].map(csvCell).join(',')),
+  ];
+  download(new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), fileName);
+}

@@ -398,7 +398,7 @@ export function BlogPhotosPage() {
                   <div className="w-full max-w-2xl overflow-hidden rounded-[22px] border border-[#DCE8ED] bg-white shadow-[0_24px_80px_rgba(10,30,40,0.25)]">
                     <header className="flex items-center justify-between gap-4 border-b border-[#E7EEF1] px-5 py-4 sm:px-6">
                       <div>
-                        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#087fa1]">Blog Post Images</p>
+                        <p className="text-xs font-semibold text-[#087fa1]">Blog post images</p>
                         <h2 id="blog-post-editor-title" className="mt-1 text-lg font-bold text-[#151515]">{post.id === '__new__' ? 'Create blog post' : 'Edit blog post'}</h2>
                       </div>
                       <button type="button" onClick={cancelEditingPost} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DCE8ED] text-[#536F79] hover:bg-[#F5FAFC]" aria-label={post.id === '__new__' ? 'Close create blog post' : 'Close edit blog post'}>

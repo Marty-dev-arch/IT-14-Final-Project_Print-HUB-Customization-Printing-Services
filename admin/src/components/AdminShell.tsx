@@ -20,7 +20,6 @@ import {
   DuotoneLogOutIcon,
   DuotoneMessageIcon,
   DuotoneSearchIcon,
-  DuotoneSettingsIcon,
   DuotoneUsersIcon,
   DuotoneWrenchIcon,
 } from './DuotoneIcons';
@@ -736,19 +735,6 @@ export function AdminShell() {
               role="menuitem"
               onClick={() => {
                 setProfileMenuOpen(false);
-                setMobileOpen(false);
-                navigate('/settings');
-              }}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
-            >
-              <DuotoneSettingsIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Settings</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setProfileMenuOpen(false);
                 setProfileDetailsOpen(true);
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#536F79] transition-colors hover:bg-[#F5FAFC] hover:text-[#151515]"
@@ -812,9 +798,9 @@ export function AdminShell() {
 
       {/* Left Slide-Over User Guide Modal */}
       {guideOpen && (
-        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-stretch justify-start p-0">
+        <AdminModal ariaLabelledBy="guide-modal-title" onBackdropClick={() => setGuideOpen(false)} className="items-end justify-start p-0 sm:items-stretch">
           <div
-            className="flex h-[100dvh] w-full max-w-xl flex-col overflow-hidden border-r border-[#DCE8ED] bg-white shadow-2xl"
+            className="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[#DCE8ED] bg-white shadow-2xl sm:h-[100dvh] sm:max-h-[100dvh] sm:max-w-xl sm:rounded-none sm:border-r sm:border-t-0"
           >
             <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] bg-white px-5 py-4 sm:px-6 sm:py-5">
               <div>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Download, Eye, FileSpreadsheet, FileText, LockKeyhole, Pencil, Search, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
-import { exportCustomerRecordsToExcel, exportCustomerRecordsToPdf, type CustomerRecordExportOrderItem, type CustomerRecordExportRow } from '../lib/customerRecordExports';
+import { exportCustomerRecordsToCsv, exportCustomerRecordsToExcel, type CustomerRecordExportOrderItem, type CustomerRecordExportRow } from '../lib/customerRecordExports';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientDetailProfile, ClientItem, InquiryItem } from '../types';
 
@@ -31,7 +31,7 @@ function CustomerRecordAvatar({ fullName, avatarUrl }: { fullName: string; avata
 }
 
 type CustomerDetailTab = 'overview' | 'history';
-type CustomerExportFormat = 'excel' | 'pdf';
+type CustomerExportFormat = 'excel' | 'csv';
 
 function localDateKey(value: string | Date): string {
   const date = value instanceof Date ? value : new Date(value);
@@ -419,13 +419,13 @@ export function ClientsPage() {
       const subtitle = `${dateNote} | ${searchNote}`;
       const today = localDateKey(new Date()) || 'today';
       const dateRange = exportAllRecords ? 'all-dates' : `${exportStartDate}_to_${exportEndDate}`;
-      const fileName = `customer-records_${dateRange}_${today}.${exportFormat === 'excel' ? 'xlsx' : 'pdf'}`;
+      const fileName = `customer-records_${dateRange}_${today}.${exportFormat === 'excel' ? 'xlsx' : 'csv'}`;
 
       if (exportFormat === 'excel') exportCustomerRecordsToExcel(rows, subtitle, fileName);
-      else exportCustomerRecordsToPdf(rows, subtitle, fileName);
+      else exportCustomerRecordsToCsv(rows, subtitle, fileName);
 
       setExportDialogOpen(false);
-      setNotice(`Exported ${rows.length} customer ${rows.length === 1 ? 'record' : 'records'} to ${exportFormat === 'excel' ? 'Excel' : 'PDF'}.`);
+      setNotice(`Exported ${rows.length} customer ${rows.length === 1 ? 'record' : 'records'} to ${exportFormat === 'excel' ? 'Excel' : 'CSV'}.`);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Unable to export customer records. Please try again.');
     } finally {
@@ -446,8 +446,8 @@ export function ClientsPage() {
           <button type="button" onClick={() => openExportDialog('excel')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] hover:bg-[#E4F8FC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Export to Excel
           </button>
-          <button type="button" onClick={() => openExportDialog('pdf')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
-            <FileText className="h-4 w-4" aria-hidden="true" />Export to PDF
+          <button type="button" onClick={() => openExportDialog('csv')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
+            <FileText className="h-4 w-4" aria-hidden="true" />Export to CSV
           </button>
         </div>
       </div>
@@ -852,14 +852,14 @@ export function ClientsPage() {
                 </div>
               )}
               <p className="rounded-xl bg-[#F5FAFC] px-3.5 py-3 text-xs leading-5 text-[#667982]">
-                File format: <strong className="text-[#26383F]">{exportFormat === 'excel' ? 'Excel workbook (.xlsx)' : 'PDF document (.pdf)'}</strong>.
+                File format: <strong className="text-[#26383F]">{exportFormat === 'excel' ? 'Excel workbook (.xlsx)' : 'CSV file (.csv)'}</strong>.
                 {search.trim() && <> Search applied: <strong className="break-all text-[#26383F]">{search.trim()}</strong>.</>}
               </p>
             </div>
             <footer className="flex flex-col-reverse gap-2 border-t border-[#DCE8ED] px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
               <button type="button" onClick={() => setExportDialogOpen(false)} disabled={exportingRecords} className="min-h-11 rounded-xl border border-[#DCE8ED] px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] disabled:opacity-50">Cancel</button>
               <button type="submit" disabled={exportingRecords} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#087fa1] px-4 text-sm font-semibold text-white hover:bg-[#076d89] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] disabled:opacity-60">
-                {exportingRecords ? <span className="animate-pulse">Preparing export…</span> : <><Download className="h-4 w-4" aria-hidden="true" />Export to {exportFormat === 'excel' ? 'Excel' : 'PDF'}</>}
+                {exportingRecords ? <span className="animate-pulse">Preparing export…</span> : <><Download className="h-4 w-4" aria-hidden="true" />Export to {exportFormat === 'excel' ? 'Excel' : 'CSV'}</>}
               </button>
             </footer>
           </form>
