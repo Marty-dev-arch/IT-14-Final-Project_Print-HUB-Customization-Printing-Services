@@ -374,7 +374,7 @@ export function PublicLayout() {
                   key={item.to}
                   to={item.to}
                   end={item.to === '/'}
-                  className="public-primary-link rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
+                  className="rounded-lg px-3 py-1.5 text-[15px] font-medium text-[#525252] transition-colors hover:bg-[#F3F4F6] hover:text-black"
                 >
                   {t(item.label)}
                 </NavLink>
