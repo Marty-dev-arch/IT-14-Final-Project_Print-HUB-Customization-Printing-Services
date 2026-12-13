@@ -97,7 +97,7 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
   const pageItems = getPageItems(currentPage, pageCount);
 
   return (
-    <section aria-labelledby={`service-reviews-title-${serviceId}`} className="mt-8 border-t border-[#eeeeee] pt-6">
+    <section aria-labelledby={`service-reviews-title-${serviceId}`} className="mt-8 w-full min-w-0 border-t border-[#eeeeee] pt-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-medium text-[#788991]">{t('Customer feedback')}</p>
@@ -137,9 +137,9 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
             {t('Showing')} {filteredReviews.length} {t('of')} {reviews.length} {t(reviews.length === 1 ? 'review' : 'reviews')}
           </p>
         </div>
-        {visibleReviews.length ? <ul className="mt-3 grid gap-3">
+        {visibleReviews.length ? <ul className="mt-3 grid w-full min-w-0 grid-cols-1 gap-3">
           {visibleReviews.map((review) => (
-            <li key={review.id} className="rounded-2xl border border-[#e6e6e6] bg-white p-4 sm:p-5">
+            <li key={review.id} className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#e6e6e6] bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   {review.authorAvatarUrl ? (
@@ -163,7 +163,7 @@ export function ServiceReviewsSection({ serviceId }: { serviceId: string }) {
                   <time dateTime={review.createdAt} className="mt-1 block text-[11px] text-[#819098]">{formatReviewDate(review.createdAt, language)}</time>
                 </div>
               </div>
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-[#425761]">{review.reviewText}</p>
+              <p className="mt-3 min-w-0 whitespace-pre-wrap text-sm leading-6 text-[#425761] [overflow-wrap:anywhere]">{review.reviewText}</p>
               {review.photoUrls.length > 0 && <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {review.photoUrls.map((photoUrl, index) => <li key={`${review.id}-photo-${index}`}>
                   <a href={photoUrl} target="_blank" rel="noreferrer" aria-label={`${t('Open customer review photo')} ${index + 1}`} className="block overflow-hidden rounded-xl border border-[#dce7eb] bg-[#f5fafc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#159ac0]">
