@@ -47,15 +47,10 @@ export function getPreviewTextureAnisotropy() {
   return lowEnd ? 2 : 4;
 }
 
-/** Keep the image preview on devices that would struggle with WebGL or need data savings. */
+/** Use the static preview only when the browser has no WebGL API at all. */
 export function shouldUseStaticPreview() {
-  const nav = navigator as NavigatorWithDeviceHints;
-  const veryLowMemory = nav.deviceMemory !== undefined && nav.deviceMemory <= 1;
-  const constrainedDevice = nav.deviceMemory !== undefined
-    && nav.deviceMemory <= 2
-    && nav.hardwareConcurrency !== undefined
-    && nav.hardwareConcurrency <= 4;
-  return Boolean(nav.connection?.saveData || veryLowMemory || constrainedDevice);
+  return typeof WebGLRenderingContext === 'undefined'
+    && typeof WebGL2RenderingContext === 'undefined';
 }
 
 /**

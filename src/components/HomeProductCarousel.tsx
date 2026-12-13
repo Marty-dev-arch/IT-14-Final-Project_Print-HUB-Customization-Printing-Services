@@ -3,10 +3,20 @@ import { ArrowLeft, ArrowRight, Layers } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../context/AppStoreContext';
 import type { ChatDraftPayload } from '../types/domain';
+import { shouldUseStaticPreview } from './threePreviewPerformance';
 import './home-product-carousel.css';
 
 const SLIDES = ['Quaff Mug - Customize', 'A4 Sintra board', 'Custom photo keychain', 'Clear acrylic keychain', 'Personalized acrylic magnet', 'Flexible magnetic sheet', 'Custom bamboo hairbrush', 'More Services'] as const;
 const SLIDE_KEYS = ['mug', 'board', 'keychain', 'clear-keychain', 'magnet', 'flexible-sheet', 'bamboo-hairbrush', 'more-services'] as const;
+let defaultMugArtworkPreload: HTMLImageElement | undefined;
+
+function preloadDefaultMugArtwork() {
+  if (defaultMugArtworkPreload) return;
+  defaultMugArtworkPreload = new Image();
+  defaultMugArtworkPreload.decoding = 'async';
+  defaultMugArtworkPreload.fetchPriority = 'high';
+  defaultMugArtworkPreload.src = '/products/mug-default-artwork.webp';
+}
 
 function getSlidePosition(index: number, activeSlide: number) {
   const offset = index - activeSlide;
@@ -42,7 +52,7 @@ export function HomeProductCarousel() {
   const [isDraggingProduct, setIsDraggingProduct] = useState(false);
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
   const [isCarouselVisible, setIsCarouselVisible] = useState(false);
-  const [isPreviewRequested, setIsPreviewRequested] = useState(false);
+  const [preloadAdjacentPreviews, setPreloadAdjacentPreviews] = useState(false);
   const carouselRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
@@ -56,7 +66,9 @@ export function HomeProductCarousel() {
     }
 
     const visibilityObserver = new IntersectionObserver((entries) => {
-      setIsCarouselVisible(entries.some((entry) => entry.isIntersecting));
+      const isVisible = entries.some((entry) => entry.isIntersecting);
+      if (isVisible && !shouldUseStaticPreview()) preloadDefaultMugArtwork();
+      setIsCarouselVisible(isVisible);
     }, { threshold: 0.01 });
 
     visibilityObserver.observe(carousel);
@@ -64,6 +76,19 @@ export function HomeProductCarousel() {
       visibilityObserver.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (isCarouselVisible && activeSlide === 0 && !shouldUseStaticPreview()) preloadDefaultMugArtwork();
+  }, [activeSlide, isCarouselVisible]);
+
+  useEffect(() => {
+    setPreloadAdjacentPreviews(false);
+    if (!isCarouselVisible || shouldUseStaticPreview()) return;
+
+    // Let the active product's code, artwork, and first frame get priority.
+    const timeout = window.setTimeout(() => setPreloadAdjacentPreviews(true), 1000);
+    return () => window.clearTimeout(timeout);
+  }, [activeSlide, isCarouselVisible]);
 
   const openRequestForm = useCallback((serviceId: string, draft: ChatDraftPayload) => {
     const requestState = { serviceId, draft };
@@ -108,12 +133,10 @@ export function HomeProductCarousel() {
     if (event.key === 'ArrowLeft') {
       if (activeSlide === 0) return;
       event.preventDefault();
-      setIsPreviewRequested(true);
       setActiveSlide((slide) => Math.max(0, slide - 1));
     } else if (event.key === 'ArrowRight') {
       if (activeSlide === SLIDES.length - 1) return;
       event.preventDefault();
-      setIsPreviewRequested(true);
       setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1));
     }
   };
@@ -122,8 +145,9 @@ export function HomeProductCarousel() {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
     setActiveSlide(index);
   };
-  const requestPreview = () => setIsPreviewRequested(true);
-  const shouldRenderPreview = (index: number) => isCarouselVisible && isPreviewRequested && index === activeSlide;
+  const canUsePreview = !shouldUseStaticPreview();
+  const shouldRenderPreview = (index: number) => isCarouselVisible && canUsePreview && index === activeSlide;
+  const shouldPreloadPreview = (index: number) => isCarouselVisible && canUsePreview && preloadAdjacentPreviews && Math.abs(index - activeSlide) === 1;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
   return (
@@ -133,8 +157,6 @@ export function HomeProductCarousel() {
       aria-label="Featured product carousel"
       aria-roledescription="carousel"
       onKeyDown={handleKeyDown}
-      onPointerEnter={requestPreview}
-      onFocusCapture={requestPreview}
     >
         <article
           className="home-product-carousel__slide home-product-carousel__slide--mug"
@@ -149,7 +171,7 @@ export function HomeProductCarousel() {
             <MugProductCard
               active={activeSlide === 0}
               renderPreview={shouldRenderPreview(0)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(0)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleMugRequest}
               requestButtonLabel={requestButtonLabel}
@@ -169,7 +191,7 @@ export function HomeProductCarousel() {
             <SintraProductCard
               active={activeSlide === 1}
               renderPreview={shouldRenderPreview(1)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(1)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleSintraRequest}
               requestButtonLabel={requestButtonLabel}
@@ -189,7 +211,7 @@ export function HomeProductCarousel() {
             <PhotoKeychainProductCard
               active={activeSlide === 2}
               renderPreview={shouldRenderPreview(2)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(2)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -209,7 +231,7 @@ export function HomeProductCarousel() {
             <ClearAcrylicKeychainProductCard
               active={activeSlide === 3}
               renderPreview={shouldRenderPreview(3)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(3)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleClearAcrylicKeychainRequest}
               requestButtonLabel={requestButtonLabel}
@@ -229,7 +251,7 @@ export function HomeProductCarousel() {
             <AcrylicMagnetProductCard
               active={activeSlide === 4}
               renderPreview={shouldRenderPreview(4)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(4)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleAcrylicMagnetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -249,7 +271,7 @@ export function HomeProductCarousel() {
             <FlexibleMagneticSheetProductCard
               active={activeSlide === 5}
               renderPreview={shouldRenderPreview(5)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(5)}
               onDraggingChange={setIsDraggingProduct}
               onRequest={handleFlexibleMagneticSheetRequest}
               requestButtonLabel={requestButtonLabel}
@@ -269,7 +291,7 @@ export function HomeProductCarousel() {
             <BambooHairbrushProductCard
               active={activeSlide === 6}
               renderPreview={shouldRenderPreview(6)}
-              preloadPreview={false}
+              preloadPreview={shouldPreloadPreview(6)}
               onDraggingChange={setIsDraggingProduct}
               onAdjustingChange={setIsAdjustingProduct}
               onRequest={handleBambooHairbrushRequest}

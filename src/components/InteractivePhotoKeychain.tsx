@@ -844,6 +844,7 @@ export function InteractivePhotoKeychain({
       stage.dataset.webgl = 'deferred';
       return;
     }
+    stage.dataset.webgl = 'loading';
     if (shouldUseStaticPreview()) {
       stage.dataset.webgl = 'unavailable';
       return;
@@ -861,7 +862,6 @@ export function InteractivePhotoKeychain({
       return;
     }
 
-    stage.dataset.webgl = 'ready';
     renderer.setPixelRatio(getInitialPreviewPixelRatio(2.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -954,6 +954,7 @@ export function InteractivePhotoKeychain({
       if (Math.abs(deltaX) < 0.001) keychain.group.rotation.x = targetRef.current.x;
       if (Math.abs(deltaY) < 0.001) keychain.group.rotation.y = targetRef.current.y;
       renderer.render(scene, camera);
+      stage.dataset.webgl = 'ready';
       return Math.abs(deltaX) >= 0.001 || Math.abs(deltaY) >= 0.001;
     });
     invalidatePreviewRef.current = scheduler.invalidate;
@@ -1117,7 +1118,7 @@ export function InteractivePhotoKeychain({
       aria-disabled={!active}
       tabIndex={active ? 0 : -1}
     >
-      <div className="interactive-keychain__stage" ref={stageRef} />
+      <div className="interactive-keychain__stage" ref={stageRef} data-webgl={renderPreview ? 'loading' : 'deferred'} />
       <div className="interactive-keychain__fallback" aria-hidden="true">
         <img
           src={modelVariant === 'flexible-sheet' || modelVariant === 'acrylic-magnet' ? '/services/refrigerator-magnets.jpg' : '/services/custom-keychains.jpg'}

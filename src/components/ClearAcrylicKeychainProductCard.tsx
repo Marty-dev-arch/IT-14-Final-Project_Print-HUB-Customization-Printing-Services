@@ -54,7 +54,7 @@ export function ClearAcrylicKeychainProductCard({
     <article className="keychain-product-card clear-acrylic-keychain-product-card" aria-label="Clear acrylic photo keychain product card">
       <div className="keychain-product-card__preview-wrap clear-acrylic-keychain-product-card__preview-wrap">
         {previewStatus === 'ready' ? (
-          <Suspense fallback={<ThreePreviewPlaceholder loading imageSrc="/services/custom-keychains.jpg" />}>
+          <Suspense fallback={<ThreePreviewPlaceholder loading imageSrc="/services/custom-keychains.jpg" fallbackOnlyOnError />}>
             <InteractiveClearAcrylicKeychain
               active={active}
               renderPreview={renderPreview}
@@ -64,7 +64,7 @@ export function ClearAcrylicKeychainProductCard({
               onDraggingChange={onDraggingChange}
             />
           </Suspense>
-        ) : <ThreePreviewPlaceholder loading={previewStatus === 'loading'} error={previewStatus === 'error'} imageSrc="/services/custom-keychains.jpg" />}
+        ) : <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/services/custom-keychains.jpg" fallbackOnlyOnError={renderPreview} />}
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>

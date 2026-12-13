@@ -373,6 +373,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       stage.dataset.webgl = 'deferred';
       return;
     }
+    stage.dataset.webgl = 'loading';
     if (shouldUseStaticPreview()) {
       stage.dataset.webgl = 'unavailable';
       return;
@@ -386,7 +387,6 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       return;
     }
 
-    stage.dataset.webgl = 'ready';
     renderer.setPixelRatio(getInitialPreviewPixelRatio(2.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -461,6 +461,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       if (Math.abs(deltaX) < 0.001) model.group.rotation.x = targetRef.current.x;
       if (Math.abs(deltaY) < 0.001) model.group.rotation.y = targetRef.current.y;
       renderer.render(scene, camera);
+      stage.dataset.webgl = 'ready';
       return Math.abs(deltaX) >= 0.001 || Math.abs(deltaY) >= 0.001;
     });
     invalidatePreviewRef.current = scheduler.invalidate;
@@ -575,7 +576,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       aria-disabled={!active}
       tabIndex={active ? 0 : -1}
     >
-      <div className="interactive-bamboo-brush__stage" ref={stageRef} />
+      <div className="interactive-bamboo-brush__stage" ref={stageRef} data-webgl={renderPreview ? 'loading' : 'deferred'} />
       <div className="interactive-bamboo-brush__fallback" aria-hidden="true">
         <img src="/products/laser-engraving-hair-brush.jpg" alt="" loading="lazy" decoding="async" />
         <span>3D bamboo hairbrush preview unavailable in this browser.</span>

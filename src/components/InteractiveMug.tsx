@@ -210,6 +210,7 @@ export function InteractiveMug({
       stage.dataset.webgl = 'deferred';
       return;
     }
+    stage.dataset.webgl = 'loading';
     if (shouldUseStaticPreview()) {
       stage.dataset.webgl = 'unavailable';
       return;
@@ -227,7 +228,6 @@ export function InteractiveMug({
       return;
     }
 
-    stage.dataset.webgl = 'ready';
     renderer.setPixelRatio(getInitialPreviewPixelRatio(1.8));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -314,6 +314,7 @@ export function InteractiveMug({
       if (Math.abs(deltaX) < 0.001) mug.rotation.x = targetRef.current.x;
       if (Math.abs(deltaY) < 0.001) mug.rotation.y = targetRef.current.y;
       renderer.render(scene, camera);
+      stage.dataset.webgl = 'ready';
       return Math.abs(deltaX) >= 0.001 || Math.abs(deltaY) >= 0.001;
     });
     invalidatePreviewRef.current = scheduler.invalidate;
@@ -447,7 +448,7 @@ export function InteractiveMug({
       aria-disabled={!active}
       tabIndex={active ? 0 : -1}
     >
-      <div className="interactive-mug__stage" ref={stageRef} />
+      <div className="interactive-mug__stage" ref={stageRef} data-webgl={renderPreview ? 'loading' : 'deferred'} />
       <div className="interactive-mug__fallback" aria-hidden="true">
         <img src="/products/mug-no-box.png" alt="" loading="lazy" decoding="async" />
         <span>3D preview unavailable in this browser.</span>
