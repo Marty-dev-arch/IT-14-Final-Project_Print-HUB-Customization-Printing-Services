@@ -30,7 +30,7 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<MugPreviewCaptureRef['current']>(null);
-  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveMug);
+  const previewStatus = useDeferredPreview(renderPreview, preloadPreview, loadInteractiveMug);
 
   const requestMug = () => {
     const preview = previewCaptureRef.current?.();
@@ -61,7 +61,7 @@ export function MugProductCard({ active, renderPreview, preloadPreview, onDraggi
             />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/products/mug-no-box.png" fallbackOnlyOnError={renderPreview} />
+          <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/products/mug-no-box.png" fallbackOnlyOnError />
         )}
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate

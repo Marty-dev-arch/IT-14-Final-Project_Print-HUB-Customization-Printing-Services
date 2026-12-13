@@ -34,7 +34,7 @@ export function ClearAcrylicKeychainProductCard({
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
-  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveClearAcrylicKeychain);
+  const previewStatus = useDeferredPreview(renderPreview, preloadPreview, loadInteractiveClearAcrylicKeychain);
 
   const requestKeychain = () => {
     const preview = previewCaptureRef.current?.();
@@ -64,7 +64,7 @@ export function ClearAcrylicKeychainProductCard({
               onDraggingChange={onDraggingChange}
             />
           </Suspense>
-        ) : <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/services/custom-keychains.jpg" fallbackOnlyOnError={renderPreview} />}
+        ) : <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/services/custom-keychains.jpg" fallbackOnlyOnError />}
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>

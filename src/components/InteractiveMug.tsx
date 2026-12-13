@@ -1,7 +1,7 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
-import { createPreviewRenderScheduler, disposePreviewRenderer, getInitialPreviewPixelRatio, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
+import { applyPreviewQuality, createPreviewRenderScheduler, disposePreviewRenderer, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
 
 export interface MugPreviewCaptureRef {
   current: (() => string | undefined) | null;
@@ -228,11 +228,11 @@ export function InteractiveMug({
       return;
     }
 
-    renderer.setPixelRatio(getInitialPreviewPixelRatio(1.8));
+    applyPreviewQuality(renderer, stage, 1.8, active);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = active;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setClearColor(0x000000, 0);
     renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -339,6 +339,14 @@ export function InteractiveMug({
   }, [previewCaptureRef, renderPreview]);
 
   useEffect(() => {
+    const renderer = rendererRef.current;
+    const stage = stageRef.current;
+    if (!renderer || !stage) return;
+    applyPreviewQuality(renderer, stage, 1.8, active);
+    invalidatePreviewRef.current?.();
+  }, [active]);
+
+  useEffect(() => {
     const material = printMaterialRef.current;
     if (!material) return;
 
@@ -433,6 +441,7 @@ export function InteractiveMug({
       onPointerCancel={handlePointerCancel}
       onLostPointerCapture={handleLostPointerCapture}
       onKeyDown={(event) => {
+        if (!active) return;
         const step = 0.16;
         if (event.key === 'ArrowLeft') targetRef.current.y -= step;
         else if (event.key === 'ArrowRight') targetRef.current.y += step;

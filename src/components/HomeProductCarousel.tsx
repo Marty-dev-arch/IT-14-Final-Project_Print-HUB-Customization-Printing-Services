@@ -53,7 +53,9 @@ export function HomeProductCarousel() {
   const [isAdjustingProduct, setIsAdjustingProduct] = useState(false);
   const [isCarouselVisible, setIsCarouselVisible] = useState(false);
   const [preloadAdjacentPreviews, setPreloadAdjacentPreviews] = useState(false);
+  const [visibleSlideIndices, setVisibleSlideIndices] = useState<Set<number>>(() => new Set());
   const carouselRef = useRef<HTMLElement | null>(null);
+  const slideRemovalTimersRef = useRef<Map<number, number>>(new Map());
   const navigate = useNavigate();
   const { customerSession } = useAppStore();
 
@@ -62,6 +64,7 @@ export function HomeProductCarousel() {
     if (!carousel) return;
     if (typeof IntersectionObserver === 'undefined') {
       setIsCarouselVisible(true);
+      setVisibleSlideIndices(new Set([0, 1, 2, 3, 4, 5, 6]));
       return;
     }
 
@@ -71,9 +74,43 @@ export function HomeProductCarousel() {
       setIsCarouselVisible(isVisible);
     }, { threshold: 0.01 });
 
+    const slideObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const index = Number((entry.target as HTMLElement).dataset.carouselIndex);
+        if (!Number.isInteger(index)) continue;
+        const shouldBeVisible = entry.isIntersecting && entry.intersectionRatio > 0;
+        const pendingRemoval = slideRemovalTimersRef.current.get(index);
+        if (pendingRemoval !== undefined) {
+          window.clearTimeout(pendingRemoval);
+          slideRemovalTimersRef.current.delete(index);
+        }
+
+        if (shouldBeVisible) {
+          setVisibleSlideIndices((current) => current.has(index) ? current : new Set(current).add(index));
+          continue;
+        }
+
+        // Keep the outgoing 3D scene alive while its card finishes the stack animation.
+        const timeout = window.setTimeout(() => {
+          slideRemovalTimersRef.current.delete(index);
+          setVisibleSlideIndices((current) => {
+            if (!current.has(index)) return current;
+            const next = new Set(current);
+            next.delete(index);
+            return next;
+          });
+        }, 650);
+        slideRemovalTimersRef.current.set(index, timeout);
+      }
+    }, { threshold: 0.001, rootMargin: '0px 120px' });
+
+    carousel.querySelectorAll<HTMLElement>('[data-carousel-index]').forEach((slide) => slideObserver.observe(slide));
     visibilityObserver.observe(carousel);
     return () => {
       visibilityObserver.disconnect();
+      slideObserver.disconnect();
+      slideRemovalTimersRef.current.forEach((timeout) => window.clearTimeout(timeout));
+      slideRemovalTimersRef.current.clear();
     };
   }, []);
 
@@ -127,26 +164,41 @@ export function HomeProductCarousel() {
     openRequestForm('laser-engraving', draft);
   }, [openRequestForm]);
 
+  const transitionToSlide = (index: number) => {
+    const nextIndex = Math.max(0, Math.min(SLIDES.length - 1, index));
+    if (nextIndex === activeSlide) return;
+
+    // Keep both renderers mounted until IntersectionObserver confirms the transition settled.
+    setVisibleSlideIndices((current) => {
+      if (current.has(activeSlide) && current.has(nextIndex)) return current;
+      const next = new Set(current);
+      next.add(activeSlide);
+      next.add(nextIndex);
+      return next;
+    });
+    setActiveSlide(nextIndex);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).closest('.interactive-board, .interactive-mug, .interactive-keychain, .interactive-magnetic-sheet, .interactive-bamboo-brush, input, select, textarea, button, [contenteditable="true"]')) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'ArrowLeft') {
       if (activeSlide === 0) return;
       event.preventDefault();
-      setActiveSlide((slide) => Math.max(0, slide - 1));
+      transitionToSlide(activeSlide - 1);
     } else if (event.key === 'ArrowRight') {
       if (activeSlide === SLIDES.length - 1) return;
       event.preventDefault();
-      setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1));
+      transitionToSlide(activeSlide + 1);
     }
   };
 
   const selectAdjacentSlide = (index: number) => {
     if (isDraggingProduct || isAdjustingProduct || Math.abs(index - activeSlide) !== 1) return;
-    setActiveSlide(index);
+    transitionToSlide(index);
   };
   const canUsePreview = !shouldUseStaticPreview();
-  const shouldRenderPreview = (index: number) => isCarouselVisible && canUsePreview && index === activeSlide;
+  const shouldRenderPreview = (index: number) => isCarouselVisible && canUsePreview && (index === activeSlide || visibleSlideIndices.has(index));
   const shouldPreloadPreview = (index: number) => isCarouselVisible && canUsePreview && preloadAdjacentPreviews && Math.abs(index - activeSlide) === 1;
   const requestButtonLabel = customerSession ? 'Request Now' : 'Sign Up';
 
@@ -160,6 +212,7 @@ export function HomeProductCarousel() {
     >
         <article
           className="home-product-carousel__slide home-product-carousel__slide--mug"
+          data-carousel-index={0}
           {...getSlidePosition(0, activeSlide)}
           onClick={() => selectAdjacentSlide(0)}
           role="group"
@@ -180,6 +233,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--board"
+          data-carousel-index={1}
           {...getSlidePosition(1, activeSlide)}
           onClick={() => selectAdjacentSlide(1)}
           role="group"
@@ -200,6 +254,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--keychain"
+          data-carousel-index={2}
           {...getSlidePosition(2, activeSlide)}
           onClick={() => selectAdjacentSlide(2)}
           role="group"
@@ -220,6 +275,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--clear-keychain"
+          data-carousel-index={3}
           {...getSlidePosition(3, activeSlide)}
           onClick={() => selectAdjacentSlide(3)}
           role="group"
@@ -240,6 +296,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--magnet"
+          data-carousel-index={4}
           {...getSlidePosition(4, activeSlide)}
           onClick={() => selectAdjacentSlide(4)}
           role="group"
@@ -260,6 +317,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--flexible-sheet"
+          data-carousel-index={5}
           {...getSlidePosition(5, activeSlide)}
           onClick={() => selectAdjacentSlide(5)}
           role="group"
@@ -280,6 +338,7 @@ export function HomeProductCarousel() {
         </article>
         <article
           className="home-product-carousel__slide home-product-carousel__slide--bamboo-hairbrush"
+          data-carousel-index={6}
           {...getSlidePosition(6, activeSlide)}
           onClick={() => selectAdjacentSlide(6)}
           role="group"
@@ -348,7 +407,7 @@ export function HomeProductCarousel() {
         <button
           type="button"
           className="home-product-carousel__arrow home-product-carousel__arrow--previous"
-          onClick={() => setActiveSlide((slide) => Math.max(0, slide - 1))}
+          onClick={() => transitionToSlide(activeSlide - 1)}
           disabled={isDraggingProduct || isAdjustingProduct || activeSlide === 0}
           aria-label={`Previous product: ${SLIDES[Math.max(0, activeSlide - 1)]}`}
         >
@@ -357,7 +416,7 @@ export function HomeProductCarousel() {
         <button
           type="button"
           className="home-product-carousel__arrow home-product-carousel__arrow--next"
-          onClick={() => setActiveSlide((slide) => Math.min(SLIDES.length - 1, slide + 1))}
+          onClick={() => transitionToSlide(activeSlide + 1)}
           disabled={isDraggingProduct || isAdjustingProduct || activeSlide === SLIDES.length - 1}
           aria-label={`Next product: ${SLIDES[Math.min(SLIDES.length - 1, activeSlide + 1)]}`}
         >
@@ -369,7 +428,7 @@ export function HomeProductCarousel() {
             key={name}
             type="button"
             className={`home-product-carousel__dot ${activeSlide === index ? 'is-active' : ''}`}
-            onClick={() => setActiveSlide(index)}
+            onClick={() => transitionToSlide(index)}
             disabled={isDraggingProduct || isAdjustingProduct}
             aria-label={`Show ${name}`}
             aria-current={activeSlide === index ? 'true' : undefined}

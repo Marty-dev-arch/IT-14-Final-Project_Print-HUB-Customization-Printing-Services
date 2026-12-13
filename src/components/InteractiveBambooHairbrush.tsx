@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { BambooHairbrushEngraving, BambooHairbrushPlacement } from './BambooHairbrushTypes';
-import { createPreviewRenderScheduler, disposePreviewRenderer, getInitialPreviewPixelRatio, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
+import { applyPreviewQuality, createPreviewRenderScheduler, disposePreviewRenderer, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
 
 interface InteractiveBambooHairbrushProps {
   active: boolean;
@@ -387,11 +387,11 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       return;
     }
 
-    renderer.setPixelRatio(getInitialPreviewPixelRatio(2.25));
+    applyPreviewQuality(renderer, stage, 2.25, active);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = active;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x000000, 0);
     renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -482,6 +482,14 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       renderer.domElement.remove();
     };
   }, [renderPreview]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const stage = stageRef.current;
+    if (!renderer || !stage) return;
+    applyPreviewQuality(renderer, stage, 2.25, active);
+    invalidatePreviewRef.current?.();
+  }, [active]);
 
   useEffect(() => {
     const materials = engravingMaterialsRef.current;

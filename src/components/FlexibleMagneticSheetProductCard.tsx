@@ -34,7 +34,7 @@ export function FlexibleMagneticSheetProductCard({
   const [artwork, setArtwork] = useState<string | null>(null);
   const [adjustment, setAdjustment] = useState(DEFAULT_ADJUSTMENT);
   const previewCaptureRef = useRef<KeychainPreviewCaptureRef['current']>(null);
-  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveFlexibleMagneticSheet);
+  const previewStatus = useDeferredPreview(renderPreview, preloadPreview, loadInteractiveFlexibleMagneticSheet);
 
   const requestMagneticSheet = () => {
     const preview = previewCaptureRef.current?.();
@@ -63,7 +63,7 @@ export function FlexibleMagneticSheetProductCard({
               onDraggingChange={onDraggingChange}
             />
           </Suspense>
-        ) : <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/services/refrigerator-magnets.jpg" fallbackOnlyOnError={renderPreview} />}
+        ) : <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/services/refrigerator-magnets.jpg" fallbackOnlyOnError />}
         <span className="mug-product-card__drag-hint" aria-hidden="true">
           Drag to rotate
         </span>

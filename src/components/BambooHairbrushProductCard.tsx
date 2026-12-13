@@ -48,7 +48,7 @@ export function BambooHairbrushProductCard({
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
-  const previewStatus = useDeferredPreview(active && renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
+  const previewStatus = useDeferredPreview(renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
@@ -71,7 +71,7 @@ export function BambooHairbrushProductCard({
             <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
           </Suspense>
         ) : (
-          <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/products/laser-engraving-hair-brush.jpg" fallbackOnlyOnError={renderPreview} />
+          <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/products/laser-engraving-hair-brush.jpg" fallbackOnlyOnError />
         )}
         <span className="mug-product-card__drag-hint" aria-hidden="true">Drag to rotate</span>
 

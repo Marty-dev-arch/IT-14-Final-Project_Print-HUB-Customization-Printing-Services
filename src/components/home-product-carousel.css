@@ -788,24 +788,6 @@
   display: grid;
 }
 
-.interactive-mug__stage[data-webgl='deferred'] ~ .interactive-mug__fallback {
-  inset: 0;
-  display: grid;
-  border: 0;
-  background: radial-gradient(ellipse at center, rgb(255 255 255 / 92%), rgb(242 247 246 / 72%));
-  color: transparent;
-}
-
-.interactive-mug__stage[data-webgl='deferred'] ~ .interactive-mug__fallback img {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-
-.interactive-mug__stage[data-webgl='deferred'] ~ .interactive-mug__fallback span {
-  display: none;
-}
-
 .interactive-board {
   position: absolute;
   inset: 0;
@@ -856,24 +838,6 @@
   display: grid;
 }
 
-.interactive-board__stage[data-webgl='deferred'] ~ .interactive-board__fallback {
-  inset: 0;
-  display: grid;
-  border: 0;
-  background: radial-gradient(ellipse at center, rgb(255 255 255 / 92%), rgb(242 247 246 / 72%));
-  color: transparent;
-}
-
-.interactive-board__stage[data-webgl='deferred'] ~ .interactive-board__fallback img {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-
-.interactive-board__stage[data-webgl='deferred'] ~ .interactive-board__fallback span {
-  display: none;
-}
-
 .interactive-keychain {
   position: absolute;
   inset: 0;
@@ -922,24 +886,6 @@
 
 .interactive-keychain__stage[data-webgl='unavailable'] ~ .interactive-keychain__fallback {
   display: grid;
-}
-
-.interactive-keychain__stage[data-webgl='deferred'] ~ .interactive-keychain__fallback {
-  inset: 0;
-  display: grid;
-  border: 0;
-  background: radial-gradient(ellipse at center, rgb(255 255 255 / 92%), rgb(242 247 246 / 72%));
-  color: transparent;
-}
-
-.interactive-keychain__stage[data-webgl='deferred'] ~ .interactive-keychain__fallback img {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-
-.interactive-keychain__stage[data-webgl='deferred'] ~ .interactive-keychain__fallback span {
-  display: none;
 }
 
 .mug-product-card__preview-label,
@@ -1243,24 +1189,6 @@
 
 .interactive-bamboo-brush__stage[data-webgl='unavailable'] ~ .interactive-bamboo-brush__fallback {
   display: grid;
-}
-
-.interactive-bamboo-brush__stage[data-webgl='deferred'] ~ .interactive-bamboo-brush__fallback {
-  inset: 0;
-  display: grid;
-  border: 0;
-  background: radial-gradient(ellipse at center, rgb(255 255 255 / 92%), rgb(242 247 246 / 72%));
-  color: transparent;
-}
-
-.interactive-bamboo-brush__stage[data-webgl='deferred'] ~ .interactive-bamboo-brush__fallback img {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-
-.interactive-bamboo-brush__stage[data-webgl='deferred'] ~ .interactive-bamboo-brush__fallback span {
-  display: none;
 }
 
 .keychain-product-card__specs {

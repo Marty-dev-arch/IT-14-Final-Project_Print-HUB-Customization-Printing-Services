@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import type { MugArtworkAdjustment } from './MugArtworkControls';
-import { createPreviewRenderScheduler, disposePreviewRenderer, getInitialPreviewPixelRatio, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
+import { applyPreviewQuality, createPreviewRenderScheduler, disposePreviewRenderer, getPreviewShadowMapSize, getPreviewTextureAnisotropy, shouldAntialiasPreview, shouldUseStaticPreview, type PreviewRenderScheduler } from './threePreviewPerformance';
 
 export type BoardOrientation = 'portrait' | 'landscape';
 
@@ -393,6 +393,7 @@ export function InteractiveSintraBoard({
   const holoSurfaceRef = useRef<THREE.Mesh | null>(null);
   const hasInitializedArtworkTextureRef = useRef(false);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const activeRef = useRef(active);
   const targetRef = useRef({ ...INITIAL_ROTATION });
   const invalidatePreviewRef = useRef<(() => void) | null>(null);
   const dragRef = useRef<BoardDrag | null>(null);
@@ -423,11 +424,11 @@ export function InteractiveSintraBoard({
       return;
     }
 
-    renderer.setPixelRatio(getInitialPreviewPixelRatio(1.8));
+    applyPreviewQuality(renderer, stage, 1.8, active);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = active;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x000000, 0);
     renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -520,7 +521,7 @@ export function InteractiveSintraBoard({
       board.group.rotation.y += deltaY * 0.18;
       if (Math.abs(deltaX) < 0.001) board.group.rotation.x = targetRef.current.x;
       if (Math.abs(deltaY) < 0.001) board.group.rotation.y = targetRef.current.y;
-      const animatingHologram = board.holoSurface.visible;
+      const animatingHologram = activeRef.current && board.holoSurface.visible;
       if (animatingHologram) {
         const timeUniform = board.holoMaterial.uniforms.uTime;
         if (timeUniform) timeUniform.value = time * 0.001;
@@ -549,6 +550,15 @@ export function InteractiveSintraBoard({
       renderer.domElement.remove();
     };
   }, [orientation, previewCaptureRef, renderPreview]);
+
+  useEffect(() => {
+    activeRef.current = active;
+    const renderer = rendererRef.current;
+    const stage = stageRef.current;
+    if (!renderer || !stage) return;
+    applyPreviewQuality(renderer, stage, 1.8, active);
+    invalidatePreviewRef.current?.();
+  }, [active]);
 
   useEffect(() => {
     const material = printMaterialRef.current;
