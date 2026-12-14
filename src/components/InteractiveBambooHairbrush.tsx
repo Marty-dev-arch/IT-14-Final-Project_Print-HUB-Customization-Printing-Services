@@ -7,6 +7,7 @@ interface InteractiveBambooHairbrushProps {
   active: boolean;
   renderPreview: boolean;
   engraving: BambooHairbrushEngraving;
+  previewCaptureRef?: { current: (() => string | undefined) | null };
   onDraggingChange: (dragging: boolean) => void;
 }
 
@@ -349,7 +350,7 @@ function disposeGroupResources(group: THREE.Group) {
   geometries.forEach((geometry) => geometry.dispose());
 }
 
-export function InteractiveBambooHairbrush({ active, renderPreview, engraving, onDraggingChange }: InteractiveBambooHairbrushProps) {
+export function InteractiveBambooHairbrush({ active, renderPreview, engraving, previewCaptureRef, onDraggingChange }: InteractiveBambooHairbrushProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const engravingMaterialsRef = useRef<EngravingMaterials | null>(null);
@@ -431,6 +432,19 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
     floor.receiveShadow = true;
     scene.add(floor);
 
+    if (previewCaptureRef) {
+      previewCaptureRef.current = () => {
+        try {
+          const currentRenderer = rendererRef.current;
+          if (!currentRenderer) return undefined;
+          currentRenderer.render(scene, camera);
+          return currentRenderer.domElement.toDataURL('image/png');
+        } catch {
+          return undefined;
+        }
+      };
+    }
+
     let animationFrame = 0;
     let hasRendered = false;
     const resize = () => {
@@ -468,6 +482,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       window.cancelAnimationFrame(animationFrame);
       cancelQualityRefinement();
       resizeObserver.disconnect();
+      if (previewCaptureRef) previewCaptureRef.current = null;
       rendererRef.current = null;
       engravingMaterialsRef.current = null;
       engravingMeshesRef.current = null;
@@ -477,7 +492,7 @@ export function InteractiveBambooHairbrush({ active, renderPreview, engraving, o
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [renderPreview]);
+  }, [previewCaptureRef, renderPreview]);
 
   useEffect(() => {
     const materials = engravingMaterialsRef.current;

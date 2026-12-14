@@ -1901,9 +1901,14 @@
   }
 
   .bamboo-hairbrush-product-card__actions {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px;
+    grid-template-columns: 1fr;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .bamboo-hairbrush-product-card__actions .mug-product-card__request {
+    width: 100%;
+    justify-self: stretch;
   }
 
   .mug-product-card__request {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Download, Eye, FileSpreadsheet, FileText, LockKeyhole, Pencil, Search, X } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, LockKeyhole, Pencil, Search, X } from 'lucide-react';
 import { AdminModal } from '../components/AdminModal';
 import { apiRequest, getCachedApiResponse, SERVICE_NAMES } from '../lib/api';
-import { exportCustomerRecordsToCsv, exportCustomerRecordsToExcel, type CustomerRecordExportOrderItem, type CustomerRecordExportRow } from '../lib/customerRecordExports';
+import { exportCustomerRecordsToExcel, type CustomerRecordExportOrderItem, type CustomerRecordExportRow } from '../lib/customerRecordExports';
 import { startVisiblePolling } from '../lib/visiblePolling';
 import type { ClientDetailProfile, ClientItem, InquiryItem } from '../types';
 
@@ -419,13 +419,12 @@ export function ClientsPage() {
       const subtitle = `${dateNote} | ${searchNote}`;
       const today = localDateKey(new Date()) || 'today';
       const dateRange = exportAllRecords ? 'all-dates' : `${exportStartDate}_to_${exportEndDate}`;
-      const fileName = `customer-records_${dateRange}_${today}.${exportFormat === 'excel' ? 'xlsx' : 'csv'}`;
+      const fileName = `customer-records_${dateRange}_${today}.xlsx`;
 
-      if (exportFormat === 'excel') exportCustomerRecordsToExcel(rows, subtitle, fileName);
-      else exportCustomerRecordsToCsv(rows, subtitle, fileName);
+      exportCustomerRecordsToExcel(rows, subtitle, fileName);
 
       setExportDialogOpen(false);
-      setNotice(`Exported ${rows.length} customer ${rows.length === 1 ? 'record' : 'records'} to ${exportFormat === 'excel' ? 'Excel' : 'CSV'}.`);
+      setNotice(`Exported ${rows.length} customer ${rows.length === 1 ? 'record' : 'records'} to Excel.`);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Unable to export customer records. Please try again.');
     } finally {
@@ -437,17 +436,11 @@ export function ClientsPage() {
 
   return (
     <div className="w-full space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#151515]">Customer Records</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#667982]">This section contains customers with at least one completed order. Open a record to review its completed-order history.</p>
-        </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <p className="max-w-2xl text-sm text-[#667982]">This section contains customers with at least one completed order. Open a record to review its completed-order history.</p>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button type="button" onClick={() => openExportDialog('excel')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#BFEAF4] bg-[#F0FBFD] px-4 text-sm font-semibold text-[#087fa1] hover:bg-[#E4F8FC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Export to Excel
-          </button>
-          <button type="button" onClick={() => openExportDialog('csv')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DCE8ED] bg-white px-4 text-sm font-semibold text-[#536F79] hover:bg-[#F5FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0799bf] sm:whitespace-nowrap">
-            <FileText className="h-4 w-4" aria-hidden="true" />Export to CSV
           </button>
         </div>
       </div>

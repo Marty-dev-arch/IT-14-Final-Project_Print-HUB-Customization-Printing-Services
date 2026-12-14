@@ -1279,6 +1279,35 @@ export function createAdminOpsRouter(store: BackendStore): Router {
   });
 
   router.delete(
+    '/inquiries',
+    requireAdminSession(store, {
+      minStage: 'mfa_verified',
+      allowedRoles: ['owner', 'admin'],
+      requireReauthMinutes: 5,
+    }),
+    async (req: AuthenticatedAdminRequest, res) => {
+      const all = await store.listInquiries();
+      const targets = all.filter((item) => item.serviceId !== 'General Inquiry');
+      let deletedCount = 0;
+      for (const item of targets) {
+        if (await store.deleteInquiry(item.id)) deletedCount += 1;
+      }
+      await store.appendActivityLog({
+        actorType: 'admin',
+        actorId: req.admin!.id,
+        actorIdentity: req.admin!.email,
+        category: 'inquiries',
+        action: 'INQUIRIES_DELETED_ALL',
+        description: `Deleted ${deletedCount} order request logs.`,
+        targetType: 'inquiry',
+        targetId: 'all-requests',
+        metadata: { deletedCount },
+      });
+      res.json({ deletedCount });
+    },
+  );
+
+  router.delete(
     '/inquiries/:id',
     requireAdminSession(store, {
       minStage: 'mfa_verified',
