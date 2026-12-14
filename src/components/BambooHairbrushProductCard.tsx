@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { BambooHairbrushEngravingControls } from './BambooHairbrushEngravingControls';
 import { ThreePreviewPlaceholder } from './ThreePreviewPlaceholder';
@@ -48,6 +48,7 @@ export function BambooHairbrushProductCard({
   const [engraving, setEngraving] = useState(INITIAL_ENGRAVING);
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const previewCaptureRef = useRef<(() => string | undefined) | null>(null);
   const previewStatus = useDeferredPreview(renderPreview, preloadPreview, loadInteractiveBambooHairbrush);
 
   const handleAdjustingChange = (adjusting: boolean) => {
@@ -56,8 +57,10 @@ export function BambooHairbrushProductCard({
   };
 
   const requestHairbrush = () => {
+    const preview = previewCaptureRef.current?.();
     onRequest({
       text: `Custom bamboo hairbrush — ₱150 each\nPersonalized laser engraving · Made to make it yours.\nEngraving text: ${engraving.text.trim() || '(none)'}\nPlacement: ${PLACEMENT_LABELS[engraving.placement]}\nFont family: ${engraving.fontFamily}\nFont size: ${engraving.fontSize} px\nPosition: horizontal ${engraving.horizontal}, vertical ${engraving.vertical}.`,
+      imageDataUrl: preview ?? undefined,
       quantity: 1,
       serviceNames: ['Laser Engraving'],
     });
@@ -68,7 +71,7 @@ export function BambooHairbrushProductCard({
       <div className="keychain-product-card__preview-wrap bamboo-hairbrush-product-card__preview-wrap">
         {previewStatus === 'ready' ? (
           <Suspense fallback={<ThreePreviewPlaceholder loading imageSrc="/products/laser-engraving-hair-brush.jpg" fallbackOnlyOnError />}>
-            <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} onDraggingChange={onDraggingChange} />
+            <InteractiveBambooHairbrush active={active} renderPreview={renderPreview} engraving={engraving} previewCaptureRef={previewCaptureRef} onDraggingChange={onDraggingChange} />
           </Suspense>
         ) : (
           <ThreePreviewPlaceholder loading={renderPreview && (previewStatus === 'idle' || previewStatus === 'loading')} error={previewStatus === 'error'} imageSrc="/products/laser-engraving-hair-brush.jpg" fallbackOnlyOnError />
