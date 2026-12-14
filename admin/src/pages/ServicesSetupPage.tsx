@@ -310,6 +310,19 @@ export function ServicesSetupPage() {
       .filter((option) => option.fieldKey === 'magnetStyle')
       .map((option) => option.label.trim())
       .filter(Boolean);
+    const isNewService = editing.id === '__new__';
+    const baseSlug = editing.serviceName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || `service-${Date.now()}`;
+    const existingIds = new Set(services.map((item) => item.id));
+    let resolvedId = isNewService ? baseSlug : editing.id;
+    if (isNewService && existingIds.has(resolvedId)) {
+      let suffix = 2;
+      while (existingIds.has(`${baseSlug}-${suffix}`)) suffix += 1;
+      resolvedId = `${baseSlug}-${suffix}`;
+    }
     const finalOrderFields = editing.id === 'refrigerator-magnets'
       ? orderFieldsWithValidConditions.map((field) => field.key !== 'magnetStyle' ? field : {
           ...field,
@@ -322,6 +335,8 @@ export function ServicesSetupPage() {
     setNotice(null);
     const payload = prepareService({
       ...editing,
+      id: resolvedId,
+      slug: isNewService ? resolvedId : editing.slug,
       orderFields: editing.id === 'a4-calendar'
         ? finalOrderFields.filter((field) => field.key !== 'calendarTemplate')
         : finalOrderFields,
@@ -334,7 +349,11 @@ export function ServicesSetupPage() {
       });
       const updated = prepareService(result.service);
       serviceLoadVersionRef.current += 1;
-      setServices((current) => current.map((service) => service.id === updated.id ? updated : service));
+      setServices((current) =>
+        current.some((service) => service.id === updated.id)
+          ? current.map((service) => service.id === updated.id ? updated : service)
+          : [updated, ...current],
+      );
       SERVICE_NAMES[updated.id] = updated.serviceName;
       setEditing(null);
       setNotice(`${updated.serviceName} settings saved. Customer request forms will update automatically.`);
@@ -343,6 +362,32 @@ export function ServicesSetupPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function startCreatingService() {
+    setError(null);
+    setNotice(null);
+    setChoiceDrafts({});
+    setEditing(prepareService({
+      ...ALL_SERVICES[0]!,
+      id: '__new__',
+      slug: 'new-service',
+      code: 'NEW',
+      serviceName: '',
+      description: '',
+      category: 'print-paper',
+      categoryLabel: 'Print & paper',
+      pastelHex: '#EAF8FC',
+      pricePhp: '₱0',
+      reservationFeePhp: '₱0',
+      inquiryGuidance: '',
+      imageSrc: undefined,
+      sizeNote: undefined,
+      isActive: true,
+      orderFields: [],
+      imageOptions: undefined,
+      calendarTemplates: undefined,
+    }));
   }
 
   function updateEditing<K extends keyof ServiceItem>(key: K, value: ServiceItem[K]) {
@@ -542,8 +587,18 @@ export function ServicesSetupPage() {
       />
       <section className="flex flex-wrap items-center justify-between gap-4">
         <p className="max-w-2xl text-sm text-[#667982]">Manage service details, pricing, reservation fees, and availability shown to customers.</p>
-        <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-2.5 text-sm text-[#667982]">
-          <span className="font-semibold text-[#151515]">{services.length}</span> services · <span className="font-semibold text-[#28785D]">{services.filter((service) => service.isActive).length}</span> active
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={startCreatingService}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#087fa1] px-4 text-sm font-semibold text-white hover:bg-[#076d89]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Create service
+          </button>
+          <div className="rounded-2xl border border-[#DCE8ED] bg-[#FFFFFF]/85 px-4 py-2.5 text-sm text-[#667982]">
+            <span className="font-semibold text-[#151515]">{services.length}</span> services · <span className="font-semibold text-[#28785D]">{services.filter((service) => service.isActive).length}</span> active
+          </div>
         </div>
       </section>
 
@@ -649,7 +704,9 @@ export function ServicesSetupPage() {
           >
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#DCE8ED] px-5 py-4 sm:px-7">
               <div>
-                <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">Edit {editing.serviceName}</h2>
+                <h2 id="service-editor-title" className="text-xl font-bold text-[#151515]">
+                  {editing.id === '__new__' ? 'Create service' : `Edit ${editing.serviceName}`}
+                </h2>
                 <p className="mt-1 text-sm text-[#667982]">{editing.categoryLabel} · Update customer information, pricing, and the request form for this service.</p>
               </div>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close service editor" className="rounded-xl p-2 text-[#667982] hover:bg-[#F5FAFC]">

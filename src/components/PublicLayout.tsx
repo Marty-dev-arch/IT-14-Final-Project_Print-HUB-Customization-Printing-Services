@@ -271,7 +271,7 @@ export function PublicLayout() {
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.timestamp > notificationsSeenAt ? 'bg-[#ec4899]' : 'bg-[#cbd5d9]'}`} />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <span className="block break-words text-sm font-semibold text-[#263942]">{notification.serviceName}</span>
-                    <span className="mt-0.5 block break-words text-xs font-medium text-[#1683a2]">{t('Request')} {notification.referenceCode} · {t(notification.status)}</span>
+                    <span className="mt-0.5 block break-words text-xs font-medium text-[#1683a2]">{t(notification.status)}</span>
                     <span className="mt-1 line-clamp-2 block break-words text-xs leading-5 text-[#71838b]">{notification.message || t('The shop updated your request.')}</span>
                   </span>
                 </span>
@@ -360,7 +360,7 @@ export function PublicLayout() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-black focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
         {t('Skip to content')}
       </a>
-      <header className={`sticky top-0 z-40 bg-transparent py-3.5 lg:transition-transform lg:duration-300 lg:ease-out motion-reduce:transition-none focus-within:translate-y-0 ${headerHidden ? 'lg:-translate-y-full' : 'lg:translate-y-0'}`}>
+      <header className="relative z-40 bg-transparent py-3.5 lg:sticky lg:top-0">
         <div className="public-header-content relative mx-auto flex max-w-[75rem] items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left floating glassmorphic pill on desktop; clean transparent on mobile */}
           <div className="flex items-center gap-8 lg:rounded-xl lg:border lg:border-white/70 lg:bg-white/75 lg:px-5 lg:py-2.5 lg:shadow-[0_8px_28px_rgba(15,23,42,0.08)] lg:backdrop-blur-xl">

@@ -195,7 +195,7 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
                     >
                       {homepageLayout ? (
                         <span className="flex min-h-0 w-full flex-1 flex-col items-start">
-                          <span className="mb-3 block truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)] sm:text-xs sm:tracking-[0.1em]">{t(serviceName)}</span>
+                          <span className="mb-3 block truncate text-xs font-semibold text-[var(--ink-muted)]">{t(serviceName)}</span>
                           <span className="flex h-4 items-center gap-1" role="img" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
                             {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                           </span>
@@ -209,7 +209,7 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
                         </span>
                       ) : (
                         <span className="block w-full min-w-0">
-                          <span className="mb-3 block truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)] sm:text-xs sm:tracking-[0.1em]">{t(serviceName)}</span>
+                          <span className="mb-3 block truncate text-xs font-semibold text-[var(--ink-muted)]">{t(serviceName)}</span>
                           <span className="flex items-center gap-1" role="img" aria-label={`${review.rating} ${t('out of 5 stars')}`}>
                             {Array.from({ length: 5 }).map((__, starIndex) => <Star key={starIndex} className={`h-4 w-4 ${starIndex < review.rating ? 'printula-review-star' : 'fill-[#EFEFEF] text-[#EFEFEF]'}`} aria-hidden="true" />)}
                           </span>
@@ -271,7 +271,7 @@ export function ReviewSlider({ variant = 'default' }: { variant?: 'default' | 'h
           <article className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t(services.find((service) => service.id === selectedReview.serviceId)?.serviceName ?? selectedReview.serviceId)}</p>
+                <p className="text-xs font-semibold text-[var(--ink-muted)]">{t(services.find((service) => service.id === selectedReview.serviceId)?.serviceName ?? selectedReview.serviceId)}</p>
                 <h3 className="mt-1 text-xl font-semibold text-black">{selectedReview.authorName}</h3>
                 {selectedReview.verifiedPurchase && <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#1683a2]"><BadgeCheck size={15} aria-hidden="true" />{t('Verified Customer')}</p>}
               </div>

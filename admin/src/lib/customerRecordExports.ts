@@ -42,35 +42,29 @@ function numberCell(reference: string, value: number, style?: number): string {
   return `<c r="${reference}"${styleAttribute}><v>${Number.isFinite(value) ? Math.max(0, value) : 0}</v></c>`;
 }
 
-function makeWorksheet(rows: CustomerRecordExportRow[], subtitle: string): string {
+function makeWorksheet(rows: CustomerRecordExportRow[], _subtitle: string): string {
   const columns = ['Name', 'Contact', 'Completed orders', 'Latest completion', 'Date added'];
-  const headerCells = columns.map((value, index) => inlineStringCell(`${String.fromCharCode(65 + index)}3`, value, 2)).join('');
+  const headerCells = columns.map((value, index) => inlineStringCell(`${String.fromCharCode(65 + index)}1`, value, 1)).join('');
   const bodyRows = rows.map((row, index) => {
-    const rowNumber = index + 4;
+    const rowNumber = index + 2;
     return `<row r="${rowNumber}">${[
-      inlineStringCell(`A${rowNumber}`, row.name, 4),
-      inlineStringCell(`B${rowNumber}`, row.contact, 4),
-      numberCell(`C${rowNumber}`, row.completedOrders, 4),
-      inlineStringCell(`D${rowNumber}`, row.latestCompletion, 4),
-      inlineStringCell(`E${rowNumber}`, row.dateAdded, 4),
+      inlineStringCell(`A${rowNumber}`, row.name, 1),
+      inlineStringCell(`B${rowNumber}`, row.contact, 1),
+      numberCell(`C${rowNumber}`, row.completedOrders, 1),
+      inlineStringCell(`D${rowNumber}`, row.latestCompletion, 1),
+      inlineStringCell(`E${rowNumber}`, row.dateAdded, 1),
     ].join('')}</row>`;
   }).join('');
-  const lastRow = Math.max(3, rows.length + 3);
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-  <sheetFormatPr defaultRowHeight="20"/>
-  <cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="2" width="32" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="5" width="22" customWidth="1"/></cols>
+  <sheetViews><sheetView workbookViewId="0" showGridLines="1"/></sheetViews>
+  <sheetFormatPr defaultRowHeight="18"/>
+  <cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="2" width="30" customWidth="1"/><col min="3" max="3" width="18" customWidth="1"/><col min="4" max="5" width="22" customWidth="1"/></cols>
   <sheetData>
-    <row r="1" ht="30" customHeight="1">${inlineStringCell('A1', 'Customer Records', 1)}</row>
-    <row r="2" ht="22" customHeight="1">${inlineStringCell('A2', subtitle, 3)}</row>
-    <row r="3" ht="24" customHeight="1">${headerCells}</row>
+    <row r="1">${headerCells}</row>
     ${bodyRows}
   </sheetData>
-  <autoFilter ref="A3:E${lastRow}"/>
-  <mergeCells count="2"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/></mergeCells>
-  <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
 </worksheet>`;
 }
 
@@ -80,53 +74,35 @@ function makeOrderItemsWorksheet(rows: CustomerRecordExportRow[]): string {
     'Customer', 'Contact', 'Email', 'Phone', 'Address', 'Order ID', 'Order date',
     'Service/item', 'Quantity', 'Price per item (PHP)', 'Line total (PHP)',
   ];
-  const headerCells = columns.map((value, index) => inlineStringCell(`${String.fromCharCode(65 + index)}3`, value, 2)).join('');
+  const headerCells = columns.map((value, index) => inlineStringCell(`${String.fromCharCode(65 + index)}1`, value, 1)).join('');
   const bodyRows = orderItems.map((item, index) => {
-    const rowNumber = index + 4;
-    const unitPrice = item.pricePerItem === null ? inlineStringCell(`J${rowNumber}`, 'Unavailable', 4) : numberCell(`J${rowNumber}`, item.pricePerItem, 5);
-    const lineTotal = item.lineTotal === null ? inlineStringCell(`K${rowNumber}`, 'Unavailable', 4) : numberCell(`K${rowNumber}`, item.lineTotal, 5);
+    const rowNumber = index + 2;
+    const unitPrice = item.pricePerItem === null ? inlineStringCell(`J${rowNumber}`, 'Unavailable', 1) : numberCell(`J${rowNumber}`, item.pricePerItem, 2);
+    const lineTotal = item.lineTotal === null ? inlineStringCell(`K${rowNumber}`, 'Unavailable', 1) : numberCell(`K${rowNumber}`, item.lineTotal, 2);
     return `<row r="${rowNumber}">${[
-      inlineStringCell(`A${rowNumber}`, item.customerName, 4),
-      inlineStringCell(`B${rowNumber}`, item.customerContact, 4),
-      inlineStringCell(`C${rowNumber}`, item.customerEmail, 4),
-      inlineStringCell(`D${rowNumber}`, item.customerPhone, 4),
-      inlineStringCell(`E${rowNumber}`, item.customerAddress, 4),
-      inlineStringCell(`F${rowNumber}`, item.orderId, 4),
-      inlineStringCell(`G${rowNumber}`, item.orderDate, 4),
-      inlineStringCell(`H${rowNumber}`, item.serviceItem, 4),
-      numberCell(`I${rowNumber}`, item.quantity, 4),
+      inlineStringCell(`A${rowNumber}`, item.customerName, 1),
+      inlineStringCell(`B${rowNumber}`, item.customerContact, 1),
+      inlineStringCell(`C${rowNumber}`, item.customerEmail, 1),
+      inlineStringCell(`D${rowNumber}`, item.customerPhone, 1),
+      inlineStringCell(`E${rowNumber}`, item.customerAddress, 1),
+      inlineStringCell(`F${rowNumber}`, item.orderId, 1),
+      inlineStringCell(`G${rowNumber}`, item.orderDate, 1),
+      inlineStringCell(`H${rowNumber}`, item.serviceItem, 1),
+      numberCell(`I${rowNumber}`, item.quantity, 1),
       unitPrice,
       lineTotal,
     ].join('')}</row>`;
   }).join('');
-  const emptyRow = orderItems.length === 0
-    ? `<row r="4">${inlineStringCell('A4', 'No completed order items were found.', 4)}</row>`
-    : '';
-  const totalRow = Math.max(5, orderItems.length + 4);
-  const totalQuantity = orderItems.reduce((sum, item) => sum + Math.max(0, item.quantity), 0);
-  const totalAmount = orderItems.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0);
-  const hasMissingAmounts = orderItems.some((item) => item.lineTotal === null);
-  const amountLabel = hasMissingAmounts ? 'Total amount (recorded saved prices)' : 'Total amount';
-  const note = hasMissingAmounts
-    ? 'Totals use prices saved with each order. Items without a recorded saved price are excluded from the amount total.'
-    : 'Prices and line totals are taken from each order when it was saved.';
-  const lastRow = Math.max(4, orderItems.length + 3);
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-  <sheetFormatPr defaultRowHeight="20"/>
-  <cols><col min="1" max="1" width="25" customWidth="1"/><col min="2" max="4" width="24" customWidth="1"/><col min="5" max="5" width="38" customWidth="1"/><col min="6" max="7" width="19" customWidth="1"/><col min="8" max="8" width="44" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="11" width="23" customWidth="1"/></cols>
+  <sheetViews><sheetView workbookViewId="0" showGridLines="1"/></sheetViews>
+  <sheetFormatPr defaultRowHeight="18"/>
+  <cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="4" width="22" customWidth="1"/><col min="5" max="5" width="34" customWidth="1"/><col min="6" max="7" width="18" customWidth="1"/><col min="8" max="8" width="36" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="11" width="20" customWidth="1"/></cols>
   <sheetData>
-    <row r="1" ht="30" customHeight="1">${inlineStringCell('A1', 'Completed Order Items', 1)}</row>
-    <row r="2" ht="22" customHeight="1">${inlineStringCell('A2', note, 3)}</row>
-    <row r="3" ht="30" customHeight="1">${headerCells}</row>
-    ${bodyRows || emptyRow}
-    <row r="${totalRow}" ht="24" customHeight="1">${inlineStringCell(`H${totalRow}`, 'Total quantity', 4)}${numberCell(`I${totalRow}`, totalQuantity, 4)}${inlineStringCell(`J${totalRow}`, amountLabel, 4)}${numberCell(`K${totalRow}`, totalAmount, 5)}</row>
+    <row r="1">${headerCells}</row>
+    ${bodyRows}
   </sheetData>
-  <autoFilter ref="A3:K${lastRow}"/>
-  <mergeCells count="2"><mergeCell ref="A1:K1"/><mergeCell ref="A2:K2"/></mergeCells>
-  <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
 </worksheet>`;
 }
 
@@ -134,11 +110,11 @@ function makeStyles(): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;₱&quot;#,##0.00;[Red]-&quot;₱&quot;#,##0.00"/></numFmts>
-  <fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FF087FA1"/><sz val="16"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>
-  <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF087FA1"/><bgColor indexed="64"/></patternFill></fill></fills>
-  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+  <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+  <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+  <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 }

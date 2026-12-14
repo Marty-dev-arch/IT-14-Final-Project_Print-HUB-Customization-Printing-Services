@@ -342,8 +342,8 @@ function createKeychain() {
     clearcoatRoughness: 0.24,
   });
   const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.castShadow = false;
+  body.receiveShadow = false;
   group.add(body);
 
   const frameShape = new THREE.Shape();
@@ -376,26 +376,28 @@ function createKeychain() {
   const frontTexture = createEmptyInsertTexture();
   const insertFrontMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
-    transparent: true,
-    opacity: 0.97,
+    transparent: false,
+    alphaTest: 0.05,
     side: THREE.FrontSide,
-    depthWrite: false,
+    depthWrite: true,
     map: frontTexture,
   });
   const insertBackMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
-    transparent: true,
-    opacity: 0.97,
+    transparent: false,
+    alphaTest: 0.05,
     side: THREE.FrontSide,
-    depthWrite: false,
+    depthWrite: true,
     map: makeBacksideTexture(frontTexture),
   });
   const insertFront = new THREE.Mesh(insertGeometry, insertFrontMaterial);
   insertFront.position.z = 0.075;
+  insertFront.renderOrder = 2;
   group.add(insertFront);
   const insertBack = new THREE.Mesh(insertGeometry, insertBackMaterial);
   insertBack.position.z = -0.075;
   insertBack.rotation.y = Math.PI;
+  insertBack.renderOrder = 2;
   group.add(insertBack);
 
   const backPanelGeometry = new THREE.ExtrudeGeometry(
@@ -570,25 +572,27 @@ function createClearAcrylicKeychain() {
   const frontMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     map: frontTexture,
-    transparent: true,
-    opacity: 0.97,
+    transparent: false,
+    alphaTest: 0.05,
     side: THREE.FrontSide,
-    depthWrite: false,
+    depthWrite: true,
   });
   const backMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     map: makeBacksideTexture(frontTexture),
-    transparent: true,
-    opacity: 0.97,
+    transparent: false,
+    alphaTest: 0.05,
     side: THREE.FrontSide,
-    depthWrite: false,
+    depthWrite: true,
   });
   const frontInsert = new THREE.Mesh(insertGeometry, frontMaterial);
   frontInsert.position.z = 0.018;
+  frontInsert.renderOrder = 2;
   group.add(frontInsert);
   const backInsert = new THREE.Mesh(insertGeometry, backMaterial);
   backInsert.position.z = -0.018;
   backInsert.rotation.y = Math.PI;
+  backInsert.renderOrder = 2;
   group.add(backInsert);
 
   const tabGeometry = createRoundedExtrusion(0.28, 0.24, 0.07, 0.08, 0.014);
@@ -710,13 +714,14 @@ function createAcrylicMagnet() {
   const frontMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     map: frontTexture,
-    transparent: true,
-    opacity: 0.98,
+    transparent: false,
+    alphaTest: 0.05,
     side: THREE.FrontSide,
-    depthWrite: false,
+    depthWrite: true,
   });
   const printArea = new THREE.Mesh(new THREE.PlaneGeometry(MAGNET_PRINT_WIDTH, MAGNET_PRINT_HEIGHT), frontMaterial);
-  printArea.position.z = 0.022;
+  printArea.position.z = 0.032;
+  printArea.renderOrder = 2;
   group.add(printArea);
 
   const magneticStripGeometry = createRoundedExtrusion(2.28, 0.2, 0.06, 0.025, 0.006);
@@ -778,8 +783,8 @@ function createFlexibleMagneticSheet() {
     roughness: 0.91,
   });
   const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.castShadow = false;
+  body.receiveShadow = false;
   group.add(body);
 
   const printAspectRatio = FLEXIBLE_SHEET_WIDTH / FLEXIBLE_SHEET_HEIGHT;
@@ -787,10 +792,10 @@ function createFlexibleMagneticSheet() {
   const frontMaterial = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     map: frontTexture,
-    transparent: true,
-    opacity: 1,
-    side: THREE.FrontSide,
-    depthWrite: false,
+    transparent: false,
+    alphaTest: 0.05,
+    side: THREE.DoubleSide,
+    depthWrite: true,
   });
   const printSurfaceGeometry = new THREE.PlaneGeometry(
     FLEXIBLE_SHEET_WIDTH,
@@ -800,8 +805,9 @@ function createFlexibleMagneticSheet() {
   );
   applyFlexibleSheetCurve(printSurfaceGeometry);
   const printSurface = new THREE.Mesh(printSurfaceGeometry, frontMaterial);
-  printSurface.position.z = 0.028;
-  printSurface.castShadow = true;
+  printSurface.position.z = 0.08;
+  printSurface.castShadow = false;
+  printSurface.renderOrder = 2;
   group.add(printSurface);
 
   return {
